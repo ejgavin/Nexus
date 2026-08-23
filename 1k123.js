@@ -126,7 +126,8 @@ function isAppShellRequest(request, url) {
   if (path.indexOf(_pref) === 0) return false;
   if (path === '/' || path === '/index.html' || path === '/embed' || path === '/embed.html' ||
       path === '/1k123.js' || path === '/config.js' || path === '/worker.js' ||
-      path === '/cache-mgr.js' || path === '/logo.png' || path === '/favicon.ico') return true;
+      path === '/cache-mgr.js' || path === '/logo.png' || path === '/favicon.ico' ||
+      path === '/nexus-enhancements.js' || path === '/nexus-enhancements.css') return true;
   if (path.indexOf('/assets/') === 0) return true;
   if (path.indexOf('/q9vx/') === 0) return true;
   if (path.indexOf('/m4thx/') === 0) return true;
@@ -134,6 +135,7 @@ function isAppShellRequest(request, url) {
   if (path.indexOf('/l9cx/') === 0) return true;
   if (path.indexOf('/httpbridge/') === 0) return true;
   if (path.indexOf('/hybrid/') === 0) return true;
+  if (path.indexOf('/nexus-svg-cdn-experimental/') === 0) return true;
   return false;
 }
 

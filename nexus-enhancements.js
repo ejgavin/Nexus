@@ -11,9 +11,8 @@
   var MAX_DIAGNOSTICS = 160;
   var saveTimer = 0;
   var activeMenuTab = null;
-  var diagnostics = [];
-  var requestStats = { completed: 0, failed: 0, latencyTotal: 0, lastStatus: '—', websocket: 'Idle', pageTransport: '', websocketTransport: '' };
-  var requestStarts = Object.create(null);
+  var diagnosticsByTab = new WeakMap();
+  var unscopedDiagnostics = null;
   var adSession = 0;
   var adTotal = readNumber(ADS_TOTAL_KEY);
   var seenAdEvents = Object.create(null);
@@ -70,6 +69,34 @@
     var source = tab.title || shortUrl(tab.url) || 'N';
     var pieces = source.replace(/^www\./i, '').split(/[.\s_-]+/).filter(Boolean);
     return ((pieces[0] || 'N')[0] + (pieces.length > 1 ? pieces[1][0] : '')).toUpperCase().slice(0, 2);
+  }
+
+  function renderFavicon(element, tab) {
+    if (!element || !tab) return;
+    var source = String(tab.favicon || '');
+    var fallback = initials(tab);
+    element.title = tab.url ? shortUrl(tab.url) : 'New tab';
+    if (element.__faviconSource === source && element.__faviconFallback === fallback) return;
+    element.__faviconSource = source;
+    element.__faviconFallback = fallback;
+    element.classList.remove('has-image');
+    element.textContent = fallback;
+    if (!source) return;
+    var image = document.createElement('img');
+    image.alt = '';
+    image.decoding = 'async';
+    image.onload = function () {
+      if (element.__faviconSource !== source) return;
+      element.textContent = '';
+      element.appendChild(image);
+      element.classList.add('has-image');
+    };
+    image.onerror = function () {
+      if (element.__faviconSource !== source) return;
+      element.classList.remove('has-image');
+      element.textContent = fallback;
+    };
+    image.src = source;
   }
 
   function svgButton(id, label, icon, extraClass) {
@@ -146,7 +173,7 @@
     diagnosticsPanel.id = 'nexus-diagnostics';
     diagnosticsPanel.className = 'nexus-side-panel nexus-diagnostics-panel';
     diagnosticsPanel.innerHTML =
-      '<div class="nexus-panel-head"><div><small>Live status</small><h3>Diagnostics</h3></div><button class="nexus-panel-close" aria-label="Close">×</button></div>' +
+      '<div class="nexus-panel-head"><div><small id="nexus-diag-tab">Current tab</small><h3>Diagnostics</h3></div><button class="nexus-panel-close" aria-label="Close">×</button></div>' +
       '<div class="nexus-health" id="nexus-health"><span></span><div><b>Ready</b><small>Waiting for page activity</small></div></div>' +
       '<div class="nexus-diagnostic-grid">' +
         '<article><span>Page transport</span><strong id="nexus-diag-http">—</strong></article>' +
@@ -252,9 +279,9 @@
 
     var favicon = document.createElement('span');
     favicon.className = 'tab-favicon';
-    favicon.textContent = initials(tab);
     tab.button.insertBefore(favicon, tab.titleEl);
     tab.faviconEl = favicon;
+    renderFavicon(favicon, tab);
     tab.audioEl.innerHTML = icons.speaker;
 
     tab.button.addEventListener('click', function () {
@@ -307,10 +334,7 @@
     tab.button.dataset.group = tab.meta.group || '';
     var group = groups.find(function (item) { return item.id === tab.meta.group; });
     tab.button.style.setProperty('--tab-group-color', group ? group.color : 'transparent');
-    if (tab.faviconEl) {
-      tab.faviconEl.textContent = initials(tab);
-      tab.faviconEl.title = tab.url ? shortUrl(tab.url) : 'New tab';
-    }
+    if (tab.faviconEl) renderFavicon(tab.faviconEl, tab);
     renderAudio(tab);
   }
 
@@ -439,6 +463,7 @@
         row.innerHTML = '<button class="nexus-managed-open"><span class="tab-favicon">' + escapeHtml(initials(tab)) + '</span><span><strong>' + escapeHtml(tab.title || shortUrl(tab.url)) + '</strong><small>' + escapeHtml(tab.url ? shortUrl(tab.url) : 'New tab') + '</small></span></button>' +
           '<button class="nexus-managed-pin" title="' + (tab.meta && tab.meta.pinned ? 'Unpin' : 'Pin') + '">' + icons.pin + '</button>' +
           '<button class="nexus-managed-close" title="Close">' + icons.close + '</button>';
+        renderFavicon(row.querySelector('.tab-favicon'), tab);
         row.querySelector('.nexus-managed-open').onclick = function () {
           api.activateTab(tab);
           if (tab.__lazyUrl) { var url = tab.__lazyUrl; tab.__lazyUrl = ''; api.navigate(url); }
@@ -569,7 +594,7 @@
     adTotal += Number(data.count || 1);
     try { localStorage.setItem(ADS_TOTAL_KEY, String(adTotal)); } catch (_) {}
     updateAdUi();
-    addDiagnostic({ event: 'ad-blocked', source: 'Shield', level: 'success', at: data.at || Date.now(), details: { kind: data.kind || 'request', url: data.url || '' } });
+    addDiagnostic({ event: 'ad-blocked', source: 'Shield', level: 'success', at: data.at || Date.now(), details: { kind: data.kind || 'request', url: data.url || '' } }, tab);
   }
 
   function updateAdUi() {
@@ -594,10 +619,50 @@
     };
   }
 
-  function addDiagnostic(raw) {
+  function createDiagnosticState() {
+    return {
+      diagnostics: [],
+      stats: { completed: 0, failed: 0, latencyTotal: 0, lastStatus: '—', websocket: 'Idle', pageTransport: '', websocketTransport: '' },
+      requestStarts: Object.create(null),
+    };
+  }
+
+  function diagnosticStateFor(tab) {
+    if (!tab) {
+      if (!unscopedDiagnostics) unscopedDiagnostics = createDiagnosticState();
+      return unscopedDiagnostics;
+    }
+    var state = diagnosticsByTab.get(tab);
+    if (!state) {
+      state = createDiagnosticState();
+      diagnosticsByTab.set(tab, state);
+    }
+    return state;
+  }
+
+  function diagnosticTabForData(data) {
+    var details = data && data.details || {};
+    if (details.url) {
+      try {
+        var hostname = new URL(details.url).hostname;
+        var matches = api.getTabs().filter(function (tab) {
+          try { return tab.url && new URL(tab.url).hostname === hostname; }
+          catch (_) { return false; }
+        });
+        if (matches.length === 1) return matches[0];
+      } catch (_) {}
+    }
+    return api.getActiveTab();
+  }
+
+  function addDiagnostic(raw, tab) {
+    var diagnosticState = diagnosticStateFor(tab || api.getActiveTab());
+    var diagnostics = diagnosticState.diagnostics;
+    var requestStats = diagnosticState.stats;
+    var requestStarts = diagnosticState.requestStarts;
     var item = normalizeDiagnostic(raw);
     diagnostics.unshift(item);
-    diagnostics = diagnostics.slice(0, MAX_DIAGNOSTICS);
+    if (diagnostics.length > MAX_DIAGNOSTICS) diagnostics.length = MAX_DIAGNOSTICS;
     var details = item.details || {};
     var eventName = item.event.toLowerCase();
     var canonicalEvent = eventName.replace(/[._-]+/g, ' ');
@@ -607,6 +672,9 @@
       requestStats.pageTransport = details.pageTransport || requestStats.pageTransport;
       requestStats.websocketTransport = details.websocketTransport || requestStats.websocketTransport;
     }
+    if (/\bwisp\b/.test(canonicalEvent) && /request complete|request start|ready/.test(canonicalEvent)) requestStats.pageTransport = 'Wisp';
+    if (/bare/.test(String(item.source).toLowerCase()) && /request complete|request start|ready/.test(canonicalEvent)) requestStats.pageTransport = 'Bare HTTP';
+    if (/httpbridge/.test(canonicalEvent) && /request complete|request start|switching session/.test(canonicalEvent)) requestStats.pageTransport = 'HTTP bridge fallback';
     if (canonicalEvent.indexOf('request complete') >= 0) {
       requestStats.completed += 1;
       var measuredLatency = Number(details.latency || details.durationMs || (requestStarts[requestKey] ? item.at - requestStarts[requestKey] : 0));
@@ -632,13 +700,23 @@
     return String(value || 'Activity').replace(/[._-]+/g, ' ').replace(/\b\w/g, function (char) { return char.toUpperCase(); });
   }
 
+  function compactTransportLabel(pageTransport, websocketTransport) {
+    var page = /^bare/i.test(pageTransport) ? 'Bare' : (/^wisp/i.test(pageTransport) ? 'Wisp' : (/http/i.test(pageTransport) ? 'HTTP' : pageTransport));
+    var socket = /sse/i.test(websocketTransport) ? 'SSE' : (/http/i.test(websocketTransport) ? 'HTTP WS' : (/wisp/i.test(websocketTransport) ? 'Wisp' : websocketTransport));
+    return page === socket ? page : page + ' + ' + socket;
+  }
+
   function renderDiagnostics() {
+    var activeTab = api.getActiveTab();
+    var diagnosticState = diagnosticStateFor(activeTab);
+    var diagnostics = diagnosticState.diagnostics;
+    var requestStats = diagnosticState.stats;
     var state = api.getTransportState();
-    var pageTransport = requestStats.pageTransport || (state.httpBridge && !state.webSocketsOnly ? 'HTTP bridge' : (state.webSocketsOnly ? 'Wisp / Bare' : 'Wisp'));
+    var pageTransport = requestStats.pageTransport || (state.httpBridge && !state.webSocketsOnly ? 'HTTP bridge' : 'Wisp');
     var wsTransport = requestStats.websocketTransport || (state.httpBridge ? (state.sseWebSockets ? 'SSE bridge' : 'HTTP bridge') : 'Wisp');
-    var compactTransport = state.httpBridge
-      ? (state.webSocketsOnly ? (state.sseWebSockets ? 'Wisp + SSE' : 'Wisp + HTTP WS') : (state.sseWebSockets ? 'HTTP + SSE' : 'HTTP bridge'))
-      : 'Wisp';
+    var compactTransport = compactTransportLabel(pageTransport, wsTransport);
+    var tabLabelEl = document.getElementById('nexus-diag-tab');
+    if (tabLabelEl) tabLabelEl.textContent = activeTab ? (activeTab.title || shortUrl(activeTab.url) || 'New tab') : 'Current tab';
     var trigger = document.getElementById('nexus-diagnostics-button');
     var triggerLabel = document.getElementById('nexus-diagnostics-label');
     if (triggerLabel) triggerLabel.textContent = compactTransport;
@@ -649,7 +727,7 @@
     var settingsTransport = document.getElementById('nexus-settings-transport');
     if (settingsTransport) settingsTransport.textContent = 'Pages: ' + pageTransport + ' · WebSockets: ' + wsTransport;
     var http = document.getElementById('nexus-diag-http'); if (http) http.textContent = pageTransport;
-    var ws = document.getElementById('nexus-diag-ws'); if (ws) ws.textContent = requestStats.websocket === 'Idle' ? wsTransport : requestStats.websocket;
+    var ws = document.getElementById('nexus-diag-ws'); if (ws) ws.textContent = requestStats.websocket === 'Idle' ? wsTransport : wsTransport + ' · ' + requestStats.websocket;
     var status = document.getElementById('nexus-diag-status'); if (status) status.textContent = String(requestStats.lastStatus);
     var latency = document.getElementById('nexus-diag-latency');
     if (latency) latency.textContent = requestStats.completed && requestStats.latencyTotal ? Math.round(requestStats.latencyTotal / requestStats.completed) + ' ms' : '—';
@@ -673,12 +751,13 @@
   }
 
   function copyDiagnosticReport() {
+    var diagnosticState = diagnosticStateFor(api.getActiveTab());
     var report = {
       generatedAt: new Date().toISOString(),
       page: api.getActiveTab() ? api.getActiveTab().url : '',
       transport: api.getTransportState(),
-      stats: requestStats,
-      events: diagnostics.slice(0, 80),
+      stats: diagnosticState.stats,
+      events: diagnosticState.diagnostics.slice(0, 80),
     };
     var text = JSON.stringify(report, null, 2);
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -695,14 +774,14 @@
   function installEventListeners() {
     window.addEventListener('message', function (event) {
       var data = event.data || {};
+      var eventTab = api.getTabForSource(event.source);
       if (data.type === 'nexus-adblocked') handleAdBlocked(data, event.source);
-      if (data.type === 'nexus-diagnostic') addDiagnostic(data);
+      if (data.type === 'nexus-diagnostic') addDiagnostic(data, eventTab);
       if (data.type === 'nexus-nav' || data.type === 'nexus-audio') {
-        var tab = api.getTabForSource(event.source);
-        if (tab) { enhanceTab(tab); updateTabAppearance(tab); }
+        if (eventTab) { enhanceTab(eventTab); updateTabAppearance(eventTab); }
         scheduleSave(); renderTabManager(); updateAdUi();
       }
-      if (data.type === 'nexus-error') addDiagnostic({ event: 'page-error', level: 'error', source: 'Embed', details: { message: data.message || 'Unknown error' } });
+      if (data.type === 'nexus-error') addDiagnostic({ event: 'page-error', level: 'error', source: 'Embed', details: { message: data.message || 'Unknown error' } }, eventTab);
     });
     if ('BroadcastChannel' in window) {
       try {
@@ -710,7 +789,7 @@
         channel.onmessage = function (event) {
           var data = event.data || {};
           if (data.type === 'nexus-adblocked') handleAdBlocked(data, null);
-          else addDiagnostic(data);
+          else addDiagnostic(data, diagnosticTabForData(data));
         };
         window.__nexusDiagnosticsChannel = channel;
       } catch (_) {}
@@ -726,6 +805,11 @@
         api.activateTab(tabs[(index + direction + tabs.length) % tabs.length]);
       }
     }, true);
+    window.addEventListener('nexus-tab-change', function () {
+      renderDiagnostics();
+      renderTabManager();
+      updateAdUi();
+    });
     window.addEventListener('beforeunload', function () { writeJson(SESSION_KEY, serializeSession()); });
   }
 

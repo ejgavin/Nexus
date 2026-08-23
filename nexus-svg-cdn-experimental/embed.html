@@ -13,12 +13,12 @@
     // landing page. The session marker prevents a reload loop.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-svg-bodyfix-3';
+        var marker = 'nexus-sw-migration-svg-workspace-5';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
-          return worker && new URL(worker.scriptURL).pathname === NEXUS_BASE + '1k123.js' && !/build=svg-cdn-bodyfix-3(?:&|$)/.test(worker.scriptURL);
+          return worker && new URL(worker.scriptURL).pathname === NEXUS_BASE + '1k123.js' && !/build=svg-workspace-5(?:&|$)/.test(worker.scriptURL);
         });
         if (!stale.length) return;
         sessionStorage.setItem(marker, '1');
@@ -36,29 +36,6 @@
       z-index:2;background:#020810;transition:opacity .25s}
     #status.hide{opacity:0;pointer-events:none}
     #status p{margin:0;font-size:13px;color:#6a85b0;font-family:system-ui,sans-serif;letter-spacing:.03em}
-
-    /* Minimal navigation for direct and cross-origin embed use. Nexus's own
-       same-origin browser chrome already supplies these controls. */
-    #standalone-nav{
-      position:fixed;top:10px;left:50%;z-index:8;display:none;align-items:center;gap:2px;
-      transform:translateX(-50%);padding:4px;border:1px solid rgba(112,145,190,.28);
-      border-radius:10px;background:rgba(7,14,27,.88);box-shadow:0 5px 18px rgba(0,0,0,.32);
-      backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)
-    }
-    #standalone-nav.show{display:flex}
-    #standalone-nav button{
-      width:30px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:7px;
-      background:transparent;color:#b8c8df;cursor:pointer;transition:background .14s ease,color .14s ease
-    }
-    #standalone-nav button:hover{background:rgba(114,151,205,.16);color:#fff}
-    #standalone-nav button:active{background:rgba(114,151,205,.24)}
-    #standalone-nav button:focus-visible{outline:2px solid #60a5fa;outline-offset:1px}
-    #standalone-nav svg{width:15px;height:15px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-    #standalone-adblock{margin-left:3px;box-shadow:-3px 0 0 -2px rgba(112,145,190,.32)}
-    #standalone-adblock.active{background:rgba(37,99,235,.16);color:#8fc1ff}
-    #standalone-adblock .adblock-off-mark{display:none}
-    #standalone-adblock:not(.active) .adblock-check{display:none}
-    #standalone-adblock:not(.active) .adblock-off-mark{display:block}
 
     /* Persistent lock indicator — always visible while restriction is active */
     #lock-banner{
@@ -185,20 +162,6 @@
 </head>
 <body>
 <div id="status"><p>Loading…</p></div>
-<nav id="standalone-nav" aria-label="Page navigation">
-  <button type="button" data-nav-action="back" aria-label="Back" title="Back">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-  </button>
-  <button type="button" data-nav-action="forward" aria-label="Forward" title="Forward">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  </button>
-  <button type="button" data-nav-action="reload" aria-label="Reload" title="Reload">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5"/><path d="M19 11a7 7 0 1 0 1 5"/></svg>
-  </button>
-  <button id="standalone-adblock" type="button" data-nav-action="adblock" aria-label="Turn off ad blocker" aria-pressed="true" title="Ad blocker on — click to turn off">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v5c0 5.2-3.4 8.6-8 10-4.6-1.4-8-4.8-8-10V6l8-3Z"/><path class="adblock-check" d="m8.5 12 2.2 2.2 4.8-5"/><path class="adblock-off-mark" d="m8 8 8 8"/></svg>
-  </button>
-</nav>
 <div id="restrict-toast" role="status" aria-live="polite">
   <span class="rt-icon">⌁</span><span id="restrict-toast-text" class="rt-text"></span>
   <button id="restrict-close" class="rt-close" type="button" aria-label="Close restriction notice">×</button>
@@ -624,29 +587,9 @@
   var transportReady = false;
   var frame = null;
 
-  function hasSameOriginFrameParent() {
-    if (window.parent === window) return false;
-    try { return window.parent.location.origin === window.location.origin; }
-    catch (_) { return false; }
-  }
-
-  var standaloneNav = document.getElementById('standalone-nav');
-  function updateStandaloneAdblockButton() {
-    var button = document.getElementById('standalone-adblock');
-    if (!button) return;
-    button.classList.toggle('active', adblockEnabled);
-    button.setAttribute('aria-pressed', adblockEnabled ? 'true' : 'false');
-    button.setAttribute('aria-label', adblockEnabled ? 'Turn off ad blocker' : 'Turn on ad blocker');
-    button.title = adblockEnabled ? 'Ad blocker on — click to turn off' : 'Ad blocker off — click to turn on';
-  }
-
-  async function applyAdblockSetting(enabled, persist) {
+  async function applyAdblockSetting(enabled) {
     adblockEnabled = enabled !== false;
     SJ_CONFIG.adblockEnabled = adblockEnabled;
-    if (persist) {
-      try { localStorage.setItem('nexus-adblock-setting', adblockEnabled ? '1' : '0'); } catch (_) {}
-    }
-    updateStandaloneAdblockButton();
     watchProxiedDocument(frame && frame.frame, lastAllowedUrl);
     try {
       var refreshController = new packed[SJCtrl](SJ_CONFIG);
@@ -662,27 +605,6 @@
     }
     try { window.parent.postMessage({ type: 'nexus-adblock-state', enabled: adblockEnabled }, '*'); } catch (_) {}
     log('ad blocker updated', adblockEnabled);
-  }
-
-  updateStandaloneAdblockButton();
-  if (standaloneNav && !hasSameOriginFrameParent()) {
-    standaloneNav.classList.add('show');
-    standaloneNav.addEventListener('click', function (event) {
-      var button = event.target.closest('button[data-nav-action]');
-      if (!button) return;
-      if (button.dataset.navAction === 'adblock') {
-        applyAdblockSetting(!adblockEnabled, true);
-        return;
-      }
-      if (!frame || !frame.frame) return;
-      try {
-        if (button.dataset.navAction === 'back') frame.frame.contentWindow.history.back();
-        else if (button.dataset.navAction === 'forward') frame.frame.contentWindow.history.forward();
-        else if (button.dataset.navAction === 'reload') frame.frame.contentWindow.location.reload();
-      } catch (navigationError) {
-        err('standalone navigation failed', navigationError);
-      }
-    });
   }
 
   function hostnameMatchesPattern(hostname, pattern) {
@@ -781,6 +703,7 @@
   }
 
   var isSnappingBack = false;
+  var lastReportedNav = { url: '', title: '', favicon: '' };
 
   function isLikelyResourceUrl(value) {
     try {
@@ -791,6 +714,50 @@
       if (host.endsWith('.twitchcdn.net') || host.endsWith('.ttvnw.net') || path === '/fp' || path.indexOf('/fp/') === 0) return true;
     } catch (_) {}
     return false;
+  }
+
+  function normalizeFaviconUrl(value, realUrl) {
+    value = String(value || '');
+    if (!value) return '';
+    if (/^(?:data|blob):/i.test(value)) return value;
+    try {
+      var local = new URL(value, location.origin);
+      if (local.origin === location.origin && local.pathname.indexOf(SJ_CONFIG.prefix) === 0) return local.href;
+    } catch (_) {}
+    try {
+      var target = new URL(value, realUrl).href;
+      return location.origin + SJ_CONFIG.prefix + encodeURIComponent(target);
+    } catch (_) { return ''; }
+  }
+
+  function pageFaviconUrl(realUrl) {
+    try {
+      var pageDocument = frame && frame.frame && frame.frame.contentDocument;
+      if (pageDocument) {
+        var candidates = Array.prototype.slice.call(pageDocument.querySelectorAll(
+          'link[rel~="icon"],link[rel="shortcut icon"],link[rel="apple-touch-icon"],link[rel="apple-touch-icon-precomposed"]'
+        )).filter(function (link) {
+          var href = link.getAttribute('href') || link.href || '';
+          return href && !/^javascript:/i.test(href);
+        });
+        candidates.sort(function (a, b) {
+          function score(link) {
+            var sizes = String(link.getAttribute('sizes') || '');
+            var match = sizes.match(/(\d+)x(\d+)/i);
+            var size = match ? Number(match[1]) : 0;
+            var value = /\bicon\b/i.test(link.rel || '') ? 30 : 10;
+            if (size) value += Math.max(0, 24 - Math.abs(size - 32));
+            if (/svg/i.test(link.type || '') || /\.svg(?:$|[?#])/i.test(link.href || '')) value += 8;
+            return value;
+          }
+          return score(b) - score(a);
+        });
+        if (candidates.length) return normalizeFaviconUrl(candidates[0].getAttribute('href') || candidates[0].href, realUrl);
+      }
+    } catch (_) {}
+    try {
+      return normalizeFaviconUrl('/favicon.ico', realUrl);
+    } catch (_) { return ''; }
   }
 
   function reportNav(realUrl, title) {
@@ -831,8 +798,12 @@
     }
 
     lastAllowedUrl = realUrl;
-    log('reportNav -> parent', realUrl, title || '');
-    window.parent.postMessage({ type: 'nexus-nav', url: realUrl, title: title || '' }, '*');
+    var reportedTitle = title || '';
+    var favicon = pageFaviconUrl(realUrl);
+    if (lastReportedNav.url === realUrl && lastReportedNav.title === reportedTitle && lastReportedNav.favicon === favicon) return;
+    lastReportedNav = { url: realUrl, title: reportedTitle, favicon: favicon };
+    log('reportNav -> parent', realUrl, reportedTitle, favicon || 'no favicon');
+    window.parent.postMessage({ type: 'nexus-nav', url: realUrl, title: reportedTitle, favicon: favicon }, '*');
   }
 
   // ── transport ──────────────────────────────────────────────────────────────
@@ -856,7 +827,7 @@
           if (useHttpBridgeWsOnly) {
             await connection[setT](hybridTransportModule, [store.wispurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
             log('transport set: Wisp + ' + (useSseWs ? 'SSE WebSocket bridge' : 'HTTP bridge for WebSockets'), { wisp: store.wispurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
-            reportTransport('Wisp / Bare', useSseWs ? 'SSE bridge' : 'HTTP bridge');
+            reportTransport('Wisp', useSseWs ? 'SSE bridge' : 'HTTP bridge');
           } else {
             await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
             log('transport set: HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSockets' : 'WebSockets'), { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
@@ -904,7 +875,7 @@
                 if (useHttpBridgeWsOnly) {
                   await connection[setT](hybridTransportModule, [store.wispurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
                   log('transport set: Wisp + ' + (useSseWs ? 'SSE WebSocket bridge fallback' : 'HTTP bridge fallback for WebSockets'), { wisp: store.wispurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
-                  reportTransport('Wisp / Bare', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
+                  reportTransport('Wisp', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
                 } else {
                   await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
                   log('transport set: HTTP bridge' + (useSseWs ? ' + SSE WebSocket' : '') + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
@@ -1006,7 +977,7 @@
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register(NEXUS_BASE + '1k123.js?build=svg-workspace-4', {
+      var reg = await navigator.serviceWorker.register(NEXUS_BASE + '1k123.js?build=svg-workspace-5', {
         updateViaCache: 'none',
         scope: NEXUS_BASE,
       });
@@ -1144,6 +1115,21 @@
           });
           mo.observe(titleEl, { childList: true, characterData: true, subtree: true });
         }
+        var headEl = thisFrame.frame.contentDocument.head;
+        if (headEl) {
+          var metadataTimer = 0;
+          var metadataObserver = new MutationObserver(function () {
+            if (thisFrame !== frame) { metadataObserver.disconnect(); return; }
+            clearTimeout(metadataTimer);
+            metadataTimer = setTimeout(function () {
+              try {
+                var u = engine.decodeUrl(thisFrame.frame.contentWindow.location.href);
+                reportNav(u, thisFrame.frame.contentDocument.title || '');
+              } catch (_) {}
+            }, 40);
+          });
+          metadataObserver.observe(headEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['href', 'rel', 'sizes', 'type'] });
+        }
       } catch (e) { err('frame load handler threw', e); }
     });
 
@@ -1215,7 +1201,7 @@
       watchProxiedDocument(frame && frame.frame, lastAllowedUrl);
       log('page cleanup updated', { enabled: cleanEnabled, selector: cleanSelector });
     } else if (e.data.cmd === 'setAdblock') {
-      applyAdblockSetting(e.data.enabled !== false, false);
+      applyAdblockSetting(e.data.enabled !== false);
     }
   });
 

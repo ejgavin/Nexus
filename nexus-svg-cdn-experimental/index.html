@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>Nexus</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23060c1a'/%3E%3Cpath d='M16 48V16h7l18 21V16h7v32h-7L23 27v21z' fill='%2360a5fa'/%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="../nexus-enhancements.css?build=workspace-v6"/>
+  <link rel="stylesheet" href="../nexus-enhancements.css?build=workspace-v7"/>
   <script>var NEXUS_BASE = window.__NEXUS_SVG_BASE || new URL('./', location.href).pathname;</script>
   <script src="./config.js"></script>
   <script>
@@ -14,12 +14,12 @@
     // page after a Netlify deployment has published math-v2.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-svg-bodyfix-3';
+        var marker = 'nexus-sw-migration-svg-workspace-5';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
-          return worker && /\/1k123\.js(?:\?|$)/.test(worker.scriptURL) && !/build=svg-cdn-bodyfix-3(?:&|$)/.test(worker.scriptURL);
+          return worker && /\/1k123\.js(?:\?|$)/.test(worker.scriptURL) && !/build=svg-workspace-5(?:&|$)/.test(worker.scriptURL);
         });
         if (!stale.length) return;
         sessionStorage.setItem(marker, '1');
@@ -270,7 +270,7 @@
     .tab-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.tab-audio{display:none;width:19px;height:19px;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--txm);font-size:12px;line-height:1;cursor:pointer;flex-shrink:0}.tab.has-audio .tab-audio{display:flex}.tab-audio:hover{background:#454b50;color:var(--tx)}
     .tab-close{width:19px;height:19px;display:flex;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--txm);font-size:15px;line-height:1;cursor:pointer}.tab-close:hover{background:#454b50;color:var(--tx)}
     #new-tab{width:27px;height:27px;margin-bottom:1px;border:0;border-radius:5px;background:transparent;color:var(--txm);font-size:20px;line-height:1;cursor:pointer;flex-shrink:0}#new-tab:hover{background:#30353a;color:var(--tx)}
-    #fw iframe{display:none}#fw iframe.active{display:block}
+    #fw iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;display:none}#fw iframe.active{display:block}
 
     /* history and bookmarks */
     #library-overlay{position:fixed;inset:0;z-index:40;display:none;align-items:flex-start;justify-content:flex-end;padding:68px 18px 18px;background:rgba(0,0,0,.28)}
@@ -578,7 +578,7 @@
   }
 
   function registerTab(frame) {
-    var tab = { id: nextTabId++, frame: frame, button: null, titleEl: null, url: '', title: '', home: true, embedReady: false };
+    var tab = { id: nextTabId++, frame: frame, button: null, titleEl: null, url: '', title: '', favicon: '', home: true, embedReady: false };
     var button = document.createElement('div');
     button.className = 'tab';
     button.setAttribute('role', 'tab');
@@ -638,6 +638,7 @@
       smsg.textContent = tab.title || tabLabel(tab); document.title = 'Nexus';
     }
     updateBookmarkButton();
+    try { window.dispatchEvent(new CustomEvent('nexus-tab-change', { detail: { tabId: tab.id } })); } catch (_) {}
   }
 
   function createTab() {
@@ -746,6 +747,7 @@
         if (sourceTab) {
           sourceTab.url = u.href;
           sourceTab.title = d.title || u.hostname;
+          sourceTab.favicon = typeof d.favicon === 'string' ? d.favicon : sourceTab.favicon;
           sourceTab.home = false;
           updateTabLabel(sourceTab);
         }
@@ -929,6 +931,7 @@
     if (activeTab) {
       activeTab.url = url;
       activeTab.title = '';
+      activeTab.favicon = '';
       activeTab.home = false;
       updateTabLabel(activeTab);
       currentPageUrl = url;
@@ -975,7 +978,7 @@
   }
 
   function goHome() {
-    if (activeTab) { activeTab.home = true; activeTab.url = ''; activeTab.title = ''; updateTabLabel(activeTab); }
+    if (activeTab) { activeTab.home = true; activeTab.url = ''; activeTab.title = ''; activeTab.favicon = ''; updateTabLabel(activeTab); }
     home.classList.remove('gone');
     fw.classList.remove('on');
     // Don't unload embed.html — keep the SW and transport alive in the background
@@ -1127,6 +1130,7 @@
       if (!tab || !data) return;
       tab.url = String(data.url || '');
       tab.title = String(data.title || '');
+      tab.favicon = '';
       tab.home = !tab.url;
       tab.embedReady = false;
       updateTabLabel(tab);
@@ -1176,6 +1180,6 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="../nexus-enhancements.js?build=workspace-v5"></script>
+<script src="../nexus-enhancements.js?build=workspace-v6"></script>
 </body>
 </html>
