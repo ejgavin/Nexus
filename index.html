@@ -283,6 +283,20 @@
     #library-list{min-height:80px;overflow:auto;padding:6px}.library-empty{padding:24px 14px;text-align:center;color:var(--txm);font-size:12px}.library-item{display:flex;align-items:center;gap:8px;padding:9px 8px;border-radius:4px}.library-item:hover{background:#30353a}.library-open{min-width:0;flex:1;border:0;background:transparent;color:var(--tx);text-align:left;cursor:pointer}.library-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.library-url{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;color:var(--txm);font-size:10px}.library-remove{width:24px;height:24px;border:0;border-radius:4px;background:transparent;color:var(--txm);cursor:pointer}.library-remove:hover{background:#454b50;color:#f0b1a8}
     #library-search{box-sizing:border-box;margin:9px 10px 3px;width:calc(100% - 20px);height:31px}
     #library-foot{display:flex;justify-content:flex-end;padding:8px 10px;border-top:1px solid var(--b)}#library-clear{height:27px;padding:0 10px;border:1px solid var(--b);border-radius:4px;background:transparent;color:var(--txm);font-size:10px;cursor:pointer}#library-clear:hover{border-color:var(--bhi);color:var(--tx)}
+
+    /* Keep the final compact skin responsive. This must come after the skin's
+       desktop margin rules or a hidden rail leaves a blank strip behind. */
+    @media (max-width:760px){
+      #bar,#tabs,#content,#sb{margin-left:0}
+      .rail{display:none}
+      #bar{padding:0 8px;gap:6px}
+      #addr,#url{min-width:0}
+      .btns{gap:0}
+      .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #home{padding:40px 20px}
+      #fw{inset:8px}
+      .ssp,#ssec{display:none}
+    }
   </style>
 </head>
 <body>
