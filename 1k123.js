@@ -17,6 +17,22 @@ var L = (function () {
 })();
 L.log('SW script evaluating', self.location.href);
 
+var _diagnosticSequence = 0;
+function postWorkspaceEvent(message, preferredClientId) {
+  message.id = message.id || 'sw-' + Date.now() + '-' + (++_diagnosticSequence);
+  message.at = message.at || Date.now();
+  var delivery = preferredClientId ? self.clients.get(preferredClientId).then(function (client) {
+    if (client) { client.postMessage(message); return true; }
+    return false;
+  }) : Promise.resolve(false);
+  return delivery.then(function (sent) {
+    if (sent) return;
+    return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clients) {
+      clients.forEach(function (client) { try { client.postMessage(message); } catch (_) {} });
+    });
+  }).catch(function () {});
+}
+
 // Import config before the engine so self.__scramjet$config is ready on construction
 importScripts('/config.js');
 
@@ -132,7 +148,14 @@ async function quietScramjetRetryWarnings(response, url) {
     var source = await response.clone().text();
     var quiet = source
       .replace('console.warn("bare-mux: failed to get a bare-mux SharedWorker MessagePort within 1s, retrying")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("[Nexus:mux] SharedWorker port not ready after 1s; retrying")')
-      .replace('console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead.")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("[Nexus:mux] worker ping timed out; recreating the port")');
+      .replace('console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead.")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("[Nexus:mux] worker ping timed out; recreating the port")')
+      .replace('f.warn("Creating SingletonBox")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && f.warn("Creating SingletonBox")')
+      .replace('l.log("initializing scramjet client")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && l.log("initializing scramjet client")')
+      .replace('o.log("config loaded")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && o.log("config loaded")')
+      .replace('i.log("navigated to",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && i.log("navigated to",e)')
+      .replace('console.debug("bare-mux: setting localStorage bare-mux-path to",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: setting localStorage bare-mux-path to",e)')
+      .replace('console.debug("bare-mux: got localStorage bare-mux-path:",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: got localStorage bare-mux-path:",e)')
+      .replace('console.debug("bare-mux: recieved request for port from sw")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: received request for port from sw")');
     if (quiet === source) return response;
     var headers = new Headers(response.headers);
     headers.delete('content-length');
@@ -525,7 +548,28 @@ self.addEventListener('fetch', function (event) {
       return;
     }
   } catch (e) {}
-  event.respondWith(handleRequest(event));
+  var tracked = false;
+  var trackedUrl = '';
+  try {
+    var requestUrl = new URL(event.request.url);
+    tracked = requestUrl.pathname.indexOf(_pref) === 0;
+    trackedUrl = tracked ? (unwrapAppUrl(requestUrl.pathname) || requestUrl.href) : requestUrl.href;
+  } catch (_) {}
+  var startedAt = Date.now();
+  event.respondWith(handleRequest(event).then(function (response) {
+    if (tracked) postWorkspaceEvent({
+      type: 'nexus-diagnostic', source: 'Service worker', event: 'request-complete',
+      level: response.status >= 400 ? 'error' : 'info',
+      details: { url: trackedUrl, method: event.request.method, status: response.status, latency: Date.now() - startedAt },
+    }, event.clientId || event.resultingClientId);
+    return response;
+  }).catch(function (error) {
+    if (tracked) postWorkspaceEvent({
+      type: 'nexus-diagnostic', source: 'Service worker', event: 'request-failed', level: 'error',
+      details: { url: trackedUrl, method: event.request.method, message: error && error.message ? error.message : String(error), latency: Date.now() - startedAt },
+    }, event.clientId || event.resultingClientId);
+    throw error;
+  }));
 });
 
 var playgroundData;
@@ -582,6 +626,10 @@ _engine.addEventListener('request', function (e) {
     e.response.rawHeaders = blockedHeaders;
     e.response.rawResponse = { body: null, headers: blockedHeaders, status: 204, statusText: 'No Content' };
     e.response.finalURL = e.url.toString();
+    postWorkspaceEvent({
+      type: 'nexus-adblocked', id: 'sw-ad-' + Date.now() + '-' + (++_diagnosticSequence),
+      kind: 'network', url: e.url.toString(), count: 1, at: Date.now(),
+    });
     return;
   }
   if (playgroundData && e.url.href.indexOf(playgroundData.origin) === 0) {

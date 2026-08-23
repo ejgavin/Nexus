@@ -67,7 +67,7 @@
       t &&
         o.addEventListener('message', async (t) => {
           if ('getPort' === t.data.type && t.data.port) {
-            console.log('%c[Nexus:mux]', 'color:#34d399;font-weight:700', 'service worker requested a SharedWorker port');
+            nexusMuxLog('service worker requested a SharedWorker port');
             // Return the port immediately. Waiting for the page-side
             // transport promise here can deadlock: the transport setup and
             // the service-worker request both use this SharedWorker. The

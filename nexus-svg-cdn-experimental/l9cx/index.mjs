@@ -7228,11 +7228,26 @@ function libcurlError(error) {
   return { name: error?.name || 'Error', message: error?.message || String(error) };
 }
 
+let nexusLibcurlDiagnosticChannel;
+function emitLibcurlDiagnostic(message, details, level = 'info') {
+  try {
+    nexusLibcurlDiagnosticChannel ||= new BroadcastChannel('nexus-diagnostics');
+    nexusLibcurlDiagnosticChannel.postMessage({
+      type: 'nexus-transport-diagnostic', source: 'Libcurl transport', event: message,
+      details: details || {}, level, at: Date.now(),
+    });
+  } catch (_) {}
+}
+
 function libcurlLog(message, details) {
+  emitLibcurlDiagnostic(message, details, 'info');
+  try { if (globalThis.localStorage?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
   console.log('%c[Nexus:libcurl]', 'color:#c084fc;font-weight:700', new Date().toISOString(), message, details || '');
 }
 
 function libcurlWarn(message, details) {
+  emitLibcurlDiagnostic(message, details, 'error');
+  try { if (globalThis.localStorage?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
   console.warn('%c[Nexus:libcurl]', 'color:#f97316;font-weight:700', new Date().toISOString(), message, details || '');
 }
 

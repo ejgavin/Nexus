@@ -49,12 +49,26 @@ function looksLikeTransportFailure(response, method) {
   return status >= 500 && status <= 599 && /^(GET|HEAD|OPTIONS)$/i.test(String(method || 'GET'));
 }
 
+let nexusHybridDiagnosticChannel;
+function emitHybridDiagnostic(message, details, level = 'info') {
+  try {
+    nexusHybridDiagnosticChannel ||= new BroadcastChannel('nexus-diagnostics');
+    nexusHybridDiagnosticChannel.postMessage({
+      type: 'nexus-transport-diagnostic', source: 'Hybrid transport', event: message,
+      details: details || {}, level, at: Date.now(),
+    });
+  } catch (_) {}
+}
+
 function hybridLog(message, details) {
+  emitHybridDiagnostic(message, details, 'info');
   try { if (globalThis.localStorage?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
   console.log('%c[Nexus:hybrid]', 'color:#34d399;font-weight:700', new Date().toISOString(), message, details || '');
 }
 
 function hybridWarn(message, details) {
+  emitHybridDiagnostic(message, details, 'error');
+  try { if (globalThis.localStorage?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
   console.warn('%c[Nexus:hybrid]', 'color:#f97316;font-weight:700', new Date().toISOString(), message, details || '');
 }
 

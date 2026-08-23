@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v5"/>
   <script src="/config.js"></script>
   <script>
     // Migrate away from an older root-scoped Nexus worker automatically.
@@ -12,12 +13,15 @@
     // page after a Netlify deployment has published math-v2.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-bodyfix-2';
+        var marker = 'nexus-sw-migration-math-v5-workspace-3';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
-          return worker && /\/1k123\.js(?:\?|$)/.test(worker.scriptURL) && !/build=math-v5-bodyfix-2(?:&|$)/.test(worker.scriptURL);
+          if (!worker) return false;
+          try {
+            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-workspace-3(?:&|$)/.test(worker.scriptURL);
+          } catch (_) { return false; }
         });
         if (!stale.length) return;
         sessionStorage.setItem(marker, '1');
@@ -31,7 +35,7 @@
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
-  <script src="/m4thx/index.js?build=sse-diag-v1"></script>
+  <script src="/m4thx/index.js?build=workspace-v2"></script>
   <script>
     try {
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection('/m4thx/worker.js');
@@ -52,10 +56,12 @@
         return window.__nexusMuxHandshake.setTransport(rootTransport, rootArgs);
       })
         .then(function () {
-          console.log('%c[Nexus:parent]', 'color:#3b7ef6;font-weight:700', 'bare-mux responder ready', {
-            transport: rootWsOnly ? (rootSseWs ? 'hybrid + SSE WebSocket bridge' : 'hybrid') : (rootHttpBridge ? (rootSseWs ? 'HTTP bridge + SSE WebSocket bridge' : 'http bridge') : 'bare HTTP'),
-            endpoint: _CONFIG.bridgeurl,
-          });
+          if (localStorage.getItem('nexus-scramjet-logs') === '1') {
+            console.log('%c[Nexus:parent]', 'color:#3b7ef6;font-weight:700', 'bare-mux responder ready', {
+              transport: rootWsOnly ? (rootSseWs ? 'hybrid + SSE WebSocket bridge' : 'hybrid') : (rootHttpBridge ? (rootSseWs ? 'HTTP bridge + SSE WebSocket bridge' : 'http bridge') : 'bare HTTP'),
+              endpoint: _CONFIG.bridgeurl,
+            });
+          }
         })
         .catch(function (error) {
           console.error('%c[Nexus:parent]', 'color:#ef4444;font-weight:700', 'failed to configure bare-mux responder', error);
@@ -437,14 +443,14 @@
 <script>
 (function () {
   // ── debug logger ─────────────────────────────────────────────────────────
-  // Toggle with: localStorage.setItem('nexus-debug','0') to quiet it down,
-  // or localStorage.removeItem('nexus-debug') / '1' to re-enable (on by
-  // default). All logs are tagged [Nexus:parent] so you can filter the
+  // Toggle with: localStorage.setItem('nexus-debug','1') to enable it, or
+  // remove the key to keep it quiet (off by default). All logs are tagged
+  // [Nexus:parent] so you can filter the
   // console by that string and immediately tell parent-frame logs apart
   // from embed.html's [Nexus:embed] and the SW's [Nexus:sw] logs.
-  // Diagnostics are deliberately on in this build. Filter by [Nexus:parent]
-  // when inspecting a page with a noisy third-party console.
-  var DEBUG = true;
+  // Detailed console output is opt-in; the built-in Diagnostics panel still
+  // receives structured events even while the console stays quiet.
+  var DEBUG = localStorage.getItem('nexus-debug') === '1';
   function log(msg)  { if (DEBUG) console.log('%c[Nexus:parent]', 'color:#3b7ef6;font-weight:700', msg, arguments.length > 1 ? Array.prototype.slice.call(arguments, 1) : ''); }
   function warn(msg) { console.warn('%c[Nexus:parent]', 'color:#f97316;font-weight:700', msg, arguments.length > 1 ? Array.prototype.slice.call(arguments, 1) : ''); }
   function err(msg)  { console.error('%c[Nexus:parent]', 'color:#ef4444;font-weight:700', msg, arguments.length > 1 ? Array.prototype.slice.call(arguments, 1) : ''); }
@@ -553,6 +559,12 @@
     tab.titleEl.title = tab.title || tabLabel(tab);
   }
 
+  function tabAudioIcon(muted) {
+    return muted
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h4l5 4V6L9 10H5Z"></path><path d="m17 10 4 4m0-4-4 4"></path></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h4l5 4V6L9 10H5Z"></path><path d="M17 9.5a4 4 0 0 1 0 5"></path><path d="M19 7a7 7 0 0 1 0 10"></path></svg>';
+  }
+
   function registerTab(frame) {
     var tab = { id: nextTabId++, frame: frame, button: null, titleEl: null, url: '', title: '', home: true, embedReady: false };
     var button = document.createElement('div');
@@ -566,7 +578,7 @@
     audio.className = 'tab-audio';
     audio.type = 'button';
     audio.setAttribute('aria-label', 'Mute tab');
-    audio.textContent = '🔊';
+    audio.innerHTML = tabAudioIcon(false);
     var close = document.createElement('button');
     close.className = 'tab-close';
     close.type = 'button';
@@ -589,7 +601,7 @@
   function updateTabAudio(tab) {
     if (!tab || !tab.audioEl) return;
     tab.button.classList.toggle('has-audio', !!tab.audioPlaying);
-    tab.audioEl.textContent = tab.audioMuted ? '🔇' : '🔊';
+    tab.audioEl.innerHTML = tabAudioIcon(tab.audioMuted);
     tab.audioEl.title = tab.audioMuted ? 'Unmute tab' : 'Mute tab';
     tab.audioEl.setAttribute('aria-label', tab.audioMuted ? 'Unmute tab' : 'Mute tab');
   }
@@ -892,6 +904,14 @@
   function nav(raw) {
     var url = fix(raw);
     if (!url) { warn('nav() got an invalid URL', raw); smsg.textContent = 'Invalid URL'; return; }
+    var duplicateTab = tabs.find(function (tab) {
+      return tab !== activeTab && !tab.home && tab.url === url;
+    });
+    if (duplicateTab) {
+      setActiveTab(duplicateTab);
+      smsg.textContent = 'Switched to the existing tab';
+      return;
+    }
     log('nav() called', { raw: raw, resolved: url });
 
     if (activeTab) {
@@ -1077,10 +1097,73 @@
 
   document.getElementById('library-search').addEventListener('input', renderLibrary);
 
+  // Public UI hooks used by the optional tab manager, data tools, ad counter,
+  // and diagnostics drawer. The browsing engine remains private to this file;
+  // the enhancements receive only the small set of actions they need.
+  var nexusPublicApi = {
+    getTabs: function () { return tabs.slice(); },
+    getActiveTab: function () { return activeTab; },
+    getTabForSource: tabForSource,
+    createTab: createTab,
+    closeTab: closeTab,
+    activateTab: setActiveTab,
+    navigate: nav,
+    navigateTab: function (tab, url) { setActiveTab(tab); nav(url); },
+    goHome: goHome,
+    updateTabLabel: updateTabLabel,
+    hydrateTab: function (tab, data) {
+      if (!tab || !data) return;
+      tab.url = String(data.url || '');
+      tab.title = String(data.title || '');
+      tab.home = !tab.url;
+      tab.embedReady = false;
+      updateTabLabel(tab);
+    },
+    reorderTab: function (tab, beforeTab) {
+      var from = tabs.indexOf(tab);
+      if (from < 0) return;
+      tabs.splice(from, 1);
+      var to = beforeTab ? tabs.indexOf(beforeTab) : tabs.length;
+      if (to < 0) to = tabs.length;
+      tabs.splice(to, 0, tab);
+      tabList.insertBefore(tab.button, beforeTab ? beforeTab.button : null);
+    },
+    getLibraryData: function () {
+      return { history: historyItems.slice(), bookmarks: bookmarkItems.slice() };
+    },
+    setLibraryData: function (data) {
+      if (data && Array.isArray(data.history)) historyItems = data.history.slice(0, 500);
+      if (data && Array.isArray(data.bookmarks)) bookmarkItems = data.bookmarks.slice(0, 500);
+      writeLibrary(HISTORY_KEY, historyItems);
+      writeLibrary(BOOKMARKS_KEY, bookmarkItems);
+      renderLibrary();
+      updateBookmarkButton();
+    },
+    setAdblock: function (enabled) {
+      useAdblockInput.checked = enabled !== false;
+      document.getElementById('settings-apply').click();
+    },
+    getAdblockEnabled: function () { return adblockEnabled; },
+    getTransportState: function () {
+      return {
+        httpBridge: useHttpBridge,
+        webSocketsOnly: useHttpBridgeWsOnly,
+        sseWebSockets: useSseWs,
+        socks: socksEnabled,
+      };
+    },
+  };
+  Object.defineProperty(window, 'NexusApp', {
+    value: nexusPublicApi,
+    configurable: false,
+    writable: false,
+  });
+
   // Direct hash navigation: /#https://example.com
   var h = location.hash.slice(1).trim();
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
+<script src="/nexus-enhancements.js?build=workspace-v5"></script>
 </body>
 </html>

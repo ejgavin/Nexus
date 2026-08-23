@@ -86,12 +86,26 @@ function dataDetails(value) {
   };
 }
 
+let nexusBridgeDiagnosticChannel;
+function emitBridgeDiagnostic(message, details, level = 'info') {
+  try {
+    nexusBridgeDiagnosticChannel ||= new BroadcastChannel('nexus-diagnostics');
+    nexusBridgeDiagnosticChannel.postMessage({
+      type: 'nexus-transport-diagnostic', source: 'HTTP bridge', event: message,
+      details: details || {}, level, at: Date.now(),
+    });
+  } catch (_) {}
+}
+
 function bridgeLog(message, details) {
+  emitBridgeDiagnostic(message, details, 'info');
   try { if (globalThis.localStorage?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
   console.log('%c[Nexus:httpbridge]', 'color:#34d399;font-weight:700', new Date().toISOString(), message, details || '');
 }
 
 function bridgeWarn(message, details) {
+  emitBridgeDiagnostic(message, details, 'error');
+  try { if (globalThis.localStorage?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
   console.warn('%c[Nexus:httpbridge]', 'color:#f97316;font-weight:700', new Date().toISOString(), message, details || '');
 }
 

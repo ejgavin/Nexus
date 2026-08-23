@@ -1549,12 +1549,26 @@ function wispBodyDetails(value, headers) {
   };
 }
 
+let nexusWispDiagnosticChannel;
+function emitWispDiagnostic(message, details, level = 'info') {
+  try {
+    nexusWispDiagnosticChannel ||= new BroadcastChannel('nexus-diagnostics');
+    nexusWispDiagnosticChannel.postMessage({
+      type: 'nexus-transport-diagnostic', source: 'Wisp', event: message,
+      details: details || {}, level, at: Date.now(),
+    });
+  } catch (_) {}
+}
+
 function wispLog(message, details) {
+  emitWispDiagnostic(message, details, 'info');
   try { if (globalThis.localStorage?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
   console.log('%c[Nexus:wisp]', 'color:#60a5fa;font-weight:700', new Date().toISOString(), message, details || '');
 }
 
 function wispWarn(message, details) {
+  emitWispDiagnostic(message, details, 'error');
+  try { if (globalThis.localStorage?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
   console.warn('%c[Nexus:wisp]', 'color:#f97316;font-weight:700', new Date().toISOString(), message, details || '');
 }
 

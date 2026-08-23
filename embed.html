@@ -5,20 +5,22 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <!-- Keep transport diagnostics visible. The bridge and service-worker
-       lifecycle logs are needed to distinguish a backend failure from a
-       proxied page's own JavaScript errors. -->
+  <!-- Structured transport diagnostics feed the built-in drawer. Detailed
+       console output remains available through Settings > Advanced. -->
   <script>
     // Direct /embed.html visits need the same old-worker migration as the
     // landing page. The session marker prevents a reload loop.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-bodyfix-2';
+        var marker = 'nexus-sw-migration-math-v5-workspace-3';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
-          return worker && /\/1k123\.js(?:\?|$)/.test(worker.scriptURL) && !/build=math-v5-bodyfix-2(?:&|$)/.test(worker.scriptURL);
+          if (!worker) return false;
+          try {
+            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-workspace-3(?:&|$)/.test(worker.scriptURL);
+          } catch (_) { return false; }
         });
         if (!stale.length) return;
         sessionStorage.setItem(marker, '1');
@@ -36,6 +38,29 @@
       z-index:2;background:#020810;transition:opacity .25s}
     #status.hide{opacity:0;pointer-events:none}
     #status p{margin:0;font-size:13px;color:#6a85b0;font-family:system-ui,sans-serif;letter-spacing:.03em}
+
+    /* Minimal navigation for direct and cross-origin embed use. Nexus's own
+       same-origin browser chrome already supplies these controls. */
+    #standalone-nav{
+      position:fixed;top:10px;left:50%;z-index:8;display:none;align-items:center;gap:2px;
+      transform:translateX(-50%);padding:4px;border:1px solid rgba(112,145,190,.28);
+      border-radius:10px;background:rgba(7,14,27,.88);box-shadow:0 5px 18px rgba(0,0,0,.32);
+      backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)
+    }
+    #standalone-nav.show{display:flex}
+    #standalone-nav button{
+      width:30px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:7px;
+      background:transparent;color:#b8c8df;cursor:pointer;transition:background .14s ease,color .14s ease
+    }
+    #standalone-nav button:hover{background:rgba(114,151,205,.16);color:#fff}
+    #standalone-nav button:active{background:rgba(114,151,205,.24)}
+    #standalone-nav button:focus-visible{outline:2px solid #60a5fa;outline-offset:1px}
+    #standalone-nav svg{width:15px;height:15px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    #standalone-adblock{margin-left:3px;box-shadow:-3px 0 0 -2px rgba(112,145,190,.32)}
+    #standalone-adblock.active{background:rgba(37,99,235,.16);color:#8fc1ff}
+    #standalone-adblock .adblock-off-mark{display:none}
+    #standalone-adblock:not(.active) .adblock-check{display:none}
+    #standalone-adblock:not(.active) .adblock-off-mark{display:block}
 
     /* Persistent lock indicator — always visible while restriction is active */
     #lock-banner{
@@ -75,12 +100,36 @@
     // ── debug logger (shared with the retry loop below, must be defined
     // before the IDB reset IIFE so it can log its own steps) ────────────
     window.__nexusLog = (function () {
-      // Diagnostics are deliberately on in this build. Filter by
-      // [Nexus:embed] to separate shell logs from proxied-page logs.
-      var DEBUG = true;
+      // The structured diagnostics drawer remains active; console noise is
+      // shown only when Advanced > Scramjet diagnostics is enabled.
+      var DEBUG = new URLSearchParams(location.search).get('scramjetlogs') === '1' || localStorage.getItem('nexus-debug') === '1';
+      if (!DEBUG && !window.__nexusConsoleQuieted) {
+        window.__nexusConsoleQuieted = true;
+        ['log', 'warn', 'debug'].forEach(function (method) {
+          var nativeMethod = console[method].bind(console);
+          console[method] = function () {
+            var first = String(arguments[0] || '');
+            var rendered = Array.prototype.slice.call(arguments, 0, 3).join(' ');
+            var transientMux = /bare-mux: (?:failed to get a bare-mux SharedWorker MessagePort within 1s|Failed to get a ping response|got localStorage bare-mux-path|setting localStorage bare-mux-path|recieved request for port)/i.test(rendered);
+            var routineScramjet = first.indexOf('%c') !== -1 && /(config loaded|navigated to|initializing scramjet client|Creating SingletonBox)/i.test(rendered);
+            if (transientMux || routineScramjet) return;
+            nativeMethod.apply(console, arguments);
+          };
+        });
+      }
       function log(msg)  { if (DEBUG) console.log('%c[Nexus:embed]', 'color:#22d3ee;font-weight:700', msg, arguments.length > 1 ? Array.prototype.slice.call(arguments, 1) : ''); }
       function warn(msg) { console.warn('%c[Nexus:embed]', 'color:#f97316;font-weight:700', msg, arguments.length > 1 ? Array.prototype.slice.call(arguments, 1) : ''); }
       function err(msg)  { console.error('%c[Nexus:embed]', 'color:#ef4444;font-weight:700', msg, arguments.length > 1 ? Array.prototype.slice.call(arguments, 1) : ''); }
+      var diagnosticSequence = 0;
+      function diagnostic(event, details, level) {
+        try {
+          window.parent.postMessage({
+            type: 'nexus-diagnostic', id: 'embed-' + Date.now() + '-' + (++diagnosticSequence),
+            source: 'Embed', event: event, details: details || {}, level: level || 'info', at: Date.now(),
+          }, '*');
+        } catch (_) {}
+      }
+      window.__nexusDiagnostic = diagnostic;
       return { log: log, warn: warn, err: err };
     })();
 
@@ -132,12 +181,26 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=sse-diag-v1"></script>
+  <script src="/m4thx/index.js?build=workspace-v2"></script>
   <script src="/q9vx/sj.all.js"></script>
   <script src="/config.js"></script>
 </head>
 <body>
 <div id="status"><p>Loading…</p></div>
+<nav id="standalone-nav" aria-label="Page navigation">
+  <button type="button" data-nav-action="back" aria-label="Back" title="Back">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+  </button>
+  <button type="button" data-nav-action="forward" aria-label="Forward" title="Forward">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+  </button>
+  <button type="button" data-nav-action="reload" aria-label="Reload" title="Reload">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5"/><path d="M19 11a7 7 0 1 0 1 5"/></svg>
+  </button>
+  <button id="standalone-adblock" type="button" data-nav-action="adblock" aria-label="Turn off ad blocker" aria-pressed="true" title="Ad blocker on — click to turn off">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v5c0 5.2-3.4 8.6-8 10-4.6-1.4-8-4.8-8-10V6l8-3Z"/><path class="adblock-check" d="m8.5 12 2.2 2.2 4.8-5"/><path class="adblock-off-mark" d="m8 8 8 8"/></svg>
+  </button>
+</nav>
 <div id="restrict-toast" role="status" aria-live="polite">
   <span class="rt-icon">⌁</span><span id="restrict-toast-text" class="rt-text"></span>
   <button id="restrict-close" class="rt-close" type="button" aria-label="Close restriction notice">×</button>
@@ -269,20 +332,32 @@
     } catch (_) { return false; }
   }
 
-  function blockAdElement(el) {
+  var adblockSequence = 0;
+
+  function reportAdBlocked(kind, value) {
+    try {
+      window.parent.postMessage({
+        type: 'nexus-adblocked', id: 'embed-ad-' + Date.now() + '-' + (++adblockSequence),
+        kind: kind || 'element', url: adblockDecodedUrl(value || ''), count: 1, at: Date.now(),
+      }, '*');
+    } catch (_) {}
+  }
+
+  function blockAdElement(el, kind, value) {
     if (!el || el.nodeType !== 1 || el.getAttribute('data-nexus-adblocked') === '1') return;
     el.setAttribute('data-nexus-adblocked', '1');
+    reportAdBlocked(kind, value);
     el.remove();
   }
 
   function blockAdsInDocument(doc, pageUrl) {
     if (!adblockEnabled || !doc) return;
     if (isYouTubeDocument(doc, pageUrl)) return;
-    try { doc.querySelectorAll(adblockSelector).forEach(blockAdElement); } catch (_) {}
+    try { doc.querySelectorAll(adblockSelector).forEach(function (el) { blockAdElement(el, 'element', pageUrl); }); } catch (_) {}
     try {
       doc.querySelectorAll('script[src],iframe[src],img[src],video[src],audio[src],source[src],link[href]').forEach(function (el) {
         var value = el.getAttribute('src') || el.getAttribute('href') || '';
-        if (isAdblockUrl(value)) blockAdElement(el);
+        if (isAdblockUrl(value)) blockAdElement(el, 'resource', value);
       });
     } catch (_) {}
   }
@@ -551,6 +626,67 @@
   var transportReady = false;
   var frame = null;
 
+  function hasSameOriginFrameParent() {
+    if (window.parent === window) return false;
+    try { return window.parent.location.origin === window.location.origin; }
+    catch (_) { return false; }
+  }
+
+  var standaloneNav = document.getElementById('standalone-nav');
+  function updateStandaloneAdblockButton() {
+    var button = document.getElementById('standalone-adblock');
+    if (!button) return;
+    button.classList.toggle('active', adblockEnabled);
+    button.setAttribute('aria-pressed', adblockEnabled ? 'true' : 'false');
+    button.setAttribute('aria-label', adblockEnabled ? 'Turn off ad blocker' : 'Turn on ad blocker');
+    button.title = adblockEnabled ? 'Ad blocker on — click to turn off' : 'Ad blocker off — click to turn on';
+  }
+
+  async function applyAdblockSetting(enabled, persist) {
+    adblockEnabled = enabled !== false;
+    SJ_CONFIG.adblockEnabled = adblockEnabled;
+    if (persist) {
+      try { localStorage.setItem('nexus-adblock-setting', adblockEnabled ? '1' : '0'); } catch (_) {}
+    }
+    updateStandaloneAdblockButton();
+    watchProxiedDocument(frame && frame.frame, lastAllowedUrl);
+    try {
+      var refreshController = new packed[SJCtrl](SJ_CONFIG);
+      await refreshController.init();
+    } catch (adblockConfigError) {
+      warn('ad blocker config refresh failed', adblockConfigError);
+    }
+    if (frame && frame.frame) {
+      setTimeout(function () {
+        try { frame.frame.contentWindow.location.reload(); }
+        catch (reloadError) { warn('ad blocker reload failed', reloadError); }
+      }, 120);
+    }
+    try { window.parent.postMessage({ type: 'nexus-adblock-state', enabled: adblockEnabled }, '*'); } catch (_) {}
+    log('ad blocker updated', adblockEnabled);
+  }
+
+  updateStandaloneAdblockButton();
+  if (standaloneNav && !hasSameOriginFrameParent()) {
+    standaloneNav.classList.add('show');
+    standaloneNav.addEventListener('click', function (event) {
+      var button = event.target.closest('button[data-nav-action]');
+      if (!button) return;
+      if (button.dataset.navAction === 'adblock') {
+        applyAdblockSetting(!adblockEnabled, true);
+        return;
+      }
+      if (!frame || !frame.frame) return;
+      try {
+        if (button.dataset.navAction === 'back') frame.frame.contentWindow.history.back();
+        else if (button.dataset.navAction === 'forward') frame.frame.contentWindow.history.forward();
+        else if (button.dataset.navAction === 'reload') frame.frame.contentWindow.location.reload();
+      } catch (navigationError) {
+        err('standalone navigation failed', navigationError);
+      }
+    });
+  }
+
   function hostnameMatchesPattern(hostname, pattern) {
     hostname = hostname.toLowerCase();
     pattern = pattern.toLowerCase().trim();
@@ -702,6 +838,13 @@
   }
 
   // ── transport ──────────────────────────────────────────────────────────────
+  function reportTransport(pageTransport, websocketTransport) {
+    window.__nexusDiagnostic('transport-ready', {
+      pageTransport: pageTransport,
+      websocketTransport: websocketTransport,
+    }, 'success');
+  }
+
   async function waitForTransport() {
     if (transportReady) return;
     log('waitForTransport() starting');
@@ -715,9 +858,11 @@
           if (useHttpBridgeWsOnly) {
             await connection[setT](hybridTransportModule, [store.wispurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
             log('transport set: Wisp + ' + (useSseWs ? 'SSE WebSocket bridge' : 'HTTP bridge for WebSockets'), { wisp: store.wispurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
+            reportTransport('Wisp / Bare', useSseWs ? 'SSE bridge' : 'HTTP bridge');
           } else {
             await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
             log('transport set: HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSockets' : 'WebSockets'), { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
+            reportTransport('HTTP bridge', useSseWs ? 'SSE bridge' : 'HTTP bridge');
           }
           transportReady = true;
           return;
@@ -737,6 +882,7 @@
         var o = {}; o[wispKey] = store.wispurl;
         await connection[setT]('/e7px/index.mjs', [o]);
         log('transport set: wisp (/e7px)', store.wispurl);
+        reportTransport('Wisp', 'Wisp');
         transportReady = true;
         return;
       } catch (e1) {
@@ -744,12 +890,14 @@
           var o2 = {}; o2[wispKey] = store.wispurl;
           await connection[setT]('/l9cx/index.mjs', [o2]);
           log('transport set: wisp fallback (/l9cx)', store.wispurl);
+          reportTransport('Wisp fallback', 'Wisp fallback');
           transportReady = true;
           return;
         } catch (e2) {
           try {
             await connection[setT]('/m4thx/index.mjs', [store.bareurl]);
             log('transport set: bare (/m4thx)', store.bareurl);
+            reportTransport('Bare HTTP', 'Bare transport');
             transportReady = true;
             return;
           } catch (e3) {
@@ -758,9 +906,11 @@
                 if (useHttpBridgeWsOnly) {
                   await connection[setT](hybridTransportModule, [store.wispurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
                   log('transport set: Wisp + ' + (useSseWs ? 'SSE WebSocket bridge fallback' : 'HTTP bridge fallback for WebSockets'), { wisp: store.wispurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
+                  reportTransport('Wisp / Bare', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
                 } else {
                   await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
                   log('transport set: HTTP bridge' + (useSseWs ? ' + SSE WebSocket' : '') + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
+                  reportTransport('HTTP bridge fallback', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
                 }
                 transportReady = true;
                 return;
@@ -824,6 +974,16 @@
     });
   }
 
+  // Service-worker diagnostics are delivered to this controlled embed
+  // client. Forward them to the outer Nexus workspace where the diagnostics
+  // and Shield panels live.
+  navigator.serviceWorker.addEventListener('message', function (event) {
+    var data = event.data || {};
+    if (data.type === 'nexus-diagnostic' || data.type === 'nexus-adblocked') {
+      try { window.parent.postMessage(data, '*'); } catch (_) {}
+    }
+  });
+
   async function sendConfigAndWait() {
     await window.__nexusIdbReady;
     log('sendConfigAndWait() -> engine.init()');
@@ -848,7 +1008,7 @@
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-bodyfix-2', {
+      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-workspace-3', {
         updateViaCache: 'none',
         scope: '/',
       });
@@ -883,6 +1043,7 @@
   // ── navigation ─────────────────────────────────────────────────────────────
   async function loadUrl(url) {
     log('loadUrl() called', url);
+    window.__nexusDiagnostic('navigation-start', { url: url });
     if (!url) {
       setStatus('Enter a URL — e.g. /embed.html#https://example.com');
       return;
@@ -930,6 +1091,7 @@
       await ensureReady();
     } catch (e) {
       err('ensureReady() rejected — transport setup failed', e);
+      window.__nexusDiagnostic('transport-failed', { url: url, message: e && e.message ? e.message : String(e) }, 'error');
       setStatus('Transport failed — try refreshing');
       window.parent.postMessage({ type: 'nexus-error', message: e.message }, '*');
       return;
@@ -971,6 +1133,7 @@
         var realUrl = engine.decodeUrl(thisFrame.frame.contentWindow.location.href);
         var title   = thisFrame.frame.contentDocument.title || '';
         if (realUrl) reportNav(realUrl, title);
+        window.__nexusDiagnostic('navigation-complete', { url: realUrl || url, title: title || '' }, 'success');
 
         var titleEl = thisFrame.frame.contentDocument.querySelector('title');
         if (titleEl) {
@@ -1054,9 +1217,7 @@
       watchProxiedDocument(frame && frame.frame, lastAllowedUrl);
       log('page cleanup updated', { enabled: cleanEnabled, selector: cleanSelector });
     } else if (e.data.cmd === 'setAdblock') {
-      adblockEnabled = e.data.enabled !== false;
-      blockAdsInDocument(cleanFrameDocument);
-      log('ad blocker updated', adblockEnabled);
+      applyAdblockSetting(e.data.enabled !== false, false);
     }
   });
 

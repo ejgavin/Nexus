@@ -67,13 +67,13 @@
       t &&
         o.addEventListener('message', async (t) => {
           if ('getPort' === t.data.type && t.data.port) {
-            console.log('%c[Nexus:mux]', 'color:#34d399;font-weight:700', 'service worker requested a SharedWorker port');
+            nexusMuxLog('service worker requested a SharedWorker port');
             // Never return a worker before the root page has selected its
             // remote transport; otherwise its first request has no client.
             if (globalThis.__nexusMuxTransportReady) {
               try {
                 await globalThis.__nexusMuxTransportReady;
-                console.log('%c[Nexus:mux]', 'color:#34d399;font-weight:700', 'transport ready; returning configured port');
+                nexusMuxLog('transport ready; returning configured port');
               } catch (error) {
                 console.error('%c[Nexus:mux]', 'color:#ef4444;font-weight:700', 'transport setup failed before port handoff', error);
                 return;
