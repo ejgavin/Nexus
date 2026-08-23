@@ -12,14 +12,14 @@
     // landing page. The session marker prevents a reload loop.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-workspace-5';
+        var marker = 'nexus-sw-migration-math-v5-workspace-6';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
           if (!worker) return false;
           try {
-            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-workspace-5(?:&|$)/.test(worker.scriptURL);
+            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-workspace-6(?:&|$)/.test(worker.scriptURL);
           } catch (_) { return false; }
         });
         if (!stale.length) return;
@@ -574,7 +574,7 @@
   var bridgeTransportModule = location.origin + '/httpbridge/index.mjs';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-httpfallback-3';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-bare-fallback-1';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -827,8 +827,8 @@
       for (var bridgeAttempt = 0; bridgeAttempt < 8; bridgeAttempt++) {
         try {
           if (useHttpBridgeWsOnly) {
-            await connection[setT](hybridTransportModule, [store.wispurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
-            log('transport set: Wisp + ' + (useSseWs ? 'SSE WebSocket bridge' : 'HTTP bridge for WebSockets'), { wisp: store.wispurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
+            await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
+            log('transport set: Wisp → Bare HTTP → HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSocket bridge' : 'HTTP bridge for WebSockets'), { wisp: store.wispurl, bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
             reportTransport('Wisp', useSseWs ? 'SSE bridge' : 'HTTP bridge');
           } else {
             await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
@@ -866,8 +866,8 @@
           return;
         } catch (e2) {
           try {
-            await connection[setT]('/m4thx/index.mjs', [store.bareurl]);
-            log('transport set: bare (/m4thx)', store.bareurl);
+            await connection[setT]('/baremod/index.mjs', [store.bareurl]);
+            log('transport set: standard Bare HTTP (/baremod)', store.bareurl);
             reportTransport('Bare HTTP', 'Bare transport');
             transportReady = true;
             return;
@@ -875,8 +875,8 @@
             if (i >= 7) {
               try {
                 if (useHttpBridgeWsOnly) {
-                  await connection[setT](hybridTransportModule, [store.wispurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
-                  log('transport set: Wisp + ' + (useSseWs ? 'SSE WebSocket bridge fallback' : 'HTTP bridge fallback for WebSockets'), { wisp: store.wispurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
+                  await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
+                  log('transport set: Wisp → Bare HTTP → HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSocket bridge fallback' : 'HTTP bridge fallback for WebSockets'), { wisp: store.wispurl, bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
                   reportTransport('Wisp', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
                 } else {
                   await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
@@ -979,7 +979,7 @@
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-workspace-5', {
+      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-workspace-6', {
         updateViaCache: 'none',
         scope: '/',
       });

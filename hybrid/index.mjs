@@ -1,6 +1,8 @@
-// Hybrid transport: Wisp handles normal HTTP requests while the HTTP bridge
-// handles WebSocket connections.
+// Hybrid transport:
+//   page requests: Wisp -> standard Bare v3 -> HTTP bridge
+//   WebSockets:     SSE/HTTP bridge only
 import WispTransport from '../e7px/index.mjs';
+import BareTransport from '../baremod/index.mjs';
 import HttpBridgeTransport from '../httpbridge/index.mjs';
 
 let hybridRequestSequence = 0;
@@ -49,6 +51,28 @@ function looksLikeTransportFailure(response, method) {
   return status >= 500 && status <= 599 && /^(GET|HEAD|OPTIONS)$/i.test(String(method || 'GET'));
 }
 
+function looksLikeBareFailure(response, method) {
+  const status = Number(response?.status || 0);
+  if (status < 200 || status > 599) return true;
+  // A reachable Bare server may still reject a burst or encounter a gateway
+  // failure. Retry only replay-safe requests through the final HTTP bridge;
+  // real 4xx responses and non-idempotent upstream failures pass through.
+  return (status === 429 || status >= 500) && /^(GET|HEAD|OPTIONS)$/i.test(String(method || 'GET'));
+}
+
+async function makeReplayableBody(body) {
+  if (body == null) return body;
+  if (body instanceof ArrayBuffer) return body.slice(0);
+  if (ArrayBuffer.isView(body)) {
+    return body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+  }
+  if (body instanceof Blob) return body.arrayBuffer();
+  if (typeof body.getReader === 'function') {
+    return new Response(body).arrayBuffer();
+  }
+  return body;
+}
+
 let nexusHybridDiagnosticChannel;
 function emitHybridDiagnostic(message, details, level = 'info') {
   try {
@@ -73,45 +97,75 @@ function hybridWarn(message, details) {
 }
 
 export default class HybridTransport {
-  constructor(wispurl, bridgeurl, ssebridgeurl) {
-    this.http = new WispTransport({ wisp: String(wispurl || '') });
+  constructor(wispurl, bareurl, bridgeurl, ssebridgeurl) {
+    this.wisp = new WispTransport({ wisp: String(wispurl || '') });
+    this.bare = new BareTransport(String(bareurl || ''));
     this.bridge = new HttpBridgeTransport({ base: String(bridgeurl || ''), websocketBase: String(ssebridgeurl || bridgeurl || '') });
     this.websocket = this.bridge;
     this.ready = false;
     this.wispUnavailable = false;
+    this.bareUnavailable = false;
     this.bridgeTimeoutMs = 5000;
     hybridLog('constructed', {
-      httpTransport: 'Wisp',
+      pageFallbackOrder: ['Wisp', 'Bare HTTP', 'HTTP bridge'],
       websocketTransport: ssebridgeurl ? 'SSE WebSocket bridge' : 'HTTP bridge event stream',
       wisp: endpoint(wispurl),
+      bare: endpoint(bareurl),
       bridge: endpoint(bridgeurl),
       sseBridge: endpoint(ssebridgeurl || bridgeurl),
     });
   }
 
   async init() {
-    hybridLog('init.start', { http: 'Wisp', websocket: this.bridge.websocketBase !== this.bridge.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream' });
-    const httpInit = this.http.init().then(() => hybridLog('init.wisp.ready', { endpoint: endpoint(this.http.wisp) }));
-    const bridgeInit = this.bridge.init().then(() => hybridLog('init.httpbridge.ready', { endpoint: endpoint(this.bridge.base) }));
-    try {
-      await Promise.all([httpInit, bridgeInit]);
-    } catch (error) {
-      hybridWarn('init.failed', errorDetails(error));
-      throw error;
+    hybridLog('init.start', {
+      pages: 'Wisp -> Bare HTTP -> HTTP bridge',
+      websocket: this.bridge.websocketBase !== this.bridge.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream',
+    });
+    const results = await Promise.allSettled([
+      this.wisp.init(),
+      this.bare.init(),
+      this.bridge.init(),
+    ]);
+    if (results[0].status === 'rejected') {
+      this.wispUnavailable = true;
+      hybridWarn('init.wisp.failed; Bare HTTP will be tried first', errorDetails(results[0].reason));
+    } else {
+      hybridLog('init.wisp.ready', { endpoint: endpoint(this.wisp.wisp) });
+    }
+    if (results[1].status === 'rejected') {
+      this.bareUnavailable = true;
+      hybridWarn('init.bare.failed; HTTP bridge remains available', errorDetails(results[1].reason));
+    } else {
+      hybridLog('init.bare.ready', { endpoint: endpoint(this.bare.http || this.bare.base) });
+    }
+    if (results[2].status === 'rejected') {
+      hybridWarn('init.httpbridge.failed', errorDetails(results[2].reason));
+    } else {
+      hybridLog('init.httpbridge.ready', { endpoint: endpoint(this.bridge.base) });
+    }
+    if (this.wispUnavailable && this.bareUnavailable && results[2].status === 'rejected') {
+      throw new Error('Wisp, Bare HTTP, and the HTTP bridge all failed to initialize');
     }
     this.ready = true;
-    hybridLog('init.complete', { ready: this.ready });
+    hybridLog('init.complete', {
+      ready: this.ready,
+      wispAvailable: !this.wispUnavailable,
+      bareAvailable: !this.bareUnavailable,
+      bridgeAvailable: results[2].status === 'fulfilled',
+    });
   }
 
   async meta() {
     hybridLog('meta.start');
-    if (this.http.meta) await this.http.meta();
+    if (!this.wispUnavailable && this.wisp.meta) await this.wisp.meta();
+    if (!this.bareUnavailable && this.bare.meta) await this.bare.meta();
     hybridLog('meta.complete');
   }
 
   async request(remote, method, body, headers, signal) {
     const requestId = `http-${++hybridRequestSequence}`;
     hybridLog('request.start', { requestId, method, url: endpoint(remote.href) });
+    const requestBody = await makeReplayableBody(body);
 
     const bridgeRequest = async (reason) => {
       const controller = new AbortController();
@@ -124,7 +178,7 @@ export default class HybridTransport {
       timeoutId = setTimeout(() => controller.abort(), this.bridgeTimeoutMs);
       try {
         hybridLog('request.httpbridge.start', { requestId, reason, url: endpoint(remote.href) });
-        const response = await this.bridge.request(remote, method, body, headers, controller.signal);
+        const response = await this.bridge.request(remote, method, requestBody, headers, controller.signal);
         hybridLog('request.httpbridge.complete', { requestId, status: response.status });
         return response;
       } finally {
@@ -133,7 +187,7 @@ export default class HybridTransport {
       }
     };
 
-    const alternateRequest = async (reason) => {
+    const bridgeFallback = async (reason) => {
       try {
         return await bridgeRequest(reason);
       } catch (error) {
@@ -142,27 +196,47 @@ export default class HybridTransport {
       }
     };
 
-    if (this.wispUnavailable) {
-      return alternateRequest('Wisp previously failed');
-    }
+    const bareRequest = async (reason) => {
+      if (this.bareUnavailable) return bridgeFallback('Bare HTTP previously failed after ' + reason);
+      try {
+        hybridLog('request.bare.start', { requestId, reason, url: endpoint(remote.href) });
+        const response = await this.bare.request(remote, method, requestBody, headers, signal);
+        if (looksLikeBareFailure(response, method)) {
+          hybridWarn('request.bare returned transport-like failure; trying HTTP bridge', {
+            requestId,
+            status: response.status,
+            preview: responsePreview(response).slice(0, 160),
+          });
+          return bridgeFallback('Bare HTTP returned ' + response.status);
+        }
+        hybridLog('request.bare.complete', { requestId, status: response.status });
+        return response;
+      } catch (error) {
+        this.bareUnavailable = true;
+        hybridWarn('request.bare.failed; using HTTP bridge fallback', { requestId, error: errorDetails(error) });
+        return bridgeFallback('Bare HTTP request failed');
+      }
+    };
+
+    if (this.wispUnavailable) return bareRequest('Wisp previously failed');
 
     try {
-      const response = await this.http.request(remote, method, body, headers, signal);
+      const response = await this.wisp.request(remote, method, requestBody, headers, signal);
       if (looksLikeTransportFailure(response, method)) {
         this.wispUnavailable = true;
-        hybridWarn('request.wisp returned transport-like failure; switching session to HTTP bridge', {
+        hybridWarn('request.wisp returned transport-like failure; switching session to Bare HTTP', {
           requestId,
           status: response.status,
           preview: responsePreview(response).slice(0, 160),
         });
-        return alternateRequest('Wisp returned ' + response.status);
+        return bareRequest('Wisp returned ' + response.status);
       }
       hybridLog('request.wisp.complete', { requestId, status: response.status });
       return response;
     } catch (error) {
       this.wispUnavailable = true;
-      hybridWarn('request.wisp.failed; using HTTP bridge fallback', { requestId, error: errorDetails(error) });
-      return alternateRequest('Wisp request failed');
+      hybridWarn('request.wisp.failed; trying Bare HTTP', { requestId, error: errorDetails(error) });
+      return bareRequest('Wisp request failed');
     }
   }
 

@@ -673,7 +673,9 @@
       requestStats.websocketTransport = details.websocketTransport || requestStats.websocketTransport;
     }
     if (/\bwisp\b/.test(canonicalEvent) && /request complete|request start|ready/.test(canonicalEvent)) requestStats.pageTransport = 'Wisp';
-    if (/bare/.test(String(item.source).toLowerCase()) && /request complete|request start|ready/.test(canonicalEvent)) requestStats.pageTransport = 'Bare HTTP';
+    if (/bare/.test(String(item.source).toLowerCase()) || /\bbare\b/.test(canonicalEvent)) {
+      if (/request complete|request start|ready/.test(canonicalEvent)) requestStats.pageTransport = 'Bare HTTP';
+    }
     if (/httpbridge/.test(canonicalEvent) && /request complete|request start|switching session/.test(canonicalEvent)) requestStats.pageTransport = 'HTTP bridge fallback';
     if (canonicalEvent.indexOf('request complete') >= 0) {
       requestStats.completed += 1;
