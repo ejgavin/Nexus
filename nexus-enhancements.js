@@ -182,8 +182,18 @@
         '<article><span>Avg. latency</span><strong id="nexus-diag-latency">—</strong></article>' +
       '</div>' +
       '<div class="nexus-diag-summary"><span><b id="nexus-diag-complete">0</b> completed</span><span><b id="nexus-diag-failed">0</b> failed</span></div>' +
-      '<div class="nexus-timeline-head"><span>Recent activity</span><button id="nexus-copy-diagnostics">Copy report</button></div>' +
-      '<div id="nexus-diagnostic-timeline" class="nexus-timeline"><div class="nexus-empty">Open a page to begin monitoring.</div></div>';
+      '<div class="nexus-diagnostic-sections">' +
+        '<details class="nexus-diagnostics-section" open>' +
+          '<summary><span>Requests</span><b id="nexus-diag-request-count">0</b></summary>' +
+          '<div class="nexus-timeline-head"><span>Recent activity</span><button id="nexus-copy-diagnostics">Copy report</button></div>' +
+          '<div id="nexus-diagnostic-timeline" class="nexus-timeline"><div class="nexus-empty">Open a page to begin monitoring.</div></div>' +
+        '</details>' +
+        '<details class="nexus-diagnostics-section">' +
+          '<summary><span>Transport</span><b id="nexus-diag-transport-count">0</b></summary>' +
+          '<div class="nexus-timeline-head"><span>Route and connection changes</span></div>' +
+          '<div id="nexus-transport-timeline" class="nexus-timeline"><div class="nexus-empty">No transport changes yet.</div></div>' +
+        '</details>' +
+      '</div>';
     document.body.appendChild(diagnosticsPanel);
 
     var advancedSettings = document.querySelector('.settings-advanced');
@@ -682,6 +692,10 @@
       setPageTransport(details.pageTransport);
       setWebSocketTransport(details.websocketTransport);
     }
+    if (canonicalEvent.indexOf('transport changed') >= 0) {
+      setPageTransport(details.to || details.selected);
+      setWebSocketTransport(details.websocketTransport);
+    }
     var requestActivity = /(?:^| )request(?: [a-z]+)* (?:start|complete|failed|error)$/.test(canonicalEvent);
     // A request.start event only identifies a candidate. In fallback mode
     // Wisp can be the first candidate while never opening successfully (for
@@ -735,11 +749,36 @@
     return page === socket ? page : page + ' + ' + socket;
   }
 
+  function isTransportDiagnostic(item) {
+    var event = String(item && item.event || '').toLowerCase().replace(/[._-]+/g, ' ');
+    var source = String(item && item.source || '').toLowerCase();
+    if (/transport changed|transport ready|transport route|transport active/.test(event)) return true;
+    if (/websocket|socket|event stream/.test(event)) return true;
+    if (/^(?:constructed|init|meta)\b/.test(event)) return true;
+    if (/fallback|switched|recovered|retry cooldown/.test(event) && /hybrid|transport/.test(source)) return true;
+    return false;
+  }
+
+  function renderDiagnosticTimeline(element, items, emptyText) {
+    if (!element) return;
+    if (!items.length) {
+      element.innerHTML = '<div class="nexus-empty">' + escapeHtml(emptyText) + '</div>';
+      return;
+    }
+    element.innerHTML = items.slice(0, 40).map(function (item) {
+      var details = item.details || {};
+      var supporting = details.url ? shortUrl(details.url) : (details.from && details.to ? details.from + ' → ' + details.to : (details.to || details.selected || (details.status ? 'Status ' + details.status : item.source)));
+      return '<article class="' + escapeHtml(item.level) + '"><i></i><div><strong>' + escapeHtml(readableEvent(item.event)) + '</strong><small>' + escapeHtml(supporting) + '</small></div><time>' + new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '</time></article>';
+    }).join('');
+  }
+
   function renderDiagnostics() {
     var activeTab = api.getActiveTab();
     var diagnosticState = diagnosticStateFor(activeTab);
     var diagnostics = diagnosticState.diagnostics;
     var requestStats = diagnosticState.stats;
+    var requestDiagnostics = diagnostics.filter(function (item) { return !isTransportDiagnostic(item); });
+    var transportDiagnostics = diagnostics.filter(isTransportDiagnostic);
     var state = api.getTransportState();
     var pageTransport = requestStats.pageTransport || (state.httpBridge ? (state.webSocketsOnly ? (state.wispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)') : 'HTTP bridge') : 'Wisp');
     var wsTransport = requestStats.websocketTransport || (state.httpBridge ? (state.sseWebSockets ? 'SSE bridge' : 'HTTP bridge') : 'Wisp');
@@ -762,6 +801,8 @@
     if (latency) latency.textContent = requestStats.completed && requestStats.latencyTotal ? Math.round(requestStats.latencyTotal / requestStats.completed) + ' ms' : '—';
     var complete = document.getElementById('nexus-diag-complete'); if (complete) complete.textContent = String(requestStats.completed);
     var failed = document.getElementById('nexus-diag-failed'); if (failed) failed.textContent = String(requestStats.failed);
+    var requestCount = document.getElementById('nexus-diag-request-count'); if (requestCount) requestCount.textContent = String(requestDiagnostics.length);
+    var transportCount = document.getElementById('nexus-diag-transport-count'); if (transportCount) transportCount.textContent = String(transportDiagnostics.length);
     var health = document.getElementById('nexus-health');
     if (health) {
       var bad = requestStats.failed > 0 && requestStats.failed >= Math.max(2, requestStats.completed / 4);
@@ -770,13 +811,9 @@
       health.querySelector('small').textContent = bad ? 'Open the recent activity list for details' : pageTransport + ' · ' + wsTransport + ' for WebSockets';
     }
     var timeline = document.getElementById('nexus-diagnostic-timeline');
-    if (!timeline) return;
-    if (!diagnostics.length) { timeline.innerHTML = '<div class="nexus-empty">Open a page to begin monitoring.</div>'; return; }
-    timeline.innerHTML = diagnostics.slice(0, 40).map(function (item) {
-      var details = item.details || {};
-      var supporting = details.url ? shortUrl(details.url) : (details.status ? 'Status ' + details.status : item.source);
-      return '<article class="' + escapeHtml(item.level) + '"><i></i><div><strong>' + escapeHtml(readableEvent(item.event)) + '</strong><small>' + escapeHtml(supporting) + '</small></div><time>' + new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '</time></article>';
-    }).join('');
+    var transportTimeline = document.getElementById('nexus-transport-timeline');
+    renderDiagnosticTimeline(timeline, requestDiagnostics, 'No request activity yet.');
+    renderDiagnosticTimeline(transportTimeline, transportDiagnostics, 'No transport changes yet.');
   }
 
   function copyDiagnosticReport() {

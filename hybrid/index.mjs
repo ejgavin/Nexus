@@ -108,6 +108,7 @@ export default class HybridTransport {
     this.wispUnavailable = this.bareFirst;
     this.bareUnavailable = false;
     this.bareRetryAt = 0;
+    this.activePageTransport = null;
     this.bridgeTimeoutMs = 5000;
     hybridLog('constructed', {
       mode: this.bareFirst ? 'bare-first' : 'wisp-first',
@@ -168,6 +169,17 @@ export default class HybridTransport {
     hybridLog('meta.complete');
   }
 
+  markPageTransport(selected, details = {}) {
+    if (this.activePageTransport === selected) return;
+    const previous = this.activePageTransport;
+    this.activePageTransport = selected;
+    hybridLog('transport.changed', {
+      from: previous || 'none',
+      to: selected,
+      ...details,
+    });
+  }
+
   async request(remote, method, body, headers, signal) {
     const requestId = `http-${++hybridRequestSequence}`;
     hybridLog('request.start', { requestId, method, url: endpoint(remote.href) });
@@ -192,6 +204,7 @@ export default class HybridTransport {
         hybridLog('request.httpbridge.start', { requestId, reason, url: endpoint(remote.href) });
         const response = await this.bridge.request(remote, method, requestBody, requestHeaders, controller.signal);
         hybridLog('request.httpbridge.complete', { requestId, status: response.status });
+        this.markPageTransport('HTTP bridge', { requestId, status: response.status, reason });
         return response;
       } finally {
         clearTimeout(timeoutId);
@@ -228,6 +241,7 @@ export default class HybridTransport {
           return bridgeFallback('Bare HTTP returned ' + response.status);
         }
         hybridLog('request.bare.complete', { requestId, status: response.status });
+        this.markPageTransport('Bare HTTP', { requestId, status: response.status, reason });
         return response;
       } catch (error) {
         this.bareUnavailable = true;
@@ -252,6 +266,7 @@ export default class HybridTransport {
         return bareRequest('Wisp returned ' + response.status);
       }
       hybridLog('request.wisp.complete', { requestId, status: response.status });
+      this.markPageTransport('Wisp', { requestId, status: response.status });
       return response;
     } catch (error) {
       this.wispUnavailable = true;
