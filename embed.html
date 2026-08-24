@@ -829,7 +829,10 @@
           if (useHttpBridgeWsOnly) {
             await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
             log('transport set: Wisp → Bare HTTP → HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSocket bridge' : 'HTTP bridge for WebSockets'), { wisp: store.wispurl, bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
-            reportTransport('Wisp', useSseWs ? 'SSE bridge' : 'HTTP bridge');
+            // This is a fallback chain, not proof that Wisp opened. The
+            // diagnostics panel will switch to the transport that completes
+            // the first real request.
+            reportTransport('Negotiating', useSseWs ? 'SSE bridge' : 'HTTP bridge');
           } else {
             await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
             log('transport set: HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSockets' : 'WebSockets'), { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
@@ -877,7 +880,7 @@
                 if (useHttpBridgeWsOnly) {
                   await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
                   log('transport set: Wisp → Bare HTTP → HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSocket bridge fallback' : 'HTTP bridge fallback for WebSockets'), { wisp: store.wispurl, bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
-                  reportTransport('Wisp', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
+                  reportTransport('Negotiating', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
                 } else {
                   await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
                   log('transport set: HTTP bridge' + (useSseWs ? ' + SSE WebSocket' : '') + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });

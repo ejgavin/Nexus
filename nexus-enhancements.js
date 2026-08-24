@@ -673,12 +673,26 @@
       requestStats.websocketTransport = details.websocketTransport || requestStats.websocketTransport;
     }
     var requestActivity = /(?:^| )request(?: [a-z]+)* (?:start|complete|failed|error)$/.test(canonicalEvent);
-    if (/\bwisp\b/.test(canonicalEvent) && requestActivity) requestStats.pageTransport = 'Wisp';
-    if ((/bare/.test(String(item.source).toLowerCase()) || /\bbare\b/.test(canonicalEvent)) && requestActivity) {
+    // A request.start event only identifies a candidate. In fallback mode
+    // Wisp can be the first candidate while never opening successfully (for
+    // example when a network blocks WebSocket upgrades). Only a completed
+    // request is allowed to claim the active page transport; failures are
+    // retained as status without falsely reporting that transport as active.
+    var requestCompleted = /request complete$/.test(canonicalEvent);
+    var requestFailed = /request (?:failed|error)$/.test(canonicalEvent);
+    if (/\bwisp\b/.test(canonicalEvent) && requestActivity && requestCompleted) requestStats.pageTransport = 'Wisp';
+    if (/\bwisp\b/.test(canonicalEvent) && requestActivity && requestFailed) requestStats.pageTransport = 'Wisp failed';
+    if ((/bare/.test(String(item.source).toLowerCase()) || /\bbare\b/.test(canonicalEvent)) && requestActivity && requestCompleted) {
       requestStats.pageTransport = 'Bare HTTP';
     }
-    if ((/httpbridge/.test(canonicalEvent) || /http bridge/.test(String(item.source).toLowerCase())) && requestActivity) {
+    if ((/bare/.test(String(item.source).toLowerCase()) || /\bbare\b/.test(canonicalEvent)) && requestActivity && requestFailed) {
+      requestStats.pageTransport = 'Bare HTTP failed';
+    }
+    if ((/httpbridge/.test(canonicalEvent) || /http bridge/.test(String(item.source).toLowerCase())) && requestActivity && requestCompleted) {
       requestStats.pageTransport = 'HTTP bridge';
+    }
+    if ((/httpbridge/.test(canonicalEvent) || /http bridge/.test(String(item.source).toLowerCase())) && requestActivity && requestFailed) {
+      requestStats.pageTransport = 'HTTP bridge failed';
     }
     if (canonicalEvent.indexOf('request complete') >= 0) {
       requestStats.completed += 1;
