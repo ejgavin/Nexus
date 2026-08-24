@@ -107,6 +107,7 @@ export default class HybridTransport {
     this.ready = false;
     this.wispUnavailable = this.bareFirst;
     this.bareUnavailable = false;
+    this.bareRetryAt = 0;
     this.bridgeTimeoutMs = 5000;
     hybridLog('constructed', {
       mode: this.bareFirst ? 'bare-first' : 'wisp-first',
@@ -208,7 +209,13 @@ export default class HybridTransport {
     };
 
     const bareRequest = async (reason) => {
-      if (this.bareUnavailable) return bridgeFallback('Bare HTTP previously failed after ' + reason);
+      // A browser CORS/preflight race or a single upstream failure must not
+      // permanently poison Bare for the whole tab. Keep the bridge fallback
+      // fast during a short cooldown, then probe Bare again automatically.
+      if (this.bareUnavailable && Date.now() < this.bareRetryAt) {
+        return bridgeFallback('Bare HTTP retry cooldown after ' + reason);
+      }
+      this.bareUnavailable = false;
       try {
         hybridLog('request.bare.start', { requestId, reason, url: endpoint(remote.href) });
         const response = await this.bare.request(remote, method, requestBody, requestHeaders, signal);
@@ -224,6 +231,7 @@ export default class HybridTransport {
         return response;
       } catch (error) {
         this.bareUnavailable = true;
+        this.bareRetryAt = Date.now() + 5000;
         hybridWarn('request.bare.failed; using HTTP bridge fallback', { requestId, error: errorDetails(error) });
         return bridgeFallback('Bare HTTP request failed');
       }
