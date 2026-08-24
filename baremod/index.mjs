@@ -471,11 +471,14 @@ class ClientV3 extends Client {
             credentials: "omit",
             method: method,
             signal,
-            //@ts-expect-error this exists but isnt typed ig
-            duplex: "half"
         };
-        if (body !== undefined) {
+        if (body !== undefined && body !== null) {
             options.body = body;
+            // Required by Chromium for streamed request bodies. Do not add it
+            // to empty GET/HEAD requests; Firefox treats the extra request
+            // option differently and can reject the fetch before it reaches
+            // the Bare server.
+            options.duplex = "half";
         }
         if ("host" in headers)
             headers.host = remote.host;
@@ -492,7 +495,7 @@ class ClientV3 extends Client {
         };
     }
     async readBareResponse(response) {
-        if (!response.ok) {
+        if (!response.ok && response.status !== 304) {
             throw new BareError(response.status, await response.json());
         }
         const responseHeaders = joinHeaders(response.headers);
@@ -506,6 +509,12 @@ class ClientV3 extends Client {
         const xBareHeaders = responseHeaders.get("x-bare-headers");
         if (xBareHeaders !== null)
             result.headers = JSON.parse(xBareHeaders);
+        // Bare v3 normally supplies these headers, but a cache revalidation
+        // can legitimately return an outer 304 without them.
+        if (result.status === undefined)
+            result.status = response.status;
+        if (result.statusText === undefined)
+            result.statusText = response.statusText;
         return result;
     }
     createBareHeaders(remote, bareHeaders, forwardHeaders = [], passHeaders = [], passStatus = []) {
@@ -527,4 +536,3 @@ class ClientV3 extends Client {
 }
 
 export { ClientV3 as BareClient, ClientV3 as default };
-

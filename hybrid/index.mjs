@@ -166,6 +166,12 @@ export default class HybridTransport {
     const requestId = `http-${++hybridRequestSequence}`;
     hybridLog('request.start', { requestId, method, url: endpoint(remote.href) });
     const requestBody = await makeReplayableBody(body);
+    // Bare-Mux normally supplies a plain object, but Scramjet integrations can
+    // pass a Headers instance. Normalize once so Bare can JSON-encode the
+    // destination headers and every fallback receives the same set.
+    const requestHeaders = headers instanceof Headers
+      ? Object.fromEntries(headers.entries())
+      : { ...(headers || {}) };
 
     const bridgeRequest = async (reason) => {
       const controller = new AbortController();
@@ -178,7 +184,7 @@ export default class HybridTransport {
       timeoutId = setTimeout(() => controller.abort(), this.bridgeTimeoutMs);
       try {
         hybridLog('request.httpbridge.start', { requestId, reason, url: endpoint(remote.href) });
-        const response = await this.bridge.request(remote, method, requestBody, headers, controller.signal);
+        const response = await this.bridge.request(remote, method, requestBody, requestHeaders, controller.signal);
         hybridLog('request.httpbridge.complete', { requestId, status: response.status });
         return response;
       } finally {
@@ -200,7 +206,7 @@ export default class HybridTransport {
       if (this.bareUnavailable) return bridgeFallback('Bare HTTP previously failed after ' + reason);
       try {
         hybridLog('request.bare.start', { requestId, reason, url: endpoint(remote.href) });
-        const response = await this.bare.request(remote, method, requestBody, headers, signal);
+        const response = await this.bare.request(remote, method, requestBody, requestHeaders, signal);
         if (looksLikeBareFailure(response, method)) {
           hybridWarn('request.bare returned transport-like failure; trying HTTP bridge', {
             requestId,
@@ -221,7 +227,7 @@ export default class HybridTransport {
     if (this.wispUnavailable) return bareRequest('Wisp previously failed');
 
     try {
-      const response = await this.wisp.request(remote, method, requestBody, headers, signal);
+      const response = await this.wisp.request(remote, method, requestBody, requestHeaders, signal);
       if (looksLikeTransportFailure(response, method)) {
         this.wispUnavailable = true;
         hybridWarn('request.wisp returned transport-like failure; switching session to Bare HTTP', {
