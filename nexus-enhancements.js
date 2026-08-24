@@ -731,7 +731,7 @@
     var diagnostics = diagnosticState.diagnostics;
     var requestStats = diagnosticState.stats;
     var state = api.getTransportState();
-    var pageTransport = requestStats.pageTransport || (state.httpBridge && !state.webSocketsOnly ? 'HTTP bridge' : 'Wisp');
+    var pageTransport = requestStats.pageTransport || (state.httpBridge ? (state.webSocketsOnly ? 'Bare HTTP (preferred)' : 'HTTP bridge') : 'Wisp');
     var wsTransport = requestStats.websocketTransport || (state.httpBridge ? (state.sseWebSockets ? 'SSE bridge' : 'HTTP bridge') : 'Wisp');
     var compactTransport = compactTransportLabel(pageTransport, wsTransport);
     var tabLabelEl = document.getElementById('nexus-diag-tab');

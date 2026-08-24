@@ -12,14 +12,14 @@
     // landing page. The session marker prevents a reload loop.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-workspace-6';
+        var marker = 'nexus-sw-migration-math-v5-bare-first-1';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
           if (!worker) return false;
           try {
-            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-workspace-6(?:&|$)/.test(worker.scriptURL);
+            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-bare-first-1(?:&|$)/.test(worker.scriptURL);
           } catch (_) { return false; }
         });
         if (!stale.length) return;
@@ -574,7 +574,7 @@
   var bridgeTransportModule = location.origin + '/httpbridge/index.mjs';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-bare-fallback-1';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-bare-first-1';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -827,12 +827,12 @@
       for (var bridgeAttempt = 0; bridgeAttempt < 8; bridgeAttempt++) {
         try {
           if (useHttpBridgeWsOnly) {
-            await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
-            log('transport set: Wisp → Bare HTTP → HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSocket bridge' : 'HTTP bridge for WebSockets'), { wisp: store.wispurl, bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
+            await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '', 'bare-first']);
+            log('transport set: Bare HTTP → HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSocket bridge' : 'HTTP bridge for WebSockets'), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null, wisp: 'disabled' });
             // This is a fallback chain, not proof that Wisp opened. The
             // diagnostics panel will switch to the transport that completes
             // the first real request.
-            reportTransport('Negotiating', useSseWs ? 'SSE bridge' : 'HTTP bridge');
+            reportTransport('Bare HTTP (preferred)', useSseWs ? 'SSE bridge' : 'HTTP bridge');
           } else {
             await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
             log('transport set: HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSockets' : 'WebSockets'), { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
@@ -878,9 +878,9 @@
             if (i >= 7) {
               try {
                 if (useHttpBridgeWsOnly) {
-                  await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
-                  log('transport set: Wisp → Bare HTTP → HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSocket bridge fallback' : 'HTTP bridge fallback for WebSockets'), { wisp: store.wispurl, bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
-                  reportTransport('Negotiating', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
+                  await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '', 'bare-first']);
+                  log('transport set: Bare HTTP → HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSocket bridge fallback' : 'HTTP bridge fallback for WebSockets'), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null, wisp: 'disabled' });
+                  reportTransport('Bare HTTP (preferred)', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
                 } else {
                   await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
                   log('transport set: HTTP bridge' + (useSseWs ? ' + SSE WebSocket' : '') + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
@@ -982,7 +982,7 @@
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-workspace-6', {
+      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-bare-first-1', {
         updateViaCache: 'none',
         scope: '/',
       });

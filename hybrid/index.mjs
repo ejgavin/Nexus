@@ -1,5 +1,6 @@
 // Hybrid transport:
-//   page requests: Wisp -> standard Bare v3 -> HTTP bridge
+//   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
+//   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge only
 import WispTransport from '../e7px/index.mjs';
 import BareTransport from '../baremod/index.mjs';
@@ -97,19 +98,21 @@ function hybridWarn(message, details) {
 }
 
 export default class HybridTransport {
-  constructor(wispurl, bareurl, bridgeurl, ssebridgeurl) {
-    this.wisp = new WispTransport({ wisp: String(wispurl || '') });
+  constructor(wispurl, bareurl, bridgeurl, ssebridgeurl, mode) {
+    this.bareFirst = String(mode || '').toLowerCase() === 'bare-first';
+    this.wisp = this.bareFirst ? null : new WispTransport({ wisp: String(wispurl || '') });
     this.bare = new BareTransport(String(bareurl || ''));
     this.bridge = new HttpBridgeTransport({ base: String(bridgeurl || ''), websocketBase: String(ssebridgeurl || bridgeurl || '') });
     this.websocket = this.bridge;
     this.ready = false;
-    this.wispUnavailable = false;
+    this.wispUnavailable = this.bareFirst;
     this.bareUnavailable = false;
     this.bridgeTimeoutMs = 5000;
     hybridLog('constructed', {
-      pageFallbackOrder: ['Wisp', 'Bare HTTP', 'HTTP bridge'],
+      mode: this.bareFirst ? 'bare-first' : 'wisp-first',
+      pageFallbackOrder: this.bareFirst ? ['Bare HTTP', 'HTTP bridge'] : ['Wisp', 'Bare HTTP', 'HTTP bridge'],
       websocketTransport: ssebridgeurl ? 'SSE WebSocket bridge' : 'HTTP bridge event stream',
-      wisp: endpoint(wispurl),
+      wisp: this.bareFirst ? 'disabled' : endpoint(wispurl),
       bare: endpoint(bareurl),
       bridge: endpoint(bridgeurl),
       sseBridge: endpoint(ssebridgeurl || bridgeurl),
@@ -118,18 +121,18 @@ export default class HybridTransport {
 
   async init() {
     hybridLog('init.start', {
-      pages: 'Wisp -> Bare HTTP -> HTTP bridge',
+      pages: this.bareFirst ? 'Bare HTTP -> HTTP bridge' : 'Wisp -> Bare HTTP -> HTTP bridge',
       websocket: this.bridge.websocketBase !== this.bridge.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream',
     });
     const results = await Promise.allSettled([
-      this.wisp.init(),
+      this.bareFirst ? Promise.resolve('skipped') : this.wisp.init(),
       this.bare.init(),
       this.bridge.init(),
     ]);
-    if (results[0].status === 'rejected') {
+    if (!this.bareFirst && results[0].status === 'rejected') {
       this.wispUnavailable = true;
       hybridWarn('init.wisp.failed; Bare HTTP will be tried first', errorDetails(results[0].reason));
-    } else {
+    } else if (!this.bareFirst) {
       hybridLog('init.wisp.ready', { endpoint: endpoint(this.wisp.wisp) });
     }
     if (results[1].status === 'rejected') {
@@ -143,13 +146,15 @@ export default class HybridTransport {
     } else {
       hybridLog('init.httpbridge.ready', { endpoint: endpoint(this.bridge.base) });
     }
-    if (this.wispUnavailable && this.bareUnavailable && results[2].status === 'rejected') {
-      throw new Error('Wisp, Bare HTTP, and the HTTP bridge all failed to initialize');
+    if (this.bareUnavailable && results[2].status === 'rejected') {
+      throw new Error(this.bareFirst
+        ? 'Bare HTTP and the HTTP bridge both failed to initialize'
+        : 'Wisp, Bare HTTP, and the HTTP bridge all failed to initialize');
     }
     this.ready = true;
     hybridLog('init.complete', {
       ready: this.ready,
-      wispAvailable: !this.wispUnavailable,
+      wispAvailable: !this.bareFirst && !this.wispUnavailable,
       bareAvailable: !this.bareUnavailable,
       bridgeAvailable: results[2].status === 'fulfilled',
     });
@@ -157,7 +162,7 @@ export default class HybridTransport {
 
   async meta() {
     hybridLog('meta.start');
-    if (!this.wispUnavailable && this.wisp.meta) await this.wisp.meta();
+    if (!this.bareFirst && !this.wispUnavailable && this.wisp.meta) await this.wisp.meta();
     if (!this.bareUnavailable && this.bare.meta) await this.bare.meta();
     hybridLog('meta.complete');
   }
@@ -224,6 +229,7 @@ export default class HybridTransport {
       }
     };
 
+    if (this.bareFirst) return bareRequest('Bare-first mode; Wisp disabled');
     if (this.wispUnavailable) return bareRequest('Wisp previously failed');
 
     try {

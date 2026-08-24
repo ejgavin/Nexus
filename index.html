@@ -13,14 +13,14 @@
     // page after a Netlify deployment has published math-v2.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-workspace-6';
+        var marker = 'nexus-sw-migration-math-v5-bare-first-1';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
           if (!worker) return false;
           try {
-            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-workspace-6(?:&|$)/.test(worker.scriptURL);
+            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-bare-first-1(?:&|$)/.test(worker.scriptURL);
           } catch (_) { return false; }
         });
         if (!stale.length) return;
@@ -50,8 +50,8 @@
         (rootNoTransportSelection && localStorage.getItem('nexus-httpbridge-ws-setting') !== '0'));
       var rootSseWs = rootHttpBridge && (rootQuery.get('ssews') === '1' ||
         (rootNoSseSelection && localStorage.getItem('nexus-sse-ws-setting') !== '0'));
-      var rootTransport = rootWsOnly ? '/hybrid/index.mjs?build=math-v5-bare-fallback-1' : (rootHttpBridge ? '/httpbridge/index.mjs' : '/baremod/index.mjs');
-      var rootArgs = rootWsOnly ? [_CONFIG.wispurl, _CONFIG.bareurl, _CONFIG.bridgeurl, rootSseWs ? _CONFIG.ssebridgeurl : ''] : (rootHttpBridge ? [_CONFIG.bridgeurl, rootSseWs ? _CONFIG.ssebridgeurl : ''] : [_CONFIG.bareurl]);
+      var rootTransport = rootWsOnly ? '/hybrid/index.mjs?build=math-v5-bare-first-1' : (rootHttpBridge ? '/httpbridge/index.mjs' : '/baremod/index.mjs');
+      var rootArgs = rootWsOnly ? [_CONFIG.wispurl, _CONFIG.bareurl, _CONFIG.bridgeurl, rootSseWs ? _CONFIG.ssebridgeurl : '', 'bare-first'] : (rootHttpBridge ? [_CONFIG.bridgeurl, rootSseWs ? _CONFIG.ssebridgeurl : ''] : [_CONFIG.bareurl]);
       window.__nexusMuxTransportReady = Promise.resolve(window.__nexusSwMigration).then(function () {
         return window.__nexusMuxHandshake.setTransport(rootTransport, rootArgs);
       })
