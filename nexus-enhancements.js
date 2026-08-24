@@ -729,11 +729,17 @@
       requestStats.failed += 1;
       requestStats.lastStatus = details.status || 'Error';
     }
-    if (eventName.indexOf('websocket') >= 0 || eventName.indexOf('socket') >= 0) {
-      if (/open|connected|ready/.test(eventName)) requestStats.websocket = 'Connected';
-      else if (/close|disconnect/.test(eventName)) requestStats.websocket = 'Closed';
-      else if (/fail|error/.test(eventName)) requestStats.websocket = 'Error';
-      else requestStats.websocket = 'Connecting';
+    var websocketEvent = /websocket|socket|event stream/.test(canonicalEvent);
+    if (websocketEvent) {
+      var routeLabel = details.websocketMode || details.websocketTransport || details.selected;
+      if (routeLabel) setWebSocketTransport(/sse/i.test(String(routeLabel)) ? 'SSE bridge' : (/http/i.test(String(routeLabel)) ? 'HTTP bridge' : String(routeLabel)));
+      // Route setup and the SSE reader are only connection attempts. The
+      // upstream open/message events are the first proof that the bridged
+      // WebSocket is actually usable.
+      if (/upstream open|upstream message/.test(canonicalEvent)) requestStats.websocket = 'Connected';
+      else if (/upstream close|close complete|disconnect/.test(canonicalEvent) || (/event stream ended/.test(canonicalEvent) && details.aborted && !details.openTimedOut)) requestStats.websocket = 'Closed';
+      else if (/fail|error|rejected|timeout/.test(canonicalEvent) || (/event stream ended/.test(canonicalEvent) && (!details.aborted || details.openTimedOut))) requestStats.websocket = 'Error';
+      else if (/route|open start|open response|open accepted|events start|event stream opened|send start/.test(canonicalEvent)) requestStats.websocket = 'Connecting';
     }
     var panel = document.getElementById('nexus-diagnostics');
     if (panel && panel.classList.contains('open')) renderDiagnostics();

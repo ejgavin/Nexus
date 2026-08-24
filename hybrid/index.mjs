@@ -4,7 +4,7 @@
 //   WebSockets:     SSE/HTTP bridge only
 import WispTransport from '../e7px/index.mjs';
 import BareTransport from '../baremod/index.mjs';
-import HttpBridgeTransport from '../httpbridge/index.mjs';
+import HttpBridgeTransport from '../httpbridge/index.mjs?build=math-v5-wsdiag-1';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -277,9 +277,11 @@ export default class HybridTransport {
 
   connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
     const socketId = `hybrid-ws-${++hybridSocketSequence}`;
+    const websocketTransport = this.bridge.websocketBase !== this.bridge.base ? 'SSE bridge' : 'HTTP bridge';
     hybridLog('websocket.route', {
       socketId,
-      selected: 'HTTP bridge',
+      selected: websocketTransport,
+      websocketMode: websocketTransport,
       browserWebSocketOpened: false,
       url: endpoint(url.href),
       protocols: protocols || [],

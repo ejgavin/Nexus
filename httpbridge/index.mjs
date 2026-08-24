@@ -33,6 +33,7 @@ function headerObject(headers) {
 }
 
 let bridgeSocketSequence = 0;
+const BRIDGE_OPEN_TIMEOUT_MS = 15000;
 
 function safeUrl(value) {
   try {
@@ -137,7 +138,7 @@ async function readEvents(response, onEvent, signal, state) {
       }
     }
   }
-  bridgeWarn('event stream ended', { id: state.id, aborted: signal.aborted, chunks: state.chunks, frames: state.frames, events: state.events, streamBytes: state.streamBytes });
+  bridgeWarn('event stream ended', { id: state.id, aborted: signal.aborted, openTimedOut: !!state.openTimedOut, chunks: state.chunks, frames: state.frames, events: state.events, streamBytes: state.streamBytes });
 }
 
 export default class HttpBridgeTransport {
@@ -212,6 +213,9 @@ export default class HttpBridgeTransport {
       chunks: 0,
       frames: 0,
       streamBytes: 0,
+      opened: false,
+      openTimedOut: false,
+      openTimer: null,
       startedAt: new Date().toISOString(),
     };
 
@@ -219,6 +223,15 @@ export default class HttpBridgeTransport {
       try {
         const socketBase = this.websocketBase;
         const websocketMode = socketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream';
+        state.openTimer = setTimeout(() => {
+          if (state.closed || state.opened || state.abort.signal.aborted) return;
+          state.openTimedOut = true;
+          const error = new Error(`HTTP bridge WebSocket upstream open timed out after ${BRIDGE_OPEN_TIMEOUT_MS}ms`);
+          bridgeWarn('WebSocket bridge lifecycle: open.timeout', { id: state.id, upstreamId: state.upstreamId, timeoutMs: BRIDGE_OPEN_TIMEOUT_MS, websocketMode });
+          state.abort.abort();
+          onerror(error);
+          onclose(1006, error.message);
+        }, BRIDGE_OPEN_TIMEOUT_MS);
         bridgeLog('WebSocket bridge lifecycle: open.start', { id: state.id, url: safeUrl(url.href), protocols: protocols || [], headerCount: Object.keys(headerObject(requestHeaders)).length, websocketMode, endpoint: safeUrl(socketBase) });
         const openResponse = await fetch(`${socketBase}/open`, {
           method: 'POST',
@@ -242,6 +255,9 @@ export default class HttpBridgeTransport {
         });
         await readEvents(eventResponse, (event, payload) => {
           if (event === 'open') {
+            state.opened = true;
+            clearTimeout(state.openTimer);
+            state.openTimer = null;
             bridgeLog('WebSocket bridge lifecycle: upstream.open', { id: state.id, upstreamId: state.upstreamId, protocol: payload.protocol || '' });
             onopen(payload.protocol || '');
           }
@@ -263,6 +279,8 @@ export default class HttpBridgeTransport {
           }
         }, state.abort.signal, state);
       } catch (error) {
+        clearTimeout(state.openTimer);
+        state.openTimer = null;
         if (!state.closed && !state.abort.signal.aborted) {
           bridgeWarn('WebSocket bridge lifecycle: failed', { id: state.id, upstreamId: state.upstreamId, error: errorDetails(error) });
           onerror(error);
@@ -295,6 +313,8 @@ export default class HttpBridgeTransport {
       async (code = 1000, reason = '') => {
         if (state.closed) return;
         state.closed = true;
+        clearTimeout(state.openTimer);
+        state.openTimer = null;
         bridgeLog('WebSocket bridge lifecycle: close.start', { id: state.id, upstreamId: state.upstreamId, code, reason });
         state.abort.abort();
         if (state.upstreamId) {

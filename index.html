@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v6"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v7"/>
   <script src="/config.js"></script>
   <script>
     // Migrate away from an older root-scoped Nexus worker automatically.
@@ -51,7 +51,7 @@
       var rootSseWs = rootHttpBridge && (rootQuery.get('ssews') === '1' ||
         (rootNoSseSelection && localStorage.getItem('nexus-sse-ws-setting') !== '0'));
       var rootWispFirst = rootWsOnly && rootQuery.get('wispfirst') !== '0' && (rootQuery.get('wispfirst') === '1' || localStorage.getItem('nexus-wisp-first-setting') === '1');
-      var rootTransport = rootWsOnly ? '/hybrid/index.mjs?build=math-v5-wisp-toggle-1' : (rootHttpBridge ? '/httpbridge/index.mjs' : '/baremod/index.mjs');
+      var rootTransport = rootWsOnly ? '/hybrid/index.mjs?build=math-v5-wsdiag-1' : (rootHttpBridge ? '/httpbridge/index.mjs?build=math-v5-wsdiag-1' : '/baremod/index.mjs');
       var rootArgs = rootWsOnly ? [_CONFIG.wispurl, _CONFIG.bareurl, _CONFIG.bridgeurl, rootSseWs ? _CONFIG.ssebridgeurl : '', rootWispFirst ? 'wisp-first' : 'bare-first'] : (rootHttpBridge ? [_CONFIG.bridgeurl, rootSseWs ? _CONFIG.ssebridgeurl : ''] : [_CONFIG.bareurl]);
       window.__nexusMuxTransportReady = Promise.resolve(window.__nexusSwMigration).then(function () {
         return window.__nexusMuxHandshake.setTransport(rootTransport, rootArgs);
@@ -1207,6 +1207,6 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="/nexus-enhancements.js?build=workspace-v6"></script>
+<script src="/nexus-enhancements.js?build=workspace-v7"></script>
 </body>
 </html>

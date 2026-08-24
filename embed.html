@@ -580,10 +580,10 @@
       location.protocol + '//' + location.host + '/api/ssebridge/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v5-wsdiag-1';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-wisp-toggle-1';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-wsdiag-1';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
