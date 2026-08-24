@@ -622,7 +622,7 @@
   function createDiagnosticState() {
     return {
       diagnostics: [],
-      stats: { completed: 0, failed: 0, latencyTotal: 0, lastStatus: '—', websocket: 'Idle', pageTransport: '', websocketTransport: '' },
+      stats: { completed: 0, failed: 0, latencyTotal: 0, lastStatus: '—', websocket: 'Idle', pageTransport: '', websocketTransport: '', pageTransportAt: 0, websocketTransportAt: 0 },
       requestStarts: Object.create(null),
     };
   }
@@ -667,10 +667,20 @@
     var eventName = item.event.toLowerCase();
     var canonicalEvent = eventName.replace(/[._-]+/g, ' ');
     var requestKey = details.requestId || [item.source, details.method || '', details.url || ''].join('|');
+    function setPageTransport(value) {
+      if (!value || item.at < requestStats.pageTransportAt) return;
+      requestStats.pageTransport = value;
+      requestStats.pageTransportAt = item.at;
+    }
+    function setWebSocketTransport(value) {
+      if (!value || item.at < requestStats.websocketTransportAt) return;
+      requestStats.websocketTransport = value;
+      requestStats.websocketTransportAt = item.at;
+    }
     if (canonicalEvent.indexOf('request start') >= 0) requestStarts[requestKey] = item.at;
     if (canonicalEvent.indexOf('transport ready') >= 0) {
-      requestStats.pageTransport = details.pageTransport || requestStats.pageTransport;
-      requestStats.websocketTransport = details.websocketTransport || requestStats.websocketTransport;
+      setPageTransport(details.pageTransport);
+      setWebSocketTransport(details.websocketTransport);
     }
     var requestActivity = /(?:^| )request(?: [a-z]+)* (?:start|complete|failed|error)$/.test(canonicalEvent);
     // A request.start event only identifies a candidate. In fallback mode
@@ -680,19 +690,19 @@
     // retained as status without falsely reporting that transport as active.
     var requestCompleted = /request complete$/.test(canonicalEvent);
     var requestFailed = /request (?:failed|error)$/.test(canonicalEvent);
-    if (/\bwisp\b/.test(canonicalEvent) && requestActivity && requestCompleted) requestStats.pageTransport = 'Wisp';
-    if (/\bwisp\b/.test(canonicalEvent) && requestActivity && requestFailed) requestStats.pageTransport = 'Wisp failed';
+    if (/\bwisp\b/.test(canonicalEvent) && requestActivity && requestCompleted) setPageTransport('Wisp');
+    if (/\bwisp\b/.test(canonicalEvent) && requestActivity && requestFailed) setPageTransport('Wisp failed');
     if ((/bare/.test(String(item.source).toLowerCase()) || /\bbare\b/.test(canonicalEvent)) && requestActivity && requestCompleted) {
-      requestStats.pageTransport = 'Bare HTTP';
+      setPageTransport('Bare HTTP');
     }
     if ((/bare/.test(String(item.source).toLowerCase()) || /\bbare\b/.test(canonicalEvent)) && requestActivity && requestFailed) {
-      requestStats.pageTransport = 'Bare HTTP failed';
+      setPageTransport('Bare HTTP failed');
     }
     if ((/httpbridge/.test(canonicalEvent) || /http bridge/.test(String(item.source).toLowerCase())) && requestActivity && requestCompleted) {
-      requestStats.pageTransport = 'HTTP bridge';
+      setPageTransport('HTTP bridge');
     }
     if ((/httpbridge/.test(canonicalEvent) || /http bridge/.test(String(item.source).toLowerCase())) && requestActivity && requestFailed) {
-      requestStats.pageTransport = 'HTTP bridge failed';
+      setPageTransport('HTTP bridge failed');
     }
     if (canonicalEvent.indexOf('request complete') >= 0) {
       requestStats.completed += 1;
