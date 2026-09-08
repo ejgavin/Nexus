@@ -1,7 +1,7 @@
 // HTTP replacement for the WebSocket-facing transport.
 // The backend keeps the real upstream WebSocket open. This client uses:
 //   GET  /events/:id  (SSE-like streamed response, downstream)
-//   GET  /poll/:id    (bounded JSON long-poll fallback, downstream)
+//   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
 
@@ -156,13 +156,14 @@ async function readEvents(response, onEvent, signal, state) {
 }
 
 export default class HttpBridgeTransport {
-  constructor(options, websocketBase, pollBase) {
+  constructor(options, websocketBase, pollBase, websocketMode) {
     const config = options && typeof options === 'object'
       ? options
-      : { base: options, websocketBase, pollBase };
+      : { base: options, websocketBase, pollBase, websocketMode };
     this.base = String(config?.base || '').replace(/\/+$/, '');
     this.websocketBase = String(config?.websocketBase || this.base).replace(/\/+$/, '');
     this.pollBase = String(config?.pollBase || '').replace(/\/+$/, '');
+    this.pollOnly = config?.pollOnly === true || String(config?.websocketMode || '').toLowerCase() === 'poll-only';
     this.ready = false;
   }
 
@@ -173,7 +174,7 @@ export default class HttpBridgeTransport {
       endpoint: safeUrl(this.base),
       websocketEndpoint: safeUrl(this.websocketBase),
       pollEndpoint: this.pollBase ? safeUrl(this.pollBase) : '',
-      websocketMode: this.pollBase ? 'SSE → HTTP long-poll fallback' : (this.websocketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream'),
+      websocketMode: this.pollOnly ? 'HTTP long polling (direct)' : (this.pollBase ? 'SSE → HTTP long-poll fallback' : (this.websocketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream')),
       transport: 'HTTP bridge; no browser WebSocket opened',
     });
   }
@@ -316,9 +317,10 @@ export default class HttpBridgeTransport {
 
     const run = async () => {
       try {
-        const socketBase = this.websocketBase;
-        const websocketMode = this.pollBase ? 'SSE → HTTP long-poll fallback' : (socketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream');
-        state.mode = this.pollBase ? 'sse-probing' : 'event-stream';
+        const socketBase = this.pollOnly ? this.pollBase : this.websocketBase;
+        if (!socketBase) throw new Error('HTTP long-poll endpoint is not configured');
+        const websocketMode = this.pollOnly ? 'HTTP long polling (direct)' : (this.pollBase ? 'SSE → HTTP long-poll fallback' : (socketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream'));
+        state.mode = this.pollOnly ? 'poll' : (this.pollBase ? 'sse-probing' : 'event-stream');
         state.activeDataBase = socketBase;
         state.openTimer = setTimeout(() => {
           if (state.closed || state.opened || state.done || state.abort.signal.aborted) return;
@@ -397,20 +399,25 @@ export default class HttpBridgeTransport {
           }
         };
 
-        try {
-          await runSse();
-        } catch (sseError) {
-          // Polling can replace only the downstream event channel. If the
-          // bridge could not create a server-side session, there is nothing
-          // for /poll/:id to resume and the original open error is the useful
-          // failure to report.
-          if (!state.upstreamId || state.closed || state.done || state.abort.signal.aborted && state.opened) throw sseError;
-          if (!this.pollBase) throw sseError;
-          bridgeWarn('WebSocket bridge lifecycle: sse.failed; switching to long-poll', { id: state.id, upstreamId: state.upstreamId, error: errorDetails(sseError), fallback: safeUrl(this.pollBase) });
-          clearTimeout(state.openTimer);
-          state.abort = new AbortController();
-          state.openTimer = null;
+        if (this.pollOnly) {
+          bridgeLog('WebSocket bridge lifecycle: poll.direct', { id: state.id, upstreamId: state.upstreamId, endpoint: safeUrl(this.pollBase) });
           await runPoll();
+        } else {
+          try {
+            await runSse();
+          } catch (sseError) {
+            // Polling can replace only the downstream event channel. If the
+            // bridge could not create a server-side session, there is nothing
+            // for /poll/:id to resume and the original open error is the useful
+            // failure to report.
+            if (!state.upstreamId || state.closed || state.done || state.abort.signal.aborted && state.opened) throw sseError;
+            if (!this.pollBase) throw sseError;
+            bridgeWarn('WebSocket bridge lifecycle: sse.failed; switching to long-poll', { id: state.id, upstreamId: state.upstreamId, error: errorDetails(sseError), fallback: safeUrl(this.pollBase) });
+            clearTimeout(state.openTimer);
+            state.abort = new AbortController();
+            state.openTimer = null;
+            await runPoll();
+          }
         }
       } catch (error) {
         clearTimeout(state.openTimer);
