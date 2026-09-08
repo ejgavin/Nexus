@@ -676,8 +676,12 @@
   log('scramjet engine constructed', SJ_CONFIG);
 
   var Mux        = window[BMux];
-  var connection = new Mux[BMuxCon]('/m4thx/worker.js');
-  log('bare-mux connection constructed', '/m4thx/worker.js');
+  // Keep the page-side and service-worker-side BareMux connections on a
+  // versioned worker URL so a profile cannot reuse a stale SharedWorker from
+  // an earlier deployment.
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-idb-url-hider-1';
+  var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
+  log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
   function normalizeWispEndpoint(value) {
     var fallback = (location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host + '/wisp/';
