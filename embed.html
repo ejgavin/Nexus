@@ -771,12 +771,14 @@
       location.protocol + '//' + location.host + '/api/wsbridge/',
     ssebridgeurl: (typeof _CONFIG !== 'undefined' && _CONFIG.ssebridgeurl) ||
       location.protocol + '//' + location.host + '/api/ssebridge/',
+    pollbridgeurl: (typeof _CONFIG !== 'undefined' && _CONFIG.pollbridgeurl) ||
+      location.protocol + '//' + location.host + '/api/pollbridge/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v5-wsdiag-1';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v5-sse-poll-1';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-wsdiag-1';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-sse-poll-1';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -785,6 +787,7 @@
     controller: navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
     bridge: store.bridgeurl,
     sseBridge: useSseWs ? store.ssebridgeurl : null,
+    pollBridge: useSseWs ? store.pollbridgeurl : null,
   });
   log('transport endpoints resolved', store);
 
@@ -1030,16 +1033,16 @@
       for (var bridgeAttempt = 0; bridgeAttempt < 8; bridgeAttempt++) {
         try {
           if (useHttpBridgeWsOnly) {
-            await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '', useWispFirst ? 'wisp-first' : 'bare-first']);
-            log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useSseWs ? 'SSE WebSocket bridge' : 'HTTP bridge for WebSockets'), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
+            await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '', useSseWs ? store.pollbridgeurl : '', useWispFirst ? 'wisp-first' : 'bare-first']);
+            log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge for WebSockets'), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null, pollBridge: useSseWs ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
             // This is a fallback chain, not proof that Wisp opened. The
             // diagnostics panel will switch to the transport that completes
             // the first real request.
-            reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useSseWs ? 'SSE bridge' : 'HTTP bridge');
+            reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useSseWs ? 'SSE → polling fallback' : 'HTTP bridge');
           } else {
-            await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
-            log('transport set: HTTP bridge for pages + ' + (useSseWs ? 'SSE WebSockets' : 'WebSockets'), { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
-            reportTransport('HTTP bridge', useSseWs ? 'SSE bridge' : 'HTTP bridge');
+            await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '', useSseWs ? store.pollbridgeurl : '']);
+            log('transport set: HTTP bridge for pages + ' + (useSseWs ? 'SSE → HTTP polling fallback' : 'WebSockets'), { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null, pollBridge: useSseWs ? store.pollbridgeurl : null });
+            reportTransport('HTTP bridge', useSseWs ? 'SSE → polling fallback' : 'HTTP bridge');
           }
           transportReady = true;
           return;
@@ -1081,13 +1084,13 @@
             if (i >= 7) {
               try {
                 if (useHttpBridgeWsOnly) {
-                  await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '', useWispFirst ? 'wisp-first' : 'bare-first']);
-                  log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useSseWs ? 'SSE WebSocket bridge fallback' : 'HTTP bridge fallback for WebSockets'), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
-                  reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
+                  await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useSseWs ? store.ssebridgeurl : '', useSseWs ? store.pollbridgeurl : '', useWispFirst ? 'wisp-first' : 'bare-first']);
+                  log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge fallback for WebSockets'), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null, pollBridge: useSseWs ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
+                  reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback');
                 } else {
-                  await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '']);
-                  log('transport set: HTTP bridge' + (useSseWs ? ' + SSE WebSocket' : '') + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null });
-                  reportTransport('HTTP bridge fallback', useSseWs ? 'SSE bridge fallback' : 'HTTP bridge fallback');
+                  await connection[setT](bridgeTransportModule, [store.bridgeurl, useSseWs ? store.ssebridgeurl : '', useSseWs ? store.pollbridgeurl : '']);
+                  log('transport set: HTTP bridge' + (useSseWs ? ' + SSE → HTTP polling fallback' : '') + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs ? store.ssebridgeurl : null, pollBridge: useSseWs ? store.pollbridgeurl : null });
+                  reportTransport('HTTP bridge fallback', useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback');
                 }
                 transportReady = true;
                 return;

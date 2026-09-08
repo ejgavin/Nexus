@@ -732,13 +732,14 @@
     var websocketEvent = /websocket|socket|event stream/.test(canonicalEvent);
     if (websocketEvent) {
       var routeLabel = details.websocketMode || details.websocketTransport || details.selected;
-      if (routeLabel) setWebSocketTransport(/sse/i.test(String(routeLabel)) ? 'SSE bridge' : (/http/i.test(String(routeLabel)) ? 'HTTP bridge' : String(routeLabel)));
+      if (routeLabel) setWebSocketTransport(/poll/i.test(String(routeLabel)) ? 'HTTP polling' : (/sse/i.test(String(routeLabel)) ? 'SSE bridge' : (/http/i.test(String(routeLabel)) ? 'HTTP bridge' : String(routeLabel))));
       // Route setup and the SSE reader are only connection attempts. The
       // upstream open/message events are the first proof that the bridged
       // WebSocket is actually usable.
-      if (/upstream open|upstream message/.test(canonicalEvent)) requestStats.websocket = 'Connected';
+      if (/upstream open|upstream message/.test(canonicalEvent) || (/poll event/.test(canonicalEvent) && /^(open|message)$/i.test(String(details.event || '')))) requestStats.websocket = 'Connected';
       else if (/upstream close|close complete|disconnect/.test(canonicalEvent) || (/event stream ended/.test(canonicalEvent) && details.aborted && !details.openTimedOut)) requestStats.websocket = 'Closed';
       else if (/fail|error|rejected|timeout/.test(canonicalEvent) || (/event stream ended/.test(canonicalEvent) && (!details.aborted || details.openTimedOut))) requestStats.websocket = 'Error';
+      else if (/poll start/.test(canonicalEvent)) requestStats.websocket = details.previouslyOpened ? 'Connected' : 'Connecting';
       else if (/route|open start|open response|open accepted|events start|event stream opened|send start/.test(canonicalEvent)) requestStats.websocket = 'Connecting';
     }
     var panel = document.getElementById('nexus-diagnostics');
@@ -751,7 +752,7 @@
 
   function compactTransportLabel(pageTransport, websocketTransport) {
     var page = /^bare/i.test(pageTransport) ? 'Bare' : (/^wisp/i.test(pageTransport) ? 'Wisp' : (/http/i.test(pageTransport) ? 'HTTP' : pageTransport));
-    var socket = /sse/i.test(websocketTransport) ? 'SSE' : (/http/i.test(websocketTransport) ? 'HTTP WS' : (/wisp/i.test(websocketTransport) ? 'Wisp' : websocketTransport));
+    var socket = /poll/i.test(websocketTransport) ? 'Polling' : (/sse/i.test(websocketTransport) ? 'SSE' : (/http/i.test(websocketTransport) ? 'HTTP WS' : (/wisp/i.test(websocketTransport) ? 'Wisp' : websocketTransport)));
     return page === socket ? page : page + ' + ' + socket;
   }
 

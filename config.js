@@ -30,6 +30,10 @@ var _CONFIG = {
   // Opt-in SSE WebSocket bridge. Page requests still use bridgeurl; only
   // WebSocket events/sends use this separate backend route when enabled.
   ssebridgeurl: _serverHttp + '/api/ssebridge/',
+  // Last-resort WebSocket bridge that uses ordinary JSON long-poll requests.
+  // The backend keeps the upstream WebSocket open; the browser only makes
+  // normal HTTPS requests, so this can work when SSE is filtered as well.
+  pollbridgeurl: _serverHttp + '/api/pollbridge/',
 
   // Optional DOM cleanup used inside proxied pages. The query-string/UI
   // setting can turn this on without changing the bundled request engine.

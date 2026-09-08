@@ -1,6 +1,7 @@
-// Experimental HTTP replacement for the WebSocket-facing transport.
+// HTTP replacement for the WebSocket-facing transport.
 // The backend keeps the real upstream WebSocket open. This client uses:
 //   GET  /events/:id  (SSE-like streamed response, downstream)
+//   GET  /poll/:id    (bounded JSON long-poll fallback, downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
 
@@ -33,7 +34,13 @@ function headerObject(headers) {
 }
 
 let bridgeSocketSequence = 0;
-const BRIDGE_OPEN_TIMEOUT_MS = 15000;
+// A network that silently drops SSE can leave fetch() pending indefinitely.
+// Keep the probe short enough to fail over, while allowing a normal Koyeb
+// cold start a little time to answer.
+const BRIDGE_OPEN_TIMEOUT_MS = 10000;
+const BRIDGE_SSE_PROBE_TIMEOUT_MS = 6500;
+const BRIDGE_POLL_FETCH_TIMEOUT_MS = 32000;
+const BRIDGE_POLL_WAIT_MS = 25000;
 
 function safeUrl(value) {
   try {
@@ -93,61 +100,69 @@ async function readEvents(response, onEvent, signal, state) {
   if (!response.ok || !response.body) throw new Error(`HTTP event stream failed (${response.status})`);
   bridgeLog('event stream opened', { id: state.id, status: response.status, contentType: response.headers.get('content-type') || '', startedAt: state.startedAt });
   const reader = response.body.getReader();
+  const cancelReader = () => { try { reader.cancel(); } catch (_) {} };
+  signal.addEventListener('abort', cancelReader, { once: true });
   const decoder = new TextDecoder();
   let buffer = '';
-  while (!signal.aborted) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    state.chunks += 1;
-    state.streamBytes += value?.byteLength || 0;
-    bridgeLog('event stream chunk', { id: state.id, chunk: state.chunks, bytes: value?.byteLength || 0, streamBytes: state.streamBytes });
-    buffer += decoder.decode(value, { stream: true });
-    const frames = buffer.split('\n\n');
-    buffer = frames.pop() || '';
-    for (const frame of frames) {
-      state.frames += 1;
-      let event = 'message';
-      let data = '';
-      for (const line of frame.split('\n')) {
-        if (line.startsWith('event:')) event = line.slice(6).trim();
-        else if (line.startsWith('data:')) data += line.slice(5).trim();
-      }
-      if (data) {
-        let payload;
-        try {
-          payload = JSON.parse(data);
-        } catch (error) {
-          bridgeWarn('event frame JSON parse failed', { id: state.id, frame: state.frames, event, dataBytes: data.length, error: errorDetails(error) });
-          continue;
+  try {
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      state.chunks += 1;
+      state.streamBytes += value?.byteLength || 0;
+      bridgeLog('event stream chunk', { id: state.id, chunk: state.chunks, bytes: value?.byteLength || 0, streamBytes: state.streamBytes });
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() || '';
+      for (const frame of frames) {
+        state.frames += 1;
+        let event = 'message';
+        let data = '';
+        for (const line of frame.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) data += line.slice(5).trim();
         }
-        state.events += 1;
-        bridgeLog('event received', {
-          id: state.id,
-          event,
-          sequence: state.events,
-          bytes: payload && payload.data ? Math.floor(payload.data.length * 3 / 4) : 0,
-          code: payload && payload.code,
-          reason: payload && payload.reason,
-        });
-        try {
-          onEvent(event, payload);
-        } catch (error) {
-          bridgeWarn('event callback threw', { id: state.id, event, error: errorDetails(error) });
-          throw error;
+        if (data) {
+          let payload;
+          try {
+            payload = JSON.parse(data);
+          } catch (error) {
+            bridgeWarn('event frame JSON parse failed', { id: state.id, frame: state.frames, event, dataBytes: data.length, error: errorDetails(error) });
+            continue;
+          }
+          state.events += 1;
+          if (Number.isFinite(Number(payload?.seq))) state.cursor = Number(payload.seq);
+          bridgeLog('event received', {
+            id: state.id,
+            event,
+            sequence: state.events,
+            bytes: payload && payload.data ? Math.floor(payload.data.length * 3 / 4) : 0,
+            code: payload && payload.code,
+            reason: payload && payload.reason,
+          });
+          try {
+            onEvent(event, payload);
+          } catch (error) {
+            bridgeWarn('event callback threw', { id: state.id, event, error: errorDetails(error) });
+            throw error;
+          }
         }
       }
     }
+  } finally {
+    signal.removeEventListener('abort', cancelReader);
   }
   bridgeWarn('event stream ended', { id: state.id, aborted: signal.aborted, openTimedOut: !!state.openTimedOut, chunks: state.chunks, frames: state.frames, events: state.events, streamBytes: state.streamBytes });
 }
 
 export default class HttpBridgeTransport {
-  constructor(options, websocketBase) {
+  constructor(options, websocketBase, pollBase) {
     const config = options && typeof options === 'object'
       ? options
-      : { base: options, websocketBase };
+      : { base: options, websocketBase, pollBase };
     this.base = String(config?.base || '').replace(/\/+$/, '');
     this.websocketBase = String(config?.websocketBase || this.base).replace(/\/+$/, '');
+    this.pollBase = String(config?.pollBase || '').replace(/\/+$/, '');
     this.ready = false;
   }
 
@@ -157,7 +172,8 @@ export default class HttpBridgeTransport {
     bridgeLog('transport initialized', {
       endpoint: safeUrl(this.base),
       websocketEndpoint: safeUrl(this.websocketBase),
-      websocketMode: this.websocketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream',
+      pollEndpoint: this.pollBase ? safeUrl(this.pollBase) : '',
+      websocketMode: this.pollBase ? 'SSE → HTTP long-poll fallback' : (this.websocketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream'),
       transport: 'HTTP bridge; no browser WebSocket opened',
     });
   }
@@ -213,32 +229,114 @@ export default class HttpBridgeTransport {
       chunks: 0,
       frames: 0,
       streamBytes: 0,
+      cursor: 0,
       opened: false,
+      done: false,
       openTimedOut: false,
       openTimer: null,
+      activeDataBase: null,
       startedAt: new Date().toISOString(),
+    };
+
+    const notifyClose = (code, reason) => {
+      if (state.done) return;
+      state.done = true;
+      state.closed = true;
+      clearTimeout(state.openTimer);
+      state.openTimer = null;
+      bridgeWarn('WebSocket bridge lifecycle: upstream.close', { id: state.id, upstreamId: state.upstreamId, code: code || 1000, reason: reason || '', mode: state.mode || 'unknown' });
+      onclose(code || 1000, reason || '');
+      state.abort.abort();
+    };
+
+    const notifyError = (error, phase) => {
+      bridgeWarn('WebSocket bridge lifecycle: upstream.error', { id: state.id, upstreamId: state.upstreamId, phase, message: error?.message || String(error) });
+      onerror(error instanceof Error ? error : new Error(String(error || 'HTTP bridge WebSocket error')));
+    };
+
+    const consumeEvent = (event, payload) => {
+      if (event === 'open') {
+        if (state.opened) return;
+        state.opened = true;
+        clearTimeout(state.openTimer);
+        state.openTimer = null;
+        bridgeLog('WebSocket bridge lifecycle: upstream.open', { id: state.id, upstreamId: state.upstreamId, protocol: payload?.protocol || '', mode: state.mode || 'unknown' });
+        onopen(payload?.protocol || '');
+      } else if (event === 'message') {
+        const bytes = fromBase64(payload?.data || '');
+        const value = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        // Preserve the WebSocket message type. Twitch IRC/chat frames are
+        // text and its parser expects a string. Binary frames stay binary.
+        const message = payload?.binary ? value : new TextDecoder().decode(bytes);
+        bridgeLog('WebSocket bridge lifecycle: upstream.message', { id: state.id, upstreamId: state.upstreamId, sequence: state.events, binary: !!payload?.binary, mode: state.mode || 'unknown', ...dataDetails(message) });
+        onmessage(message);
+      } else if (event === 'close') {
+        notifyClose(payload?.code || 1000, payload?.reason || '');
+      } else if (event === 'error') {
+        notifyError(new Error(payload?.message || 'HTTP bridge WebSocket error'), `${state.mode || 'unknown'} event`);
+      }
+    };
+
+    const fetchWithTimeout = async (input, init, timeoutMs, phase) => {
+      const controller = new AbortController();
+      const onAbort = () => controller.abort();
+      if (state.abort.signal.aborted) controller.abort();
+      else state.abort.signal.addEventListener('abort', onAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(input, { ...init, signal: controller.signal });
+      } catch (error) {
+        if (controller.signal.aborted && !state.abort.signal.aborted) {
+          const timeoutError = new Error(`${phase} timed out after ${timeoutMs}ms`);
+          timeoutError.name = 'TimeoutError';
+          throw timeoutError;
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        state.abort.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const readPollResponse = async (response, phase) => {
+      if (!response.ok) throw new Error(`${phase} failed (${response.status})`);
+      const contentType = response.headers.get('content-type') || '';
+      if (response.status === 204) return { events: [], cursor: state.cursor, closed: false };
+      let payload;
+      try {
+        payload = await response.json();
+      } catch (error) {
+        throw new Error(`${phase} returned invalid JSON: ${error?.message || error}`);
+      }
+      if (!payload || !Array.isArray(payload.events)) throw new Error(`${phase} returned an invalid event batch`);
+      if (Number.isFinite(Number(payload.cursor))) state.cursor = Math.max(state.cursor, Number(payload.cursor));
+      bridgeLog('WebSocket bridge lifecycle: poll.response', { id: state.id, upstreamId: state.upstreamId, status: response.status, contentType, events: payload.events.length, cursor: state.cursor, closed: !!payload.closed });
+      return payload;
     };
 
     const run = async () => {
       try {
         const socketBase = this.websocketBase;
-        const websocketMode = socketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream';
+        const websocketMode = this.pollBase ? 'SSE → HTTP long-poll fallback' : (socketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream');
+        state.mode = this.pollBase ? 'sse-probing' : 'event-stream';
+        state.activeDataBase = socketBase;
         state.openTimer = setTimeout(() => {
-          if (state.closed || state.opened || state.abort.signal.aborted) return;
+          if (state.closed || state.opened || state.done || state.abort.signal.aborted) return;
           state.openTimedOut = true;
           const error = new Error(`HTTP bridge WebSocket upstream open timed out after ${BRIDGE_OPEN_TIMEOUT_MS}ms`);
           bridgeWarn('WebSocket bridge lifecycle: open.timeout', { id: state.id, upstreamId: state.upstreamId, timeoutMs: BRIDGE_OPEN_TIMEOUT_MS, websocketMode });
+          state.done = true;
+          state.closed = true;
           state.abort.abort();
           onerror(error);
           onclose(1006, error.message);
         }, BRIDGE_OPEN_TIMEOUT_MS);
         bridgeLog('WebSocket bridge lifecycle: open.start', { id: state.id, url: safeUrl(url.href), protocols: protocols || [], headerCount: Object.keys(headerObject(requestHeaders)).length, websocketMode, endpoint: safeUrl(socketBase) });
-        const openResponse = await fetch(`${socketBase}/open`, {
+        const openResponse = await fetchWithTimeout(`${socketBase}/open`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url: url.href, protocols }),
-          signal: state.abort.signal,
-        });
+        }, BRIDGE_OPEN_TIMEOUT_MS, 'HTTP bridge open');
         bridgeLog('WebSocket bridge lifecycle: open.response', { id: state.id, status: openResponse.status, ok: openResponse.ok, contentType: openResponse.headers.get('content-type') || '' });
         const opened = await openResponse.json();
         if (!openResponse.ok) {
@@ -246,42 +344,78 @@ export default class HttpBridgeTransport {
           throw new Error(opened.error || `HTTP bridge open failed (${openResponse.status})`);
         }
         state.upstreamId = opened.id;
-        bridgeLog('WebSocket bridge lifecycle: open.accepted', { id: state.id, upstreamId: state.upstreamId, events: safeUrl(new URL(opened.events, socketBase + '/').href), protocol: opened.protocol || '', websocketMode });
+        bridgeLog('WebSocket bridge lifecycle: open.accepted', { id: state.id, upstreamId: state.upstreamId, events: opened.events ? safeUrl(new URL(opened.events, socketBase + '/').href) : '', poll: this.pollBase ? safeUrl(`${this.pollBase}/poll/${state.upstreamId}`) : '', protocol: opened.protocol || '', websocketMode });
 
-        bridgeLog('WebSocket bridge lifecycle: events.start', { id: state.id, upstreamId: state.upstreamId });
-        const eventResponse = await fetch(new URL(opened.events, socketBase + '/').href, {
-          signal: state.abort.signal,
-          cache: 'no-store',
-        });
-        await readEvents(eventResponse, (event, payload) => {
-          if (event === 'open') {
-            state.opened = true;
-            clearTimeout(state.openTimer);
-            state.openTimer = null;
-            bridgeLog('WebSocket bridge lifecycle: upstream.open', { id: state.id, upstreamId: state.upstreamId, protocol: payload.protocol || '' });
-            onopen(payload.protocol || '');
+        const runSse = async () => {
+          state.mode = 'sse';
+          bridgeLog('WebSocket bridge lifecycle: sse.start', { id: state.id, upstreamId: state.upstreamId, probeTimeoutMs: BRIDGE_SSE_PROBE_TIMEOUT_MS, endpoint: safeUrl(new URL(opened.events, socketBase + '/').href) });
+          const eventController = new AbortController();
+          const onAbort = () => eventController.abort();
+          state.abort.signal.addEventListener('abort', onAbort, { once: true });
+          const probeTimer = setTimeout(() => {
+            if (!state.opened && !state.done) {
+              bridgeWarn('WebSocket bridge lifecycle: sse.timeout', { id: state.id, upstreamId: state.upstreamId, timeoutMs: BRIDGE_SSE_PROBE_TIMEOUT_MS });
+              eventController.abort();
+            }
+          }, BRIDGE_SSE_PROBE_TIMEOUT_MS);
+          try {
+            const eventResponse = await fetch(new URL(opened.events, socketBase + '/').href, { signal: eventController.signal, cache: 'no-store' });
+            await readEvents(eventResponse, consumeEvent, eventController.signal, state);
+            if (!state.done && !state.closed) throw new Error('SSE event stream ended before the bridge closed');
+          } finally {
+            clearTimeout(probeTimer);
+            state.abort.signal.removeEventListener('abort', onAbort);
           }
-          else if (event === 'message') {
-            const bytes = fromBase64(payload.data || '');
-            const value = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-            // Preserve the WebSocket message type. Twitch IRC/chat frames
-            // are text and its parser expects a string (it calls split()).
-            // Only binary frames should arrive as ArrayBuffer values.
-            const message = payload.binary ? value : new TextDecoder().decode(bytes);
-            bridgeLog('WebSocket bridge lifecycle: upstream.message', { id: state.id, upstreamId: state.upstreamId, sequence: state.events, binary: !!payload.binary, ...dataDetails(message) });
-            onmessage(message);
-          } else if (event === 'close') {
-            bridgeWarn('WebSocket bridge lifecycle: upstream.close', { id: state.id, upstreamId: state.upstreamId, code: payload.code || 1000, reason: payload.reason || '' });
-            onclose(payload.code || 1000, payload.reason || '');
-          } else if (event === 'error') {
-            bridgeWarn('WebSocket bridge lifecycle: upstream.error', { id: state.id, upstreamId: state.upstreamId, message: payload.message || '' });
-            onerror(new Error(payload.message || 'HTTP bridge WebSocket error'));
+        };
+
+        const runPoll = async () => {
+          if (!this.pollBase) throw new Error('HTTP long-poll endpoint is not configured');
+          state.mode = 'poll';
+          state.activeDataBase = this.pollBase;
+          bridgeLog('WebSocket bridge lifecycle: poll.start', { id: state.id, upstreamId: state.upstreamId, waitMs: BRIDGE_POLL_WAIT_MS, previouslyOpened: state.opened, endpoint: safeUrl(`${this.pollBase}/poll/${state.upstreamId}`) });
+          while (!state.closed && !state.done && !state.abort.signal.aborted) {
+            const pollUrl = `${this.pollBase}/poll/${encodeURIComponent(state.upstreamId)}?after=${encodeURIComponent(state.cursor)}&timeout=${BRIDGE_POLL_WAIT_MS}`;
+            try {
+              const pollResponse = await fetchWithTimeout(pollUrl, { cache: 'no-store', headers: { Accept: 'application/json' } }, BRIDGE_POLL_FETCH_TIMEOUT_MS, 'HTTP long-poll');
+              const payload = await readPollResponse(pollResponse, 'HTTP long-poll');
+              for (const item of payload.events) {
+                if (Number.isFinite(Number(item?.seq))) state.cursor = Math.max(state.cursor, Number(item.seq));
+                state.events += 1;
+                bridgeLog('WebSocket bridge lifecycle: poll.event', { id: state.id, upstreamId: state.upstreamId, event: item?.event || 'message', cursor: state.cursor });
+                consumeEvent(item?.event || 'message', item?.data || {});
+              }
+              if (payload.closed || state.done) break;
+            } catch (error) {
+              if (state.closed || state.done || state.abort.signal.aborted) break;
+              if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+                bridgeLog('WebSocket bridge lifecycle: poll.timeout', { id: state.id, upstreamId: state.upstreamId, timeoutMs: BRIDGE_POLL_FETCH_TIMEOUT_MS });
+                continue;
+              }
+              bridgeWarn('WebSocket bridge lifecycle: poll.failed', { id: state.id, upstreamId: state.upstreamId, error: errorDetails(error) });
+              throw error;
+            }
           }
-        }, state.abort.signal, state);
+        };
+
+        try {
+          await runSse();
+        } catch (sseError) {
+          // Polling can replace only the downstream event channel. If the
+          // bridge could not create a server-side session, there is nothing
+          // for /poll/:id to resume and the original open error is the useful
+          // failure to report.
+          if (!state.upstreamId || state.closed || state.done || state.abort.signal.aborted && state.opened) throw sseError;
+          if (!this.pollBase) throw sseError;
+          bridgeWarn('WebSocket bridge lifecycle: sse.failed; switching to long-poll', { id: state.id, upstreamId: state.upstreamId, error: errorDetails(sseError), fallback: safeUrl(this.pollBase) });
+          clearTimeout(state.openTimer);
+          state.abort = new AbortController();
+          state.openTimer = null;
+          await runPoll();
+        }
       } catch (error) {
         clearTimeout(state.openTimer);
         state.openTimer = null;
-        if (!state.closed && !state.abort.signal.aborted) {
+        if (!state.closed && !state.done && !state.abort.signal.aborted) {
           bridgeWarn('WebSocket bridge lifecycle: failed', { id: state.id, upstreamId: state.upstreamId, error: errorDetails(error) });
           onerror(error);
           onclose(1006, error.message || 'HTTP bridge disconnected');
@@ -299,7 +433,7 @@ export default class HttpBridgeTransport {
         const bytes = await toBytes(data);
         state.sends += 1;
         bridgeLog('WebSocket bridge lifecycle: send.start', { id: state.id, upstreamId: state.upstreamId, sequence: state.sends, ...dataDetails(data), binary: typeof data !== 'string' });
-        const response = await fetch(`${this.websocketBase}/send/${state.upstreamId}`, {
+        const response = await fetch(`${state.activeDataBase || this.websocketBase}/send/${state.upstreamId}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ data: toBase64(bytes), binary: typeof data !== 'string' }),
@@ -318,7 +452,7 @@ export default class HttpBridgeTransport {
         bridgeLog('WebSocket bridge lifecycle: close.start', { id: state.id, upstreamId: state.upstreamId, code, reason });
         state.abort.abort();
         if (state.upstreamId) {
-          await fetch(`${this.websocketBase}/close/${state.upstreamId}`, {
+          await fetch(`${state.activeDataBase || this.websocketBase}/close/${state.upstreamId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ code, reason }),
