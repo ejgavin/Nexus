@@ -768,7 +768,10 @@
         }
         if (sourceTab && sourceTab !== activeTab) return;
         embedReady = true;
-        var disp = u.hostname + (u.pathname !== '/' ? u.pathname : '');
+        // Keep the complete destination visible in Nexus's address bar.
+        // Rebuilding it from only hostname + pathname used to hide query
+        // parameters and hashes even though the proxied page still had them.
+        var disp = u.host + (u.pathname !== '/' ? u.pathname : '') + u.search + u.hash;
         // Don't stomp on the address bar while the user is actively
         // editing it — a late/stale nav event (e.g. a title-mutation
         // observer, or a load event that fires after the user has already
