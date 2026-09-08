@@ -12,14 +12,14 @@
     // landing page. The session marker prevents a reload loop.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-wisp-toggle-1';
+        var marker = 'nexus-sw-migration-math-v5-idb-url-hider-1';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
           if (!worker) return false;
           try {
-            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-wisp-toggle-1(?:&|$)/.test(worker.scriptURL);
+            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-idb-url-hider-1(?:&|$)/.test(worker.scriptURL);
           } catch (_) { return false; }
         });
         if (!stale.length) return;
@@ -131,8 +131,8 @@
     // schema ourselves, unconditionally, before Scramjet's own code gets a
     // chance to lose that race. This is safe to run on every single page
     // load — opening an already-correctly-schemaed db at a matching
-    // version is a no-op (upgrade() simply doesn't fire), so it never
-    // touches or wipes existing cookies/config data.
+    // version is a no-op (upgrade() simply doesn't fire). Only a database
+    // that is confirmed to be missing required stores is rebuilt.
     window.__nexusIdbReady = new Promise(function (resolve) {
       var L = window.__nexusLog;
       try {
@@ -145,12 +145,61 @@
           L.log('IDB schema created/verified (won the race against Scramjet\'s own no-upgrade-callback open calls)');
         };
         req.onsuccess = function (ev) {
-          try { ev.target.result.close(); } catch (e) {}
-          resolve();
+          var db = ev.target.result;
+          var required = ['config', 'cookies', 'redirectTrackers', 'referrerPolicies', 'publicSuffixList'];
+          var missing = required.filter(function (name) { return !db.objectStoreNames.contains(name); });
+          try { db.close(); } catch (e) {}
+          if (!missing.length) { resolve(); return; }
+
+          // Version 1 cannot be upgraded in place. Rebuild only the malformed
+          // internal Scramjet database before the controller opens it.
+          L.warn('incomplete Scramjet IDB schema detected; rebuilding', { missing: missing });
+          var wipe;
+          try { wipe = indexedDB.deleteDatabase('$scramjet'); }
+          catch (error) { L.err('IDB schema repair could not start', error); resolve(); return; }
+          wipe.onblocked = function () { L.warn('IDB schema repair is waiting for an older connection to close'); };
+          wipe.onerror = function () { L.err('IDB schema repair failed', wipe.error); resolve(); };
+          wipe.onsuccess = function () {
+            var retry = indexedDB.open('$scramjet', 1);
+            retry.onupgradeneeded = function (event) {
+              var fresh = event.target.result;
+              required.forEach(function (name) { if (!fresh.objectStoreNames.contains(name)) fresh.createObjectStore(name); });
+            };
+            retry.onsuccess = function (event) {
+              try { event.target.result.close(); } catch (_) {}
+              L.log('IDB schema repair complete');
+              resolve();
+            };
+            retry.onerror = function () { L.err('IDB schema repair recreate failed', retry.error); resolve(); };
+          };
         };
         req.onerror = function () {
           L.err('IDB schema-guarantee open failed', req.error);
-          resolve(); // don't hang the page over this
+          if (!req.error || req.error.name !== 'VersionError') {
+            resolve(); // don't hang the page over an unrelated browser error
+            return;
+          }
+          L.warn('incompatible Scramjet IDB version detected; rebuilding');
+          var wipe;
+          try { wipe = indexedDB.deleteDatabase('$scramjet'); }
+          catch (error) { resolve(); return; }
+          wipe.onblocked = function () { L.warn('IDB version repair is waiting for an older connection to close'); };
+          wipe.onerror = function () { L.err('IDB version repair failed', wipe.error); resolve(); };
+          wipe.onsuccess = function () {
+            var retry = indexedDB.open('$scramjet', 1);
+            retry.onupgradeneeded = function (event) {
+              var fresh = event.target.result;
+              ['config', 'cookies', 'redirectTrackers', 'referrerPolicies', 'publicSuffixList'].forEach(function (name) {
+                if (!fresh.objectStoreNames.contains(name)) fresh.createObjectStore(name);
+              });
+            };
+            retry.onsuccess = function (event) {
+              try { event.target.result.close(); } catch (_) {}
+              L.log('IDB version repair complete');
+              resolve();
+            };
+            retry.onerror = function () { L.err('IDB version repair recreate failed', retry.error); resolve(); };
+          };
         };
       } catch (e) {
         L.err('IDB schema-guarantee threw synchronously', e);
@@ -231,6 +280,7 @@
   var adblockObserver = null;
   var cleanFrameDocument = null;
   var newTabGuardDocument = null;
+  var destinationHiderObserver = null;
 
   function activeCleanSelectors() {
     var selectors = [];
@@ -325,14 +375,125 @@
     } catch (_) {}
   }
 
+  // ── proxied-link destination hider ───────────────────────────────────────
+  // Keep the real destination in a data attribute and remove the DOM href.
+  // Browsers use the DOM href for the lower-left status preview and for the
+  // built-in "open in new tab" context menu. Removing it hides both without
+  // touching the outer Nexus address bar. Clicks are handled below and still
+  // navigate through the active Scramjet frame.
+  function linkFromTarget(target) {
+    var node = target;
+    while (node && node.nodeType === 1 && node.tagName !== 'A') node = node.parentElement;
+    return node && node.tagName === 'A' ? node : null;
+  }
+
+  function isNonWebLink(value) {
+    return !value || /^(#|javascript:|mailto:|tel:|data:|blob:|about:)/i.test(String(value).trim());
+  }
+
+  function resolveLinkDestination(link, doc) {
+    var raw = link.getAttribute('href') || '';
+    if (isNonWebLink(raw)) return '';
+    var candidates = [];
+    try { if (link.href) candidates.push(link.href); } catch (_) {}
+    candidates.push(raw);
+    var bases = [];
+    try { if (doc.baseURI) bases.push(doc.baseURI); } catch (_) {}
+    try { if (frame && frame.url) bases.push(frame.url.href || String(frame.url)); } catch (_) {}
+    bases.push(location.href);
+    for (var ci = 0; ci < candidates.length; ci++) {
+      for (var bi = 0; bi < bases.length; bi++) {
+        var parsed;
+        try { parsed = new URL(candidates[ci], bases[bi]); } catch (_) { continue; }
+        if (parsed.origin === location.origin) {
+          var prefix = location.origin + SJ_CONFIG.prefix;
+          if (parsed.pathname.indexOf(SJ_CONFIG.prefix) === 0) {
+            try { parsed = new URL(engine.decodeUrl(parsed.href)); }
+            catch (_) { continue; }
+          } else {
+            // Never turn an unprefixed application-origin path into a real
+            // destination. It is a leaked native URL, not a site link.
+            continue;
+          }
+        }
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
+      }
+    }
+    return '';
+  }
+
+  function installDestinationHiderStyle(doc) {
+    try {
+      if (doc.querySelector('style[data-nexus-destination-hider]')) return;
+      var style = doc.createElement('style');
+      style.setAttribute('data-nexus-destination-hider', '1');
+      style.textContent = 'a[data-nexus-destination-hidden="1"]{cursor:pointer!important;}';
+      (doc.head || doc.documentElement || doc).appendChild(style);
+    } catch (_) {}
+  }
+
+  function hideLinkDestination(link, doc) {
+    if (!link || link.nodeType !== 1 || link.tagName !== 'A') return;
+    var raw = link.getAttribute('href');
+    var stored = link.getAttribute('data-nexus-destination') || '';
+    if (raw && !isNonWebLink(raw)) stored = resolveLinkDestination(link, doc) || stored;
+    if (!stored || !/^https?:\/\//i.test(stored)) return;
+    link.setAttribute('data-nexus-destination', stored);
+    link.setAttribute('data-nexus-destination-hidden', '1');
+    link.classList.add('nexus-destination-hidden');
+    link.removeAttribute('href');
+  }
+
+  function hideLinkDestinations(doc) {
+    if (!doc) return;
+    installDestinationHiderStyle(doc);
+    try {
+      doc.querySelectorAll('a[href],a[data-nexus-destination]').forEach(function (link) {
+        hideLinkDestination(link, doc);
+      });
+    } catch (e) { warn('destination hider could not scan links', e); }
+  }
+
+  function hiddenLinkDestination(link) {
+    if (!link || link.getAttribute('data-nexus-destination-hidden') !== '1') return '';
+    return link.getAttribute('data-nexus-destination') || '';
+  }
+
+  function hiddenLinkContextMenuHandler(event) {
+    if (!hiddenLinkDestination(linkFromTarget(event.target))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  function hiddenLinkAuxClickHandler(event) {
+    var link = linkFromTarget(event.target);
+    var targetUrl = hiddenLinkDestination(link);
+    if (!targetUrl) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.button === 1 && frame) {
+      try { frame.go(targetUrl); } catch (e) { err('middle-click link navigation failed', e); }
+    }
+  }
+
+  function hiddenLinkDragHandler(event) {
+    if (!hiddenLinkDestination(linkFromTarget(event.target))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
   function watchProxiedDocument(frameEl, pageUrl) {
     if (cleanObserver) { try { cleanObserver.disconnect(); } catch (e) {} cleanObserver = null; }
     if (audioObserver) { try { audioObserver.disconnect(); } catch (e) {} audioObserver = null; }
     if (adblockObserver) { try { adblockObserver.disconnect(); } catch (e) {} adblockObserver = null; }
+    if (destinationHiderObserver) { try { destinationHiderObserver.disconnect(); } catch (e) {} destinationHiderObserver = null; }
     audioMedia = [];
     if (newTabGuardDocument) {
       try { newTabGuardDocument.removeEventListener('click', newTabGuardHandler, true); } catch (e) {}
       try { newTabGuardDocument.removeEventListener('submit', popupSubmitHandler, true); } catch (e) {}
+      try { newTabGuardDocument.removeEventListener('contextmenu', hiddenLinkContextMenuHandler, true); } catch (e) {}
+      try { newTabGuardDocument.removeEventListener('auxclick', hiddenLinkAuxClickHandler, true); } catch (e) {}
+      try { newTabGuardDocument.removeEventListener('dragstart', hiddenLinkDragHandler, true); } catch (e) {}
       newTabGuardDocument = null;
     }
     cleanFrameDocument = null;
@@ -341,6 +502,13 @@
     try { doc = frameEl.contentDocument; } catch (e) {}
     if (!doc) return;
     cleanFrameDocument = doc;
+    hideLinkDestinations(doc);
+    try {
+      destinationHiderObserver = new MutationObserver(function () { hideLinkDestinations(doc); });
+      if (doc.documentElement) destinationHiderObserver.observe(doc.documentElement, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['href'],
+      });
+    } catch (e) { warn('destination hider observer unavailable', e); }
     if (cleanEnabled) cleanProxiedDocument(doc);
     blockAdsInDocument(doc, pageUrl);
     try {
@@ -372,6 +540,9 @@
     newTabGuardDocument = doc;
     doc.addEventListener('click', newTabGuardHandler, true);
     doc.addEventListener('submit', popupSubmitHandler, true);
+    doc.addEventListener('contextmenu', hiddenLinkContextMenuHandler, true);
+    doc.addEventListener('auxclick', hiddenLinkAuxClickHandler, true);
+    doc.addEventListener('dragstart', hiddenLinkDragHandler, true);
     try {
       var proxiedWindow = frameEl.contentWindow;
       proxiedWindow.open = function (value) {
@@ -400,7 +571,8 @@
   function newTabGuardHandler(event) {
     var node = event.target;
     while (node && node.tagName !== 'A') node = node.parentElement;
-    var rawHref = node && node.getAttribute('href');
+    var hiddenDestination = hiddenLinkDestination(node);
+    var rawHref = hiddenDestination || (node && node.getAttribute('href'));
     if (!rawHref || /^(#|javascript:|mailto:|tel:|data:)/i.test(rawHref)) return;
     var targetUrl = node.href || rawHref;
     try {
@@ -416,6 +588,15 @@
       event.stopImmediatePropagation();
       showRestrictToast();
       log('restriction blocked clicked link', targetUrl);
+      return;
+    }
+    if (hiddenDestination) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      log('hidden destination link forced into current tab', targetUrl);
+      if (frame && targetUrl) {
+        try { frame.go(targetUrl); } catch (e) { err('hidden-link navigation failed', e); }
+      }
       return;
     }
     var target = (node.getAttribute('target') || '').toLowerCase();
@@ -992,7 +1173,7 @@
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-wisp-toggle-1', {
+      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-idb-url-hider-1', {
         updateViaCache: 'none',
         scope: '/',
       });

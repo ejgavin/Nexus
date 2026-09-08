@@ -13,14 +13,14 @@
     // page after a Netlify deployment has published math-v2.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-wisp-toggle-1';
+        var marker = 'nexus-sw-migration-math-v5-idb-url-hider-1';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
           if (!worker) return false;
           try {
-            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-wisp-toggle-1(?:&|$)/.test(worker.scriptURL);
+            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-idb-url-hider-1(?:&|$)/.test(worker.scriptURL);
           } catch (_) { return false; }
         });
         if (!stale.length) return;
@@ -968,6 +968,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
+      params.push('build=math-v5-idb-url-hider-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));

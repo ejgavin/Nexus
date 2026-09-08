@@ -44,52 +44,78 @@ L.log('scramjet bundle imported');
 var _lw = ['$', 'scr', 'amjet', 'Load', 'Worker'].join('');
 var _sw = ['Scr', 'amjet', 'Service', 'Worker'].join('');
 
-// ── Guaranteed IDB schema (must run BEFORE the constructor below) ────────
-// Multiple call sites in the imported bundle open "$scramjet" at version 1,
-// but only ONE of them actually passes an `upgrade` callback that creates
-// the five object stores. Several others — including one fired
-// unconditionally, unawaited, with no try/catch, straight out of the
-// ScramjetServiceWorker constructor we're about to call below — open the
-// same db/version with NO upgrade callback. Whichever open() call reaches
-// a nonexistent "$scramjet" database first wins the one-time
-// onupgradeneeded event; if it's a callback-less one, the db is permanently
-// stuck at version 1 with zero stores, and everything downstream throws
-// "NotFoundError: ... object store was not found" forever (upgrade() can't
-// re-run without a version bump we don't control). This isn't a staleness
-// issue — deleting and recreating the db just re-rolls the same coin flip.
-//
-// Fix: issue our own open() call, WITH the correct upgrade callback, right
-// here, synchronously, before `new _exports[_sw]()` gets a chance to queue
-// its callback-less one. IndexedDB processes open requests for the same db
-// in the order they were issued (not the order their callbacks fire), so
-// calling this first — even though it's async — guarantees we win. This is
-// also mirrored in embed.html for the page-side race, and is safe to run
-// unconditionally on every load since an already-correctly-schemaed db at
-// a matching version is a no-op.
-(function ensureScramjetSchema() {
-  try {
-    var req = indexedDB.open('$scramjet', 1);
-    req.onupgradeneeded = function (ev) {
-      var db = ev.target.result;
-      ['config', 'cookies', 'redirectTrackers', 'referrerPolicies', 'publicSuffixList'].forEach(function (name) {
-        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
-      });
-      L.log('IDB schema created/verified from SW (won the race against Scramjet\'s own no-upgrade-callback open calls)');
-    };
-    req.onsuccess = function (ev) {
-      try { ev.target.result.close(); } catch (e) {}
-    };
-    req.onerror = function () {
-      L.err('SW-side IDB schema-guarantee open failed', req.error);
-    };
-  } catch (e) {
-    L.err('SW-side IDB schema-guarantee threw synchronously', e);
+// ── Deterministic IDB schema repair (must finish before the constructor) ──
+// Scramjet opens "$scramjet" at version 1 from several call sites. If an
+// older callback-less open won the first-creation race, the database can
+// already exist at version 1 with missing stores. Opening version 1 again
+// does not run onupgradeneeded, so merely creating stores in that callback
+// cannot repair it. Detect that state, remove only the malformed Scramjet
+// database, and recreate it at the version Scramjet itself expects.
+var _scramjetStores = ['config', 'cookies', 'redirectTrackers', 'referrerPolicies', 'publicSuffixList'];
+function ensureScramjetSchema() {
+  function createStores(db) {
+    _scramjetStores.forEach(function (name) {
+      if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+    });
   }
-})();
+  function openAndCheck() {
+    return new Promise(function (resolve) {
+      var req;
+      try { req = indexedDB.open('$scramjet', 1); }
+      catch (error) { resolve({ ok: false, error: error }); return; }
+      req.onupgradeneeded = function (event) {
+        createStores(event.target.result);
+        L.log('IDB schema created/verified from SW');
+      };
+      req.onsuccess = function (event) {
+        var db = event.target.result;
+        var missing = _scramjetStores.filter(function (name) {
+          return !db.objectStoreNames.contains(name);
+        });
+        try { db.close(); } catch (_) {}
+        resolve({ ok: missing.length === 0, missing: missing });
+      };
+      req.onerror = function () { resolve({ ok: false, error: req.error }); };
+    });
+  }
+  function removeMalformedDatabase() {
+    return new Promise(function (resolve, reject) {
+      var req;
+      try { req = indexedDB.deleteDatabase('$scramjet'); }
+      catch (error) { reject(error); return; }
+      req.onblocked = function () {
+        L.warn('IDB schema repair is waiting for an older Scramjet connection to close');
+      };
+      req.onsuccess = function () { resolve(); };
+      req.onerror = function () { reject(req.error || new Error('deleteDatabase failed')); };
+    });
+  }
+  return (async function () {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      var state = await openAndCheck();
+      if (state.ok) return true;
+      if (attempt === 2) {
+        throw state.error || new Error('Scramjet database is missing stores: ' + (state.missing || []).join(', '));
+      }
+      L.warn('incomplete Scramjet IDB schema detected; rebuilding', {
+        attempt: attempt + 1,
+        missing: state.missing || [],
+        error: state.error && (state.error.message || state.error.name) || null,
+      });
+      await removeMalformedDatabase();
+    }
+    return false;
+  })();
+}
 
+var _schemaReady = ensureScramjetSchema();
 var _exports = self[_lw]();
-var _engine = new _exports[_sw]();
-L.log('ScramjetServiceWorker constructed (this is where bare-mux\'s SW-side SharedWorker port request kicks off)');
+var _engine;
+var _engineReady = _schemaReady.then(function () {
+  _engine = new _exports[_sw]();
+  L.log('ScramjetServiceWorker constructed (after IDB schema verification)');
+  return _engine;
+});
 
 // _preloadPromise is used by ensureConfig() — resolved immediately since
 // config arrives via the 'loadConfig' postMessage from ScramjetController.init()
@@ -246,6 +272,7 @@ async function hydrateFromIdb() {
 }
 
 async function ensureConfig() {
+  await _engineReady;
   if (_hydrated && configReady(_engine.config)) return true;
   if (_configPromise) return _configPromise;
 
@@ -256,6 +283,7 @@ async function ensureConfig() {
 }
 
 async function applyConfigMessage(data) {
+  await _engineReady;
   L.log('applyConfigMessage() — forcing fresh loadConfig()');
   // IMPORTANT: do NOT just assign _engine.config = data.config directly.
   // Scramjet's own loadConfig() does two things: (1) sets this.config, and
@@ -620,7 +648,7 @@ self.addEventListener('message', function (msg) {
   }
 });
 
-_engine.addEventListener('request', function (e) {
+function handleEngineRequest(e) {
   if (_engine.config && _engine.config.adblockEnabled && e.url && _isBlockedAdRequest(e.url.href)) {
     var blockedHeaders = { 'content-type': 'text/plain' };
     // A 204 response cannot have a body. Passing an empty string makes
@@ -659,4 +687,11 @@ _engine.addEventListener('request', function (e) {
     };
     e.response.finalURL = e.url.toString();
   }
+}
+
+_engineReady.catch(function (error) {
+  L.err('Scramjet engine startup failed after IDB schema repair', error && (error.message || error));
 });
+_engineReady.then(function (engine) {
+  engine.addEventListener('request', handleEngineRequest);
+}).catch(function () {});
