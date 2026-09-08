@@ -121,6 +121,13 @@ var _engineReady = _schemaReady.then(function () {
 // config arrives via the 'loadConfig' postMessage from ScramjetController.init()
 var _preloadPromise = Promise.resolve();
 
+// Install a message listener during initial evaluation. Some Chromium worker
+// implementations warn when the first message handler is added only after an
+// asynchronous IndexedDB step. The real handler below still owns all message
+// processing; this early listener simply ensures the worker is message-ready
+// while the Scramjet engine is being initialized.
+self.addEventListener('message', function () {});
+
 var _pref = '/math/';
 var _legacyPref = '/afsd123k2/';
 var _hydrated = false;
@@ -271,6 +278,52 @@ async function hydrateFromIdb() {
   return false;
 }
 
+// ScramjetController.init() normally writes this object before posting its
+// loadConfig message. A profile with an empty or stale database can lose that
+// ordering, leaving loadConfig() to read an empty config forever. Persist the
+// received payload first, then use Scramjet's own loadConfig() path so its
+// internal global configuration synchronization still runs.
+function persistConfigToIdb(config) {
+  return new Promise(function (resolve, reject) {
+    var request;
+    try { request = indexedDB.open('$scramjet', 1); }
+    catch (error) { reject(error); return; }
+    request.onerror = function () {
+      reject(request.error || new Error('opening Scramjet database failed'));
+    };
+    request.onupgradeneeded = function (event) {
+      var db = event.target.result;
+      _scramjetStores.forEach(function (name) {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+      });
+    };
+    request.onsuccess = function () {
+      var db = request.result;
+      var transaction;
+      try {
+        transaction = db.transaction('config', 'readwrite');
+        transaction.objectStore('config').put(config, 'config');
+      } catch (error) {
+        try { db.close(); } catch (_) {}
+        reject(error);
+        return;
+      }
+      transaction.oncomplete = function () {
+        try { db.close(); } catch (_) {}
+        resolve(true);
+      };
+      transaction.onerror = function () {
+        try { db.close(); } catch (_) {}
+        reject(transaction.error || new Error('writing Scramjet config failed'));
+      };
+      transaction.onabort = function () {
+        try { db.close(); } catch (_) {}
+        reject(transaction.error || new Error('writing Scramjet config was aborted'));
+      };
+    };
+  });
+}
+
 async function ensureConfig() {
   await _engineReady;
   if (_hydrated && configReady(_engine.config)) return true;
@@ -284,7 +337,7 @@ async function ensureConfig() {
 
 async function applyConfigMessage(data) {
   await _engineReady;
-  L.log('applyConfigMessage() — forcing fresh loadConfig()');
+  L.log('applyConfigMessage() — persisting payload before fresh loadConfig()');
   // IMPORTANT: do NOT just assign _engine.config = data.config directly.
   // Scramjet's own loadConfig() does two things: (1) sets this.config, and
   // (2) calls a module-level global sync — (0,c.Nk)(this.config) — that its
@@ -295,11 +348,12 @@ async function applyConfigMessage(data) {
   // route()/the outer fetch() guard, but the deep internals still crash
   // reading undefined.$W.prefix.
   //
-  // The browser side (ScramjetController.init()) already awaits writing the
-  // config into IndexedDB BEFORE it posts this message, so instead of using
-  // the message payload directly, we treat the message purely as a
-  // "config should be available now, go get it properly" signal and force
-  // a real loadConfig() call, which performs the full correct sync.
+  // The browser side normally writes the config before posting this message,
+  // but stale profile state can violate that ordering. Writing the payload
+  // here makes recovery deterministic without bypassing loadConfig().
+  if (data && configReady(data.config)) {
+    await persistConfigToIdb(data.config);
+  }
   _engine.config = undefined;
   _hydrated = false;
   await ensureConfig();

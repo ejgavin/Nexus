@@ -13,14 +13,14 @@
     // page after a Netlify deployment has published math-v2.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-idb-url-hider-1';
+        var marker = 'nexus-sw-migration-math-v5-config-recovery-1';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
           if (!worker) return false;
           try {
-            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-idb-url-hider-1(?:&|$)/.test(worker.scriptURL);
+          return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-config-recovery-1(?:&|$)/.test(worker.scriptURL);
           } catch (_) { return false; }
         });
         if (!stale.length) return;
@@ -41,7 +41,7 @@
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-idb-url-hider-1';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-config-recovery-1';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       var rootQuery = new URLSearchParams(location.search);
       var rootNoTransportSelection = !rootQuery.has('httpbridge') && !rootQuery.has('httpbridgews') && !rootQuery.has('transport');
@@ -972,7 +972,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-idb-url-hider-1');
+      params.push('build=math-v5-config-recovery-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));

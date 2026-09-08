@@ -12,14 +12,14 @@
     // landing page. The session marker prevents a reload loop.
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-idb-url-hider-1';
+        var marker = 'nexus-sw-migration-math-v5-config-recovery-1';
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
           if (!worker) return false;
           try {
-            return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-idb-url-hider-1(?:&|$)/.test(worker.scriptURL);
+          return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-config-recovery-1(?:&|$)/.test(worker.scriptURL);
           } catch (_) { return false; }
         });
         if (!stale.length) return;
@@ -679,7 +679,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-idb-url-hider-1';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-config-recovery-1';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -1177,7 +1177,7 @@
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-idb-url-hider-1', {
+      var reg = await navigator.serviceWorker.register('/1k123.js?build=math-v5-config-recovery-1', {
         updateViaCache: 'none',
         scope: '/',
       });
