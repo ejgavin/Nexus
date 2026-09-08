@@ -749,8 +749,16 @@
   if (useHttpBridge) {
     if (!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('ssews') && !transportQuery.has('transport')) {
       try {
-        history.replaceState(null, '', location.pathname + '?httpbridge=1' + (useHttpBridgeWsOnly ? '&httpbridgews=1' : '') + (useSseWs ? '&ssews=1' : '') + (useWispFirst ? '&wispfirst=1' : '') + location.hash);
-        transportQuery = new URLSearchParams(location.search);
+        // Update only the transport flags. Rebuilding the query string from
+        // scratch used to strip unrelated options such as restrict, clean,
+        // adblock, socks, scramjetlogs, and future parameters.
+        var rewrittenEmbedUrl = new URL(location.href);
+        rewrittenEmbedUrl.searchParams.set('httpbridge', '1');
+        if (useHttpBridgeWsOnly) rewrittenEmbedUrl.searchParams.set('httpbridgews', '1');
+        if (useSseWs) rewrittenEmbedUrl.searchParams.set('ssews', '1');
+        if (useWispFirst) rewrittenEmbedUrl.searchParams.set('wispfirst', '1');
+        history.replaceState(null, '', rewrittenEmbedUrl.pathname + rewrittenEmbedUrl.search + rewrittenEmbedUrl.hash);
+        transportQuery = new URLSearchParams(rewrittenEmbedUrl.search);
         log('restored httpbridge flag after URL rewrite', location.href);
       } catch (_) {}
     }
