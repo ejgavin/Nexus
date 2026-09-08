@@ -13,7 +13,7 @@
     // worker: that state makes every /math/... request fall through to the
     // static host and appear as a 404. The session marker prevents a reload
     // loop while still allowing the next load to install the new worker.
-    window.__nexusSwBuild = 'math-v5-sw-recovery-2';
+    window.__nexusSwBuild = 'math-v5-sw-recovery-3';
     window.__nexusSwMigration = (async function () {
       try {
         var marker = 'nexus-sw-migration-' + window.__nexusSwBuild;
@@ -683,13 +683,18 @@
 
   var packed  = window[SJLoad]();
   var engine  = new packed[SJCtrl](SJ_CONFIG);
+  // Optional metadata requests such as favicons must not be emitted until
+  // the service worker has accepted the Scramjet config. Otherwise a cold
+  // profile can request /math/.../favicon.ico during the startup race and
+  // surface a misleading 404/503 before the actual page navigation begins.
+  window.__nexusSwConfigReady = false;
   log('scramjet engine constructed', SJ_CONFIG);
 
   var Mux        = window[BMux];
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-config-recovery-1';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-recovery-3';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -963,7 +968,7 @@
     // produces a misleading favicon 404 even though navigation has not begun.
     // The load handler calls reportNav again after ensureReady() has confirmed
     // control, so delaying this optional request loses no real favicon.
-    if (!navigator.serviceWorker.controller) return '';
+    if (!navigator.serviceWorker.controller || window.__nexusSwConfigReady !== true) return '';
     try {
       var pageDocument = frame && frame.frame && frame.frame.contentDocument;
       if (pageDocument) {
@@ -1260,6 +1265,7 @@
 
   async function sendConfigAndWait() {
     await window.__nexusIdbReady;
+    window.__nexusSwConfigReady = false;
     log('sendConfigAndWait() -> engine.init()');
     await engine.init();
     log('engine.init() returned; waiting for SW config acknowledgment');
@@ -1270,6 +1276,7 @@
       await engine.init();
       ok = await waitForConfigAck(10000);
     }
+    window.__nexusSwConfigReady = !!ok;
     log('sendConfigAndWait() resolved', ok);
     return ok;
   }
@@ -1340,6 +1347,7 @@
 
       // Re-send config whenever the SW restarts (e.g. after browser idle kill)
       navigator.serviceWorker.addEventListener('controllerchange', function () {
+        window.__nexusSwConfigReady = false;
         log('SW controllerchange — re-sending config');
         sendConfigAndWait();
       });

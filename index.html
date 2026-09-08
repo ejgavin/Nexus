@@ -12,7 +12,7 @@
     // This also removes an interrupted installing-only registration. Without
     // an active controller, /math/... URLs fall through to Netlify and return
     // 404 before the embed has a chance to start.
-    window.__nexusSwBuild = 'math-v5-sw-recovery-2';
+    window.__nexusSwBuild = 'math-v5-sw-recovery-3';
     window.__nexusSwMigration = (async function () {
       try {
         var marker = 'nexus-sw-migration-' + window.__nexusSwBuild;
@@ -47,7 +47,7 @@
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-recovery-2';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-recovery-3';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       var rootQuery = new URLSearchParams(location.search);
       var rootNoTransportSelection = !rootQuery.has('httpbridge') && !rootQuery.has('httpbridgews') && !rootQuery.has('transport');

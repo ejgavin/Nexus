@@ -251,7 +251,11 @@ async function hydrateFromIdb() {
   }
   L.log('hydrateFromIdb(): starting retry loop');
 
-  for (var i = 0; i < 40; i++) {
+  // The page must finish transport negotiation and persist its config before
+  // Scramjet can hydrate it. On a cold profile that can take several seconds,
+  // especially while an old SharedWorker is being replaced. A short retry
+  // loop made the first /math request fail even though the page recovered.
+  for (var i = 0; i < 160; i++) {
     try {
       await _engine.loadConfig();
       if (configReady(_engine.config)) {
