@@ -9,18 +9,23 @@
   <script src="/config.js"></script>
   <script>
     // Migrate away from an older root-scoped Nexus worker automatically.
-    // This prevents an old math-v1 worker from continuing to control the
-    // page after a Netlify deployment has published math-v2.
+    // This also removes an interrupted installing-only registration. Without
+    // an active controller, /math/... URLs fall through to Netlify and return
+    // 404 before the embed has a chance to start.
+    window.__nexusSwBuild = 'math-v5-sw-recovery-2';
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-math-v5-config-recovery-1';
+        var marker = 'nexus-sw-migration-' + window.__nexusSwBuild;
         if (sessionStorage.getItem(marker) === '1') return;
         var registrations = await navigator.serviceWorker.getRegistrations();
         var stale = registrations.filter(function (registration) {
           var worker = registration.active || registration.waiting || registration.installing;
           if (!worker) return false;
           try {
-          return new URL(worker.scriptURL).pathname === '/1k123.js' && !/build=math-v5-config-recovery-1(?:&|$)/.test(worker.scriptURL);
+            var scriptUrl = new URL(worker.scriptURL);
+            if (scriptUrl.pathname !== '/1k123.js') return false;
+            var current = new URLSearchParams(scriptUrl.search).get('build') === window.__nexusSwBuild;
+            return !current || (!registration.active && !!registration.installing);
           } catch (_) { return false; }
         });
         if (!stale.length) return;
@@ -41,7 +46,7 @@
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-config-recovery-1';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-recovery-2';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       var rootQuery = new URLSearchParams(location.search);
       var rootNoTransportSelection = !rootQuery.has('httpbridge') && !rootQuery.has('httpbridgews') && !rootQuery.has('transport');
