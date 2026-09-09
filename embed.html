@@ -12,7 +12,7 @@
     // landing page. Remove only registrations that contain an old Nexus
     // worker. An in-progress current installation must be left alone so the
     // browser can finish it and claim the page normally.
-    window.__nexusSwBuild = 'math-v5-sw-startup-1';
+    window.__nexusSwBuild = 'math-v5-sw-port-handoff-2';
     window.__nexusSwMigration = (async function () {
       try {
         // Do not unregister the current build while it is installing. A
@@ -220,7 +220,7 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=workspace-v2"></script>
+  <script src="/m4thx/index.js?build=workspace-v3-port-handoff-1"></script>
   <script src="/q9vx/sj.all.js"></script>
   <script src="/config.js"></script>
 </head>
@@ -697,7 +697,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-startup-1';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-port-handoff-2';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -1326,7 +1326,7 @@
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register('/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'math-v5-sw-recovery-2'), {
+      var reg = await navigator.serviceWorker.register('/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'math-v5-sw-port-handoff-2'), {
         updateViaCache: 'none',
         scope: '/',
       });

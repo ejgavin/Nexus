@@ -11,7 +11,7 @@
     // Migrate away from an older root-scoped Nexus worker automatically.
     // Current installations are kept intact so a normal worker startup race
     // cannot be turned into a permanent "installing" state.
-    window.__nexusSwBuild = 'math-v5-sw-startup-1';
+    window.__nexusSwBuild = 'math-v5-sw-port-handoff-2';
     window.__nexusSwMigration = (async function () {
       try {
         var registrations = await Promise.race([
@@ -40,13 +40,13 @@
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
-  <script src="/m4thx/index.js?build=workspace-v2"></script>
+  <script src="/m4thx/index.js?build=workspace-v3-port-handoff-1"></script>
   <script>
     try {
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-startup-1';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-port-handoff-2';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       var rootQuery = new URLSearchParams(location.search);
       var rootNoTransportSelection = !rootQuery.has('httpbridge') && !rootQuery.has('httpbridgews') && !rootQuery.has('transport');

@@ -40,10 +40,12 @@ async function c() {
       const t = await (function (e) {
         let t = new MessageChannel();
         return new Promise((r) => {
-          (e.postMessage({ type: 'getPort', port: t.port2 }, [t.port2]),
-            (t.port1.onmessage = (e) => {
-              r(e.data);
-            }));
+          // Register before asking for the reply. A fast responder can answer
+          // in the same task, and some browsers otherwise lose the handoff.
+          t.port1.onmessage = (e) => {
+            r(e.data);
+          };
+          e.postMessage({ type: 'getPort', port: t.port2 }, [t.port2]);
         });
       })(e);
       return (await i(t), t);
@@ -92,10 +94,14 @@ function l(e, t) {
             }
           }
           const a = new r(e, 'bare-mux-worker');
+          try { a.port.start(); } catch (_) {}
           o.call(t.data.port, a.port, [a.port]);
         }
       }),
-    a.port
+    (() => {
+      try { a.port.start(); } catch (_) {}
+      return a.port;
+    })()
   );
 }
 let h = null;

@@ -1,8 +1,47 @@
-// Register a message handler before any imported Scramjet code runs. Its
-// service-worker implementation installs its own message listener from the
-// constructor; putting this marker first avoids Chromium's late-listener
-// warning while the real handler below remains responsible for messages.
-self.addEventListener('message', function () {});
+// Scramjet's service-worker constructor is created after the IDB schema check
+// below, but it installs its message listener from that constructor. Chromium
+// warns when a service worker first adds a `message` listener after evaluation
+// has finished. Install one real listener during initial evaluation and route
+// later listeners through it. This keeps Scramjet's handlers intact without
+// changing the messages they receive or delaying startup.
+(function installEarlyMessageRouter() {
+  var nativeAdd = self.addEventListener.bind(self);
+  var nativeRemove = self.removeEventListener.bind(self);
+  var lateMessageListeners = [];
+  var initialEvaluation = true;
+
+  nativeAdd('message', function (event) {
+    lateMessageListeners.slice().forEach(function (entry) {
+      try {
+        if (typeof entry.listener === 'function') entry.listener.call(self, event);
+        else if (entry.listener && typeof entry.listener.handleEvent === 'function') entry.listener.handleEvent(event);
+      } catch (error) {
+        setTimeout(function () { throw error; }, 0);
+      }
+      if (entry.once) {
+        var index = lateMessageListeners.indexOf(entry);
+        if (index !== -1) lateMessageListeners.splice(index, 1);
+      }
+    });
+  });
+
+  self.addEventListener = function (type, listener, options) {
+    if (type === 'message' && !initialEvaluation) {
+      var once = !!(options && typeof options === 'object' && options.once);
+      lateMessageListeners.push({ listener: listener, once: once });
+      return;
+    }
+    return nativeAdd(type, listener, options);
+  };
+  self.removeEventListener = function (type, listener, options) {
+    if (type === 'message') {
+      lateMessageListeners = lateMessageListeners.filter(function (entry) { return entry.listener !== listener; });
+      return;
+    }
+    return nativeRemove(type, listener, options);
+  };
+  initialEvaluation = false;
+})();
 
 if (navigator.userAgent.includes('Firefox')) {
   Object.defineProperty(globalThis, 'crossOriginIsolated', {
