@@ -9,33 +9,32 @@
   <script src="/config.js"></script>
   <script>
     // Migrate away from an older root-scoped Nexus worker automatically.
-    // This also removes an interrupted installing-only registration. Without
-    // an active controller, /math/... URLs fall through to Netlify and return
-    // 404 before the embed has a chance to start.
-    window.__nexusSwBuild = 'math-v5-sw-recovery-3';
+    // Current installations are kept intact so a normal worker startup race
+    // cannot be turned into a permanent "installing" state.
+    window.__nexusSwBuild = 'math-v5-sw-startup-1';
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-' + window.__nexusSwBuild;
-        var alreadyMigrated = sessionStorage.getItem(marker) === '1';
-        var registrations = await navigator.serviceWorker.getRegistrations();
+        var registrations = await Promise.race([
+          navigator.serviceWorker.getRegistrations(),
+          new Promise(function (resolve) { setTimeout(function () { resolve([]); }, 2500); })
+        ]);
         var stale = registrations.filter(function (registration) {
-          var worker = registration.active || registration.waiting || registration.installing;
-          if (!worker) return false;
-          try {
-            var scriptUrl = new URL(worker.scriptURL);
-            if (scriptUrl.pathname !== '/1k123.js') return false;
-            var current = new URLSearchParams(scriptUrl.search).get('build') === window.__nexusSwBuild;
-            return !current || (!registration.active && !!registration.installing);
-          } catch (_) { return false; }
+          var workers = [registration.active, registration.waiting, registration.installing].filter(Boolean);
+          var nexusWorkers = workers.filter(function (worker) {
+            try { return new URL(worker.scriptURL).pathname === '/1k123.js'; }
+            catch (_) { return false; }
+          });
+          if (!nexusWorkers.length) return false;
+          var hasCurrent = nexusWorkers.some(function (worker) {
+            try { return new URLSearchParams(new URL(worker.scriptURL).search).get('build') === window.__nexusSwBuild; }
+            catch (_) { return false; }
+          });
+          return !hasCurrent;
         });
-        if (!stale.length) return;
         await Promise.all(stale.map(function (registration) { return registration.unregister(); }));
-        if (alreadyMigrated) return;
-        sessionStorage.setItem(marker, '1');
-        location.reload();
-        await new Promise(function () {});
       } catch (error) {
-        console.warn('[Nexus] service-worker migration skipped', error);
+        // Migration is cleanup only. A temporary failure must never prevent
+        // the normal registration path from starting.
       }
     })();
   </script>
@@ -47,7 +46,7 @@
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-recovery-3';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-startup-1';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       var rootQuery = new URLSearchParams(location.search);
       var rootNoTransportSelection = !rootQuery.has('httpbridge') && !rootQuery.has('httpbridgews') && !rootQuery.has('transport');

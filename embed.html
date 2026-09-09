@@ -9,34 +9,37 @@
        console output remains available through Settings > Advanced. -->
   <script>
     // Direct /embed.html visits need the same old-worker migration as the
-    // landing page. Also remove an interrupted installation with no active
-    // worker: that state makes every /math/... request fall through to the
-    // static host and appear as a 404. The session marker prevents a reload
-    // loop while still allowing the next load to install the new worker.
-    window.__nexusSwBuild = 'math-v5-sw-recovery-3';
+    // landing page. Remove only registrations that contain an old Nexus
+    // worker. An in-progress current installation must be left alone so the
+    // browser can finish it and claim the page normally.
+    window.__nexusSwBuild = 'math-v5-sw-startup-1';
     window.__nexusSwMigration = (async function () {
       try {
-        var marker = 'nexus-sw-migration-' + window.__nexusSwBuild;
-        var alreadyMigrated = sessionStorage.getItem(marker) === '1';
-        var registrations = await navigator.serviceWorker.getRegistrations();
+        // Do not unregister the current build while it is installing. A
+        // registration can legitimately be in that state for a few seconds,
+        // and deleting it here creates the exact "installing forever" race
+        // this migration was meant to prevent.
+        var registrations = await Promise.race([
+          navigator.serviceWorker.getRegistrations(),
+          new Promise(function (resolve) { setTimeout(function () { resolve([]); }, 2500); })
+        ]);
         var stale = registrations.filter(function (registration) {
-          var worker = registration.active || registration.waiting || registration.installing;
-          if (!worker) return false;
-          try {
-            var scriptUrl = new URL(worker.scriptURL);
-            if (scriptUrl.pathname !== '/1k123.js') return false;
-            var current = new URLSearchParams(scriptUrl.search).get('build') === window.__nexusSwBuild;
-            // An installing-only registration cannot control this page and is
-            // safe to discard, even if it carries the current build string.
-            return !current || (!registration.active && !!registration.installing);
-          } catch (_) { return false; }
+          var workers = [registration.active, registration.waiting, registration.installing].filter(Boolean);
+          var nexusWorkers = workers.filter(function (worker) {
+            try { return new URL(worker.scriptURL).pathname === '/1k123.js'; }
+            catch (_) { return false; }
+          });
+          if (!nexusWorkers.length) return false;
+          var hasCurrent = nexusWorkers.some(function (worker) {
+            try { return new URLSearchParams(new URL(worker.scriptURL).search).get('build') === window.__nexusSwBuild; }
+            catch (_) { return false; }
+          });
+          // If an old active worker and the new installing worker coexist,
+          // preserve the registration so the new worker can finish and take
+          // over through skipWaiting()/clients.claim().
+          return !hasCurrent;
         });
-        if (!stale.length) return;
         await Promise.all(stale.map(function (registration) { return registration.unregister(); }));
-        if (alreadyMigrated) return;
-        sessionStorage.setItem(marker, '1');
-        location.reload();
-        await new Promise(function () {});
       } catch (_) {}
     })();
   </script>
@@ -694,7 +697,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-recovery-3';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-startup-1';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -1188,10 +1191,12 @@
     return new Promise(function (resolve, reject) {
       var settled = false;
       var timer = null;
+      var pollTimer = null;
       var workers = [];
 
       function cleanup() {
         if (timer) clearTimeout(timer);
+        if (pollTimer) clearTimeout(pollTimer);
         workers.forEach(function (worker) {
           try { worker.removeEventListener('statechange', inspect); } catch (_) {}
         });
@@ -1208,32 +1213,59 @@
         cleanup();
         reject(error);
       }
+      function isCurrentWorker(worker) {
+        if (!worker) return false;
+        try {
+          var url = new URL(worker.scriptURL);
+          return url.pathname === '/1k123.js' &&
+            new URLSearchParams(url.search).get('build') === window.__nexusSwBuild;
+        } catch (_) { return false; }
+      }
       function inspect() {
-        if (registration.active && registration.active.state === 'activated') {
+        if (settled) return;
+        // A registration may briefly contain an old active worker and the
+        // current build as installing. Do not report the old worker as ready;
+        // doing so sends config to the stale worker and leaves the embed
+        // waiting on a controller change that may never arrive.
+        if (registration.active && registration.active.state === 'activated' && isCurrentWorker(registration.active)) {
           finish(registration.active);
           return;
         }
         var worker = registration.installing || registration.waiting;
         if (worker && worker.state === 'redundant') {
           fail(new Error('service worker installation became redundant'));
+          return;
         }
+        // register() normally exposes registration.installing immediately,
+        // but some profiles populate it on a later task. Polling also lets us
+        // attach to a replacement worker if the first one becomes redundant.
+        ['installing', 'waiting', 'active'].forEach(function (key) {
+          var candidate = registration[key];
+          if (!candidate || workers.indexOf(candidate) !== -1) return;
+          workers.push(candidate);
+          candidate.addEventListener('statechange', inspect);
+        });
+        pollTimer = setTimeout(inspect, 80);
       }
 
-      ['installing', 'waiting', 'active'].forEach(function (key) {
-        var worker = registration[key];
-        if (!worker) return;
-        workers.push(worker);
-        worker.addEventListener('statechange', inspect);
-      });
-      inspect();
       timer = setTimeout(function () {
         fail(new Error('service worker did not become active within ' + timeoutMs + 'ms'));
       }, timeoutMs);
+      inspect();
     });
   }
 
   function waitForServiceWorkerControl(timeoutMs) {
-    if (navigator.serviceWorker.controller) return Promise.resolve(true);
+    function isCurrentController() {
+      var controller = navigator.serviceWorker.controller;
+      if (!controller) return false;
+      try {
+        var url = new URL(controller.scriptURL);
+        return url.pathname === '/1k123.js' &&
+          new URLSearchParams(url.search).get('build') === window.__nexusSwBuild;
+      } catch (_) { return false; }
+    }
+    if (isCurrentController()) return Promise.resolve(true);
     return new Promise(function (resolve) {
       var settled = false;
       var timer = setTimeout(function () {
@@ -1244,10 +1276,11 @@
       }, timeoutMs);
       function onChange() {
         if (settled) return;
+        if (!isCurrentController()) return;
         settled = true;
         clearTimeout(timer);
         navigator.serviceWorker.removeEventListener('controllerchange', onChange);
-        resolve(!!navigator.serviceWorker.controller);
+        resolve(true);
       }
       navigator.serviceWorker.addEventListener('controllerchange', onChange);
     });

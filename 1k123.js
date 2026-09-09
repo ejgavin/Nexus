@@ -1,3 +1,9 @@
+// Register a message handler before any imported Scramjet code runs. Its
+// service-worker implementation installs its own message listener from the
+// constructor; putting this marker first avoids Chromium's late-listener
+// warning while the real handler below remains responsible for messages.
+self.addEventListener('message', function () {});
+
 if (navigator.userAgent.includes('Firefox')) {
   Object.defineProperty(globalThis, 'crossOriginIsolated', {
     value: true,
@@ -120,13 +126,6 @@ var _engineReady = _schemaReady.then(function () {
 // _preloadPromise is used by ensureConfig() — resolved immediately since
 // config arrives via the 'loadConfig' postMessage from ScramjetController.init()
 var _preloadPromise = Promise.resolve();
-
-// Install a message listener during initial evaluation. Some Chromium worker
-// implementations warn when the first message handler is added only after an
-// asynchronous IndexedDB step. The real handler below still owns all message
-// processing; this early listener simply ensures the worker is message-ready
-// while the Scramjet engine is being initialized.
-self.addEventListener('message', function () {});
 
 var _pref = '/math/';
 var _legacyPref = '/afsd123k2/';
