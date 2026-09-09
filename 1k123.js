@@ -10,6 +10,17 @@
   var lateMessageListeners = [];
   var initialEvaluation = true;
 
+  // In some worker implementations the unqualified `addEventListener()`
+  // inside a bundled module resolves through EventTarget.prototype rather
+  // than the worker-global property. Keep a reference to that prototype so
+  // the same early-listener rule applies to both lookup paths.
+  var eventTargetPrototype = Object.getPrototypeOf(self);
+  while (eventTargetPrototype && typeof eventTargetPrototype.addEventListener !== 'function') {
+    eventTargetPrototype = Object.getPrototypeOf(eventTargetPrototype);
+  }
+  var nativePrototypeAdd = eventTargetPrototype && eventTargetPrototype.addEventListener;
+  var nativePrototypeRemove = eventTargetPrototype && eventTargetPrototype.removeEventListener;
+
   nativeAdd('message', function (event) {
     lateMessageListeners.slice().forEach(function (entry) {
       try {
@@ -40,6 +51,29 @@
     }
     return nativeRemove(type, listener, options);
   };
+
+  if (eventTargetPrototype && nativePrototypeAdd && nativePrototypeRemove) {
+    try {
+      eventTargetPrototype.addEventListener = function (type, listener, options) {
+        if (this === self && type === 'message' && !initialEvaluation) {
+          var once = !!(options && typeof options === 'object' && options.once);
+          lateMessageListeners.push({ listener: listener, once: once });
+          return;
+        }
+        return nativePrototypeAdd.call(this, type, listener, options);
+      };
+      eventTargetPrototype.removeEventListener = function (type, listener, options) {
+        if (this === self && type === 'message') {
+          lateMessageListeners = lateMessageListeners.filter(function (entry) { return entry.listener !== listener; });
+          return;
+        }
+        return nativePrototypeRemove.call(this, type, listener, options);
+      };
+    } catch (_) {
+      // Older browsers may expose a non-writable EventTarget prototype. The
+      // worker-global wrappers above are still sufficient there.
+    }
+  }
   initialEvaluation = false;
 })();
 
