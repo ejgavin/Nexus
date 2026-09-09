@@ -726,10 +726,11 @@
   } catch (_) {}
   var noTransportSelection = !transportQuery.has('httpbridge') &&
     !transportQuery.has('httpbridgews') &&
+    !transportQuery.has('grpcws') &&
     !transportQuery.has('longpollws') &&
     !transportQuery.has('transport') &&
     (!referrerQuery || (!referrerQuery.has('httpbridge') &&
-      !referrerQuery.has('httpbridgews') && !referrerQuery.has('longpollws') && !referrerQuery.has('transport')));
+      !referrerQuery.has('httpbridgews') && !referrerQuery.has('grpcws') && !referrerQuery.has('longpollws') && !referrerQuery.has('transport')));
   var noSseSelection = !transportQuery.has('ssews') &&
     (!referrerQuery || !referrerQuery.has('ssews'));
   var explicitLongPoll = transportQuery.has('longpollws')
@@ -739,24 +740,27 @@
     (explicitLongPoll === null && localStorage.getItem('nexus-longpoll-ws-setting') === '1');
   var useHttpBridge = transportQuery.get('httpbridge') === '1' ||
     transportQuery.get('httpbridgews') === '1' ||
+    transportQuery.get('grpcws') === '1' ||
     transportQuery.get('ssews') === '1' ||
     transportQuery.get('transport') === 'httpbridge' ||
     transportQuery.get('transport') === 'hybrid' ||
     useLongPollWs ||
     (referrerQuery && (referrerQuery.get('httpbridge') === '1' ||
       referrerQuery.get('httpbridgews') === '1' ||
+      referrerQuery.get('grpcws') === '1' ||
       referrerQuery.get('transport') === 'httpbridge' ||
       referrerQuery.get('transport') === 'hybrid')) ||
     (transportQuery.get('transport') !== 'wisp' && localStorage.getItem('nexus-httpbridge-setting') !== '0') ||
     (typeof _CONFIG !== 'undefined' && _CONFIG.transport === 'httpbridge');
   var useHttpBridgeWsOnly = useHttpBridge && (
     transportQuery.get('httpbridgews') === '1' ||
+    transportQuery.get('grpcws') === '1' ||
     transportQuery.get('transport') === 'hybrid' ||
-    (referrerQuery && (referrerQuery.get('httpbridgews') === '1' || referrerQuery.get('transport') === 'hybrid')) ||
-    ((!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('transport')) &&
+    (referrerQuery && (referrerQuery.get('httpbridgews') === '1' || referrerQuery.get('grpcws') === '1' || referrerQuery.get('transport') === 'hybrid')) ||
+    ((!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('grpcws') && !transportQuery.has('transport')) &&
       noTransportSelection && localStorage.getItem('nexus-httpbridge-ws-setting') !== '0') ||
     (typeof _CONFIG !== 'undefined' && _CONFIG.transport === 'hybrid'));
-  var useSseWs = useHttpBridge && !useLongPollWs && (transportQuery.get('ssews') === '1' ||
+  var useSseWs = useHttpBridge && !useLongPollWs && transportQuery.get('grpcws') !== '1' && !(referrerQuery && referrerQuery.get('grpcws') === '1') && (transportQuery.get('ssews') === '1' ||
     (referrerQuery && referrerQuery.get('ssews') === '1') ||
     (noSseSelection && localStorage.getItem('nexus-sse-ws-setting') !== '0'));
   // Bare-first is the safe default for the WebSocket-only hybrid. Wisp-first
@@ -768,8 +772,24 @@
       (!referrerQuery || referrerQuery.get('wispfirst') !== '0') &&
       localStorage.getItem('nexus-wisp-first-setting') === '1')
   );
+  var explicitGrpc = transportQuery.has('grpcws')
+    ? transportQuery.get('grpcws')
+    : (referrerQuery && referrerQuery.has('grpcws') ? referrerQuery.get('grpcws') : null);
+  var grpcUrl = transportQuery.get('grpcurl') ||
+    (referrerQuery && referrerQuery.get('grpcurl')) ||
+    localStorage.getItem('nexus-grpc-url') ||
+    (typeof _CONFIG !== 'undefined' && _CONFIG.grpcurl) || '';
+  var useGrpcWs = useHttpBridgeWsOnly && (explicitGrpc === '1' ||
+    (explicitGrpc === null && localStorage.getItem('nexus-grpc-ws-setting') === '1'));
+  if (useGrpcWs) {
+    useHttpBridge = true;
+    useHttpBridgeWsOnly = true;
+    useSseWs = false;
+    useLongPollWs = false;
+    useWispFirst = false;
+  }
   if (useHttpBridge) {
-    if (!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('ssews') && !transportQuery.has('longpollws') && !transportQuery.has('transport')) {
+    if (!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('grpcws') && !transportQuery.has('ssews') && !transportQuery.has('longpollws') && !transportQuery.has('transport')) {
       try {
         // Update only the transport flags. Rebuilding the query string from
         // scratch used to strip unrelated options such as restrict, clean,
@@ -777,6 +797,8 @@
         var rewrittenEmbedUrl = new URL(location.href);
         rewrittenEmbedUrl.searchParams.set('httpbridge', '1');
         if (useHttpBridgeWsOnly) rewrittenEmbedUrl.searchParams.set('httpbridgews', '1');
+        if (useGrpcWs) rewrittenEmbedUrl.searchParams.set('grpcws', '1');
+        if (useGrpcWs && grpcUrl) rewrittenEmbedUrl.searchParams.set('grpcurl', grpcUrl);
         if (useSseWs) rewrittenEmbedUrl.searchParams.set('ssews', '1');
         if (useLongPollWs) rewrittenEmbedUrl.searchParams.set('longpollws', '1');
         if (useWispFirst) rewrittenEmbedUrl.searchParams.set('wispfirst', '1');
@@ -796,16 +818,19 @@
       location.protocol + '//' + location.host + '/api/ssebridge/',
     pollbridgeurl: (typeof _CONFIG !== 'undefined' && _CONFIG.pollbridgeurl) ||
       location.protocol + '//' + location.host + '/api/pollbridge/',
+    grpcurl: grpcUrl,
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
   var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v5-longpoll-1';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-longpoll-1';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-grpc-clean-1';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
     longPollWebSockets: useLongPollWs,
+    grpcWebSockets: useGrpcWs,
+    grpcUrl: store.grpcurl,
     wispFirst: useWispFirst,
     query: location.search,
     controller: navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
@@ -1063,12 +1088,12 @@
       for (var bridgeAttempt = 0; bridgeAttempt < 8; bridgeAttempt++) {
         try {
           if (useHttpBridgeWsOnly) {
-            await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto']);
-            log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge for WebSockets')), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
+            await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto', useGrpcWs ? store.grpcurl : '']);
+            log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useGrpcWs ? 'gRPC-Web bridge' : (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge for WebSockets'))), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, grpcWeb: useGrpcWs ? store.grpcurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
             // This is a fallback chain, not proof that Wisp opened. The
             // diagnostics panel will switch to the transport that completes
             // the first real request.
-            reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
+            reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useGrpcWs ? 'gRPC-Web bridge' : (useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge')));
           } else {
             await connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto']);
             log('transport set: HTTP bridge for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'WebSockets')), { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });
@@ -1114,9 +1139,9 @@
             if (i >= 7) {
               try {
                 if (useHttpBridgeWsOnly) {
-                  await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto']);
-                  log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge fallback for WebSockets')), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
-                  reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback'));
+                  await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto', useGrpcWs ? store.grpcurl : '']);
+                  log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useGrpcWs ? 'gRPC-Web bridge' : (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge fallback for WebSockets'))), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, grpcWeb: useGrpcWs ? store.grpcurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
+                  reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useGrpcWs ? 'gRPC-Web bridge' : (useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback')));
                 } else {
                   await connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto']);
                   log('transport set: HTTP bridge' + (useLongPollWs ? ' + HTTP long polling (direct)' : (useSseWs ? ' + SSE → HTTP polling fallback' : '')) + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });

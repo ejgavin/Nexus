@@ -15,6 +15,14 @@ var _server = (typeof window !== 'undefined' && window.NEXUS_SERVER)
 // for plain HTTP local development and for an explicitly supplied ws:// URL.
 var _serverHttp = _server.replace(/^ws(s?):/i, 'http$1:');
 var _wsProtocol = /^https:/i.test(_serverHttp) ? 'wss' : 'ws';
+var _grpcServer = (typeof window !== 'undefined' && window.NEXUS_GRPC_SERVER)
+  ? String(window.NEXUS_GRPC_SERVER).replace(/\/+$/, '')
+  : _server;
+var _grpcUrl = _grpcServer
+  ? (_grpcServer.endsWith('/api/grpcbridge')
+    ? _grpcServer + '/'
+    : _grpcServer + '/api/grpcbridge/')
+  : '';
 
 var _CONFIG = {
   // Wisp WebSocket — handles all proxied TCP connections
@@ -34,6 +42,9 @@ var _CONFIG = {
   // The backend keeps the upstream WebSocket open; the browser only makes
   // normal HTTPS requests, so this can work when SSE is filtered as well.
   pollbridgeurl: _serverHttp + '/api/pollbridge/',
+  // Experimental gRPC-Web WebSocket bridge. Leave empty unless a backend has
+  // explicitly enabled /api/grpcbridge/ and configured its allowlists.
+  grpcurl: _grpcUrl,
 
   // Optional DOM cleanup used inside proxied pages. The query-string/UI
   // setting can turn this on without changing the bundled request engine.

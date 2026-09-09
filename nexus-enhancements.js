@@ -732,7 +732,7 @@
     var websocketEvent = /websocket|socket|event stream/.test(canonicalEvent);
     if (websocketEvent) {
       var routeLabel = details.websocketMode || details.websocketTransport || details.selected;
-      if (routeLabel) setWebSocketTransport(/poll/i.test(String(routeLabel)) ? 'HTTP polling' : (/sse/i.test(String(routeLabel)) ? 'SSE bridge' : (/http/i.test(String(routeLabel)) ? 'HTTP bridge' : String(routeLabel))));
+      if (routeLabel) setWebSocketTransport(/grpc/i.test(String(routeLabel)) ? 'gRPC-Web bridge' : (/poll/i.test(String(routeLabel)) ? 'HTTP polling' : (/sse/i.test(String(routeLabel)) ? 'SSE bridge' : (/http/i.test(String(routeLabel)) ? 'HTTP bridge' : String(routeLabel)))));
       // Route setup and the SSE reader are only connection attempts. The
       // upstream open/message events are the first proof that the bridged
       // WebSocket is actually usable.
@@ -752,7 +752,7 @@
 
   function compactTransportLabel(pageTransport, websocketTransport) {
     var page = /^bare/i.test(pageTransport) ? 'Bare' : (/^wisp/i.test(pageTransport) ? 'Wisp' : (/http/i.test(pageTransport) ? 'HTTP' : pageTransport));
-    var socket = /poll/i.test(websocketTransport) ? 'Polling' : (/sse/i.test(websocketTransport) ? 'SSE' : (/http/i.test(websocketTransport) ? 'HTTP WS' : (/wisp/i.test(websocketTransport) ? 'Wisp' : websocketTransport)));
+    var socket = /grpc/i.test(websocketTransport) ? 'gRPC-Web' : (/poll/i.test(websocketTransport) ? 'Polling' : (/sse/i.test(websocketTransport) ? 'SSE' : (/http/i.test(websocketTransport) ? 'HTTP WS' : (/wisp/i.test(websocketTransport) ? 'Wisp' : websocketTransport))));
     return page === socket ? page : page + ' + ' + socket;
   }
 
@@ -788,7 +788,7 @@
     var transportDiagnostics = diagnostics.filter(isTransportDiagnostic);
     var state = api.getTransportState();
     var pageTransport = requestStats.pageTransport || (state.httpBridge ? (state.webSocketsOnly ? (state.wispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)') : 'HTTP bridge') : 'Wisp');
-    var wsTransport = requestStats.websocketTransport || (state.longPollWebSockets ? 'HTTP long polling' : (state.httpBridge ? (state.sseWebSockets ? 'SSE bridge' : 'HTTP bridge') : 'Wisp'));
+    var wsTransport = requestStats.websocketTransport || (state.grpcWebSockets ? 'gRPC-Web bridge' : (state.longPollWebSockets ? 'HTTP long polling' : (state.httpBridge ? (state.sseWebSockets ? 'SSE bridge' : 'HTTP bridge') : 'Wisp')));
     var compactTransport = compactTransportLabel(pageTransport, wsTransport);
     var tabLabelEl = document.getElementById('nexus-diag-tab');
     if (tabLabelEl) tabLabelEl.textContent = activeTab ? (activeTab.title || shortUrl(activeTab.url) || 'New tab') : 'Current tab';

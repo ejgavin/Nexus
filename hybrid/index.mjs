@@ -1,10 +1,11 @@
 // Hybrid transport:
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
-//   WebSockets:     SSE/HTTP bridge only (with optional direct long polling)
+//   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
 import WispTransport from '../e7px/index.mjs';
 import BareTransport from '../baremod/index.mjs';
 import HttpBridgeTransport from '../httpbridge/index.mjs?build=math-v5-longpoll-1';
+import GrpcWebBridge from '../grpc/index.mjs?build=math-v5-grpc-1';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -98,7 +99,7 @@ function hybridWarn(message, details) {
 }
 
 export default class HybridTransport {
-  constructor(wispurl, bareurl, bridgeurl, ssebridgeurl, pollbridgeurl, mode, websocketMode) {
+  constructor(wispurl, bareurl, bridgeurl, ssebridgeurl, pollbridgeurl, mode, websocketMode, grpcurl) {
     // Keep old five-argument deployments loadable while the parent/embedded
     // pages roll out the new polling endpoint argument.
     if (mode === undefined && (pollbridgeurl === 'bare-first' || pollbridgeurl === 'wisp-first')) {
@@ -115,7 +116,11 @@ export default class HybridTransport {
       pollBase: String(pollbridgeurl || ''),
       websocketMode: this.pollOnly ? 'poll-only' : 'auto',
     });
-    this.websocket = this.bridge;
+    this.grpc = String(grpcurl || '').trim()
+      ? new GrpcWebBridge({ grpcurl })
+      : null;
+    this.websocket = this.grpc || this.bridge;
+    this.websocketKind = this.grpc ? 'gRPC-Web bridge' : 'HTTP bridge';
     this.ready = false;
     this.wispUnavailable = this.bareFirst;
     this.bareUnavailable = false;
@@ -131,18 +136,20 @@ export default class HybridTransport {
       bridge: endpoint(bridgeurl),
       sseBridge: endpoint(ssebridgeurl || bridgeurl),
       pollBridge: endpoint(pollbridgeurl),
+      grpcWeb: endpoint(grpcurl),
     });
   }
 
   async init() {
     hybridLog('init.start', {
       pages: this.bareFirst ? 'Bare HTTP -> HTTP bridge' : 'Wisp -> Bare HTTP -> HTTP bridge',
-      websocket: this.pollOnly ? 'HTTP long polling (direct)' : (this.bridge.pollBase ? 'SSE → HTTP long-poll fallback' : (this.bridge.websocketBase !== this.bridge.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream')),
+      websocket: this.grpc ? 'gRPC-Web bridge' : (this.pollOnly ? 'HTTP long polling (direct)' : (this.bridge.pollBase ? 'SSE → HTTP long-poll fallback' : (this.bridge.websocketBase !== this.bridge.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream'))),
     });
     const results = await Promise.allSettled([
       this.bareFirst ? Promise.resolve('skipped') : this.wisp.init(),
       this.bare.init(),
       this.bridge.init(),
+      this.grpc ? this.grpc.init() : Promise.resolve('disabled'),
     ]);
     if (!this.bareFirst && results[0].status === 'rejected') {
       this.wispUnavailable = true;
@@ -161,6 +168,11 @@ export default class HybridTransport {
     } else {
       hybridLog('init.httpbridge.ready', { endpoint: endpoint(this.bridge.base) });
     }
+    if (this.grpc && results[3].status === 'rejected') {
+      hybridWarn('init.grpc-web.failed; the selected WebSocket bridge will report the failure', errorDetails(results[3].reason));
+    } else if (this.grpc) {
+      hybridLog('init.grpc-web.ready', { endpoint: endpoint(this.grpc.url) });
+    }
     if (this.bareUnavailable && results[2].status === 'rejected') {
       throw new Error(this.bareFirst
         ? 'Bare HTTP and the HTTP bridge both failed to initialize'
@@ -172,6 +184,7 @@ export default class HybridTransport {
       wispAvailable: !this.bareFirst && !this.wispUnavailable,
       bareAvailable: !this.bareUnavailable,
       bridgeAvailable: results[2].status === 'fulfilled',
+      grpcWebAvailable: !!this.grpc && results[3].status === 'fulfilled',
     });
   }
 
@@ -290,11 +303,12 @@ export default class HybridTransport {
 
   connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
     const socketId = `hybrid-ws-${++hybridSocketSequence}`;
-    const websocketTransport = this.pollOnly ? 'HTTP long polling' : (this.bridge.pollBase ? 'SSE → HTTP polling fallback' : (this.bridge.websocketBase !== this.bridge.base ? 'SSE bridge' : 'HTTP bridge'));
+    const websocketTransport = this.grpc ? 'gRPC-Web bridge' : (this.pollOnly ? 'HTTP long polling' : (this.bridge.pollBase ? 'SSE → HTTP polling fallback' : (this.bridge.websocketBase !== this.bridge.base ? 'SSE bridge' : 'HTTP bridge')));
     hybridLog('websocket.route', {
       socketId,
       selected: websocketTransport,
       websocketMode: websocketTransport,
+      implementation: this.websocketKind,
       browserWebSocketOpened: false,
       url: endpoint(url.href),
       protocols: protocols || [],
