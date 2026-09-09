@@ -50,10 +50,16 @@
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       var rootQuery = new URLSearchParams(location.search);
       var rootNoTransportSelection = !rootQuery.has('httpbridge') && !rootQuery.has('httpbridgews') && !rootQuery.has('transport');
-      var rootNoSseSelection = !rootQuery.has('ssews');
-      var rootLongPollWs = rootQuery.has('longpollws')
-        ? rootQuery.get('longpollws') === '1'
-        : localStorage.getItem('nexus-longpoll-ws-setting') === '1';
+      var rootExplicitLongPoll = rootQuery.has('longpollws') ? rootQuery.get('longpollws') : null;
+      var rootExplicitSse = rootQuery.has('ssews') ? rootQuery.get('ssews') : null;
+      var rootWsMode = localStorage.getItem('nexus-ws-mode');
+      var rootSsePreference = rootExplicitSse === '1' ||
+        (rootExplicitSse === null && rootExplicitLongPoll !== '1' && rootWsMode === 'sse');
+      // Long polling is the new default. An explicit SSE URL flag or saved
+      // SSE choice still takes precedence.
+      var rootLongPollWs = !rootSsePreference && (rootExplicitLongPoll === '1' ||
+        (rootExplicitLongPoll === null && rootExplicitSse !== '1' &&
+          (rootWsMode === 'longpoll' || !rootWsMode)));
       var rootHttpBridge = rootQuery.get('httpbridge') === '1' || rootQuery.get('httpbridgews') === '1' || rootQuery.get('ssews') === '1' ||
         rootQuery.get('transport') === 'httpbridge' || rootQuery.get('transport') === 'hybrid' ||
         rootLongPollWs ||
@@ -61,8 +67,7 @@
       var rootWsOnly = rootHttpBridge && (rootQuery.get('httpbridgews') === '1' ||
         rootQuery.get('transport') === 'hybrid' ||
         (rootNoTransportSelection && localStorage.getItem('nexus-httpbridge-ws-setting') !== '0'));
-      var rootSseWs = rootHttpBridge && !rootLongPollWs && (rootQuery.get('ssews') === '1' ||
-        (rootNoSseSelection && localStorage.getItem('nexus-sse-ws-setting') !== '0'));
+      var rootSseWs = rootHttpBridge && !rootLongPollWs && rootSsePreference;
       var rootWispFirst = rootWsOnly && rootQuery.get('wispfirst') !== '0' && (rootQuery.get('wispfirst') === '1' || localStorage.getItem('nexus-wisp-first-setting') === '1');
       var rootTransport = rootWsOnly ? '/hybrid/index.mjs?build=math-v5-clean-1' : (rootHttpBridge ? '/httpbridge/index.mjs?build=math-v5-longpoll-1' : '/baremod/index.mjs');
       var rootArgs = rootWsOnly
@@ -379,11 +384,11 @@
           </div>
           <div class="setting-row setting-subrow">
             <input id="use-sse-ws" type="checkbox"/>
-            <div class="setting-label"><label for="use-sse-ws">Use SSE for WebSockets</label><small>Experimental: receive WebSocket events over an SSE stream; outgoing messages still use HTTP.</small></div>
+            <div class="setting-label"><label for="use-sse-ws">Use SSE for WebSockets</label><small>Optional alternative to the default HTTP long-polling transport.</small></div>
           </div>
           <div class="setting-row setting-subrow">
             <input id="use-longpoll-ws" type="checkbox"/>
-            <div class="setting-label"><label for="use-longpoll-ws">Use HTTP long polling for WebSockets</label><small>Experimental for new pages: use JSON long polling directly instead of trying SSE first or waiting for a fallback.</small></div>
+            <div class="setting-label"><label for="use-longpoll-ws">Use HTTP long polling for WebSockets</label><small>Default: carry WebSocket events over ordinary HTTP polling requests.</small></div>
           </div>
           <div class="setting-row">
             <input id="use-adblock" type="checkbox"/>
@@ -537,9 +542,15 @@
 
   var query = new URLSearchParams(location.search);
   var noTransportSelection = !query.has('httpbridge') && !query.has('httpbridgews') && !query.has('transport');
-  var noSseSelection = !query.has('ssews');
   var explicitLongPoll = query.has('longpollws') ? query.get('longpollws') : null;
-  var useLongPollWs = explicitLongPoll === '1' || (explicitLongPoll === null && localStorage.getItem('nexus-longpoll-ws-setting') === '1');
+  var explicitSse = query.has('ssews') ? query.get('ssews') : null;
+  var wsMode = localStorage.getItem('nexus-ws-mode');
+  var ssePreference = explicitSse === '1' ||
+    (explicitSse === null && explicitLongPoll !== '1' && wsMode === 'sse');
+  // Long polling is the default WebSocket bridge. SSE remains selectable and
+  // overrides it when explicitly enabled.
+  var useLongPollWs = !ssePreference && (explicitLongPoll === '1' ||
+    (explicitLongPoll === null && explicitSse !== '1' && (wsMode === 'longpoll' || !wsMode)));
   var restrictParam = query.get('restrict') || query.get('domain_restrict') || '';
   // Preserve transport flags when the parent creates a fresh embed frame.
   var useHttpBridge = query.get('httpbridge') === '1' ||
@@ -553,8 +564,7 @@
     query.get('httpbridgews') === '1' ||
     query.get('transport') === 'hybrid' ||
     (noTransportSelection && localStorage.getItem('nexus-httpbridge-ws-setting') !== '0'));
-  var useSseWs = useHttpBridge && !useLongPollWs && (query.get('ssews') === '1' ||
-    (noSseSelection && localStorage.getItem('nexus-sse-ws-setting') !== '0'));
+  var useSseWs = useHttpBridge && !useLongPollWs && ssePreference;
   var useWispFirst = useHttpBridgeWsOnly && query.get('wispfirst') !== '0' && (query.get('wispfirst') === '1' || localStorage.getItem('nexus-wisp-first-setting') === '1');
   var adblockEnabled = query.get('adblock') !== '0' && localStorage.getItem('nexus-adblock-setting') !== '0';
   var socksEnabled = query.get('socks') === '1' || localStorage.getItem('nexus-socks-setting') === '1';
@@ -580,8 +590,8 @@
     var bridgeOn = !!useHttpBridgeInput.checked;
     var wsOnly = bridgeOn && !!useHttpBridgeWsOnlyInput.checked;
     useHttpBridgeWsOnlyInput.disabled = !bridgeOn;
-    useSseWsInput.disabled = !bridgeOn || useLongPollWsInput.checked;
-    useLongPollWsInput.disabled = false;
+    useSseWsInput.disabled = !bridgeOn;
+    useLongPollWsInput.disabled = !bridgeOn;
     useWispFirstInput.disabled = !bridgeOn || !wsOnly;
   }
   syncTransportControls();
@@ -1121,6 +1131,7 @@
     try { localStorage.setItem('nexus-httpbridge-ws-setting', useHttpBridgeWsOnly ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-sse-ws-setting', useSseWs ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-longpoll-ws-setting', useLongPollWs ? '1' : '0'); } catch (_) {}
+    try { localStorage.setItem('nexus-ws-mode', useSseWs ? 'sse' : (useLongPollWs ? 'longpoll' : 'http')); } catch (_) {}
     try { localStorage.setItem('nexus-wisp-first-setting', useWispFirst ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-adblock-setting', adblockEnabled ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-socks-setting', socksEnabled ? '1' : '0'); } catch (_) {}
@@ -1133,16 +1144,16 @@
   document.getElementById('settings-reset').onclick = function () {
     useHttpBridgeInput.checked = true;
     useHttpBridgeWsOnlyInput.checked = true;
-    useSseWsInput.checked = true;
-    useLongPollWsInput.checked = false;
+    useSseWsInput.checked = false;
+    useLongPollWsInput.checked = true;
     useWispFirstInput.checked = false;
     useHttpBridgeWsOnlyInput.disabled = false;
     useSseWsInput.disabled = false;
     useWispFirstInput.disabled = false;
     useHttpBridge = true;
     useHttpBridgeWsOnly = true;
-    useSseWs = true;
-    useLongPollWs = false;
+    useSseWs = false;
+    useLongPollWs = true;
     useWispFirst = false;
     adblockEnabled = true;
     useAdblockInput.checked = true;
@@ -1152,8 +1163,9 @@
     useScramjetLogsInput.checked = false;
     try { localStorage.setItem('nexus-httpbridge-setting', '1'); } catch (_) {}
     try { localStorage.setItem('nexus-httpbridge-ws-setting', '1'); } catch (_) {}
-    try { localStorage.setItem('nexus-sse-ws-setting', '1'); } catch (_) {}
-    try { localStorage.setItem('nexus-longpoll-ws-setting', '0'); } catch (_) {}
+    try { localStorage.setItem('nexus-sse-ws-setting', '0'); } catch (_) {}
+    try { localStorage.setItem('nexus-longpoll-ws-setting', '1'); } catch (_) {}
+    try { localStorage.setItem('nexus-ws-mode', 'longpoll'); } catch (_) {}
     try { localStorage.setItem('nexus-wisp-first-setting', '0'); } catch (_) {}
     try { localStorage.setItem('nexus-adblock-setting', '1'); } catch (_) {}
     try { localStorage.setItem('nexus-socks-setting', '0'); } catch (_) {}
@@ -1180,7 +1192,10 @@
     syncTransportControls();
   });
   useSseWsInput.addEventListener('change', function () {
-    if (useSseWsInput.checked) useLongPollWsInput.checked = false;
+    if (useSseWsInput.checked) {
+      useHttpBridgeInput.checked = true;
+      useLongPollWsInput.checked = false;
+    }
     syncTransportControls();
   });
   // Familiar browser shortcuts while the normal Nexus page is focused.

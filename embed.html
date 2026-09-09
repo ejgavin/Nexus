@@ -733,13 +733,19 @@
     !transportQuery.has('transport') &&
     (!referrerQuery || (!referrerQuery.has('httpbridge') &&
       !referrerQuery.has('httpbridgews') && !referrerQuery.has('longpollws') && !referrerQuery.has('transport')));
-  var noSseSelection = !transportQuery.has('ssews') &&
-    (!referrerQuery || !referrerQuery.has('ssews'));
   var explicitLongPoll = transportQuery.has('longpollws')
     ? transportQuery.get('longpollws')
     : (referrerQuery && referrerQuery.has('longpollws') ? referrerQuery.get('longpollws') : null);
-  var useLongPollWs = explicitLongPoll === '1' ||
-    (explicitLongPoll === null && localStorage.getItem('nexus-longpoll-ws-setting') === '1');
+  var explicitSse = transportQuery.has('ssews')
+    ? transportQuery.get('ssews')
+    : (referrerQuery && referrerQuery.has('ssews') ? referrerQuery.get('ssews') : null);
+  var wsMode = localStorage.getItem('nexus-ws-mode');
+  var ssePreference = explicitSse === '1' ||
+    (explicitSse === null && explicitLongPoll !== '1' && wsMode === 'sse');
+  // Long polling is the default WebSocket bridge. An explicit SSE flag or a
+  // saved SSE choice takes precedence when the user selects it.
+  var useLongPollWs = !ssePreference && (explicitLongPoll === '1' ||
+    (explicitLongPoll === null && explicitSse !== '1' && (wsMode === 'longpoll' || !wsMode)));
   var useHttpBridge = transportQuery.get('httpbridge') === '1' ||
     transportQuery.get('httpbridgews') === '1' ||
     transportQuery.get('ssews') === '1' ||
@@ -759,9 +765,7 @@
     ((!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('transport')) &&
       noTransportSelection && localStorage.getItem('nexus-httpbridge-ws-setting') !== '0') ||
     (typeof _CONFIG !== 'undefined' && _CONFIG.transport === 'hybrid'));
-  var useSseWs = useHttpBridge && !useLongPollWs && (transportQuery.get('ssews') === '1' ||
-    (referrerQuery && referrerQuery.get('ssews') === '1') ||
-    (noSseSelection && localStorage.getItem('nexus-sse-ws-setting') !== '0'));
+  var useSseWs = useHttpBridge && !useLongPollWs && ssePreference;
   // Bare-first is the safe default for the WebSocket-only hybrid. Wisp-first
   // is an explicit opt-in for testing on networks where WebSockets work.
   var useWispFirst = useHttpBridgeWsOnly && (
