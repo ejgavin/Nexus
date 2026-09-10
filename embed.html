@@ -8,40 +8,11 @@
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
   <script>
-    // Direct /embed.html visits need the same old-worker migration as the
-    // landing page. Remove only registrations that contain an old Nexus
-    // worker. An in-progress current installation must be left alone so the
-    // browser can finish it and claim the page normally.
+    // Direct /embed.html visits use the same stable worker registration path.
+    // Keep this hook non-destructive: unregistering a scoped worker while
+    // another document is updating it can leave register() pending.
     window.__nexusSwBuild = 'math-v5-transport-startup-timeout-2';
-    window.__nexusSwMigration = (async function () {
-      try {
-        // Do not unregister the current build while it is installing. A
-        // registration can legitimately be in that state for a few seconds,
-        // and deleting it here creates the exact "installing forever" race
-        // this migration was meant to prevent.
-        var registrations = await Promise.race([
-          navigator.serviceWorker.getRegistrations(),
-          new Promise(function (resolve) { setTimeout(function () { resolve([]); }, 2500); })
-        ]);
-        var stale = registrations.filter(function (registration) {
-          var workers = [registration.active, registration.waiting, registration.installing].filter(Boolean);
-          var nexusWorkers = workers.filter(function (worker) {
-            try { return new URL(worker.scriptURL).pathname === '/1k123.js'; }
-            catch (_) { return false; }
-          });
-          if (!nexusWorkers.length) return false;
-          var hasCurrent = nexusWorkers.some(function (worker) {
-            try { return new URLSearchParams(new URL(worker.scriptURL).search).get('build') === window.__nexusSwBuild; }
-            catch (_) { return false; }
-          });
-          // If an old active worker and the new installing worker coexist,
-          // preserve the registration so the new worker can finish and take
-          // over through skipWaiting()/clients.claim().
-          return !hasCurrent;
-        });
-        await Promise.all(stale.map(function (registration) { return registration.unregister(); }));
-      } catch (_) {}
-    })();
+    window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
     body,html{margin:0;padding:0;width:100vw;height:100vh;overflow:hidden;background:#020810}
@@ -1730,8 +1701,9 @@
         if (!worker) return false;
         try {
           var url = new URL(worker.scriptURL);
+          var workerBuild = new URLSearchParams(url.search).get('build');
           return url.pathname === '/1k123.js' &&
-            new URLSearchParams(url.search).get('build') === window.__nexusSwBuild;
+            (!workerBuild || workerBuild === window.__nexusSwBuild);
         } catch (_) { return false; }
       }
       function inspect() {
@@ -1856,13 +1828,30 @@
       var reg;
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        timeoutMs: 8000,
+        timeoutMs: 30000,
       });
       try {
-        reg = await withTimeout(navigator.serviceWorker.register('/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'math-v5-transport-startup-timeout-2'), {
+        var registrationRequest = navigator.serviceWorker.register('/1k123.js', {
           updateViaCache: 'none',
           scope: '/',
-        }), 8000, 'service-worker registration');
+        });
+        try {
+          reg = await withTimeout(registrationRequest, 30000, 'service-worker registration');
+        } catch (registrationError) {
+          // A browser can leave register() pending while its existing scoped
+          // registration is still finishing an update. Reuse that registration
+          // if available instead of discarding a usable worker.
+          var existingRegistration = await withTimeout(navigator.serviceWorker.getRegistration('/'), 3000, 'service-worker registration lookup');
+          if (!existingRegistration) throw registrationError;
+          transportPhase('service-worker-registration-recovered', {
+            build: window.__nexusSwBuild,
+            message: transportErrorDetails(registrationError),
+            active: existingRegistration.active ? existingRegistration.active.scriptURL : null,
+            installing: existingRegistration.installing ? existingRegistration.installing.scriptURL : null,
+            waiting: existingRegistration.waiting ? existingRegistration.waiting.scriptURL : null,
+          }, 'warn');
+          reg = existingRegistration;
+        }
       } catch (error) {
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,

@@ -8,35 +8,12 @@
   <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v9-diagnostics-visible-1"/>
   <script src="/config.js"></script>
   <script>
-    // Migrate away from an older root-scoped Nexus worker automatically.
-    // Current installations are kept intact so a normal worker startup race
-    // cannot be turned into a permanent "installing" state.
+    // Keep this migration hook non-destructive. Unregistering a scoped worker
+    // while another document is updating it can leave register() pending in
+    // some browser profiles. The stable registration path fetches the latest
+    // worker with updateViaCache:'none' without racing an uninstall.
     window.__nexusSwBuild = 'math-v5-transport-startup-timeout-2';
-    window.__nexusSwMigration = (async function () {
-      try {
-        var registrations = await Promise.race([
-          navigator.serviceWorker.getRegistrations(),
-          new Promise(function (resolve) { setTimeout(function () { resolve([]); }, 2500); })
-        ]);
-        var stale = registrations.filter(function (registration) {
-          var workers = [registration.active, registration.waiting, registration.installing].filter(Boolean);
-          var nexusWorkers = workers.filter(function (worker) {
-            try { return new URL(worker.scriptURL).pathname === '/1k123.js'; }
-            catch (_) { return false; }
-          });
-          if (!nexusWorkers.length) return false;
-          var hasCurrent = nexusWorkers.some(function (worker) {
-            try { return new URLSearchParams(new URL(worker.scriptURL).search).get('build') === window.__nexusSwBuild; }
-            catch (_) { return false; }
-          });
-          return !hasCurrent;
-        });
-        await Promise.all(stale.map(function (registration) { return registration.unregister(); }));
-      } catch (error) {
-        // Migration is cleanup only. A temporary failure must never prevent
-        // the normal registration path from starting.
-      }
-    })();
+    window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
