@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v5-sw-control-fix-1';
+    window.__nexusSwBuild = 'math-v5-sw-recovery-webrtc-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -381,7 +381,15 @@
         }
         function post(event, details, level) {
           try {
-            root.parent.postMessage({
+            // A nested proxied iframe's parent is the proxied top page, not
+            // the Nexus embed. Send through the top browsing context when it
+            // is available so WebRTC events from frame-based players reach
+            // the diagnostics panel too.
+            var target = root.parent;
+            try {
+              if (root.top && root.top.parent) target = root.top.parent;
+            } catch (_) {}
+            target.postMessage({
               type: 'nexus-diagnostic',
               id: 'page-webrtc-' + now() + '-' + (++sequence),
               source: 'WebRTC monitor',
@@ -731,7 +739,6 @@
     if (!contextWindow) return;
     try {
       var contextClient = contextEvent && contextEvent.client;
-      if (contextClient && contextClient.isSubframe) return;
       var doc = contextWindow.document;
       if (!doc || doc.querySelector('script[data-nexus-webrtc-monitor]')) return;
       var script = doc.createElement('script');
@@ -739,7 +746,10 @@
       script.textContent = webrtcMonitorSource();
       (doc.documentElement || doc.head || doc).appendChild(script);
       script.remove();
-      window.__nexusDiagnostic('page.webrtc.injected', { context: contextClient && contextClient.isSubframe ? 'subframe' : 'top' }, 'success');
+      window.__nexusDiagnostic('page.webrtc.injected', {
+        context: contextClient && contextClient.isSubframe ? 'subframe' : 'top',
+        isSubframe: !!(contextClient && contextClient.isSubframe),
+      }, 'success');
     } catch (error) {
       window.__nexusDiagnostic('page.webrtc.inject-failed', { error: { name: error && error.name, message: error && error.message ? error.message : String(error) } }, 'error');
     }
@@ -1697,22 +1707,13 @@
         cleanup();
         reject(error);
       }
-      function isCurrentWorker(worker) {
-        if (!worker) return false;
-        try {
-          var url = new URL(worker.scriptURL);
-          var workerBuild = new URLSearchParams(url.search).get('build');
-          return url.pathname === '/1k123.js' &&
-            (!workerBuild || workerBuild === window.__nexusSwBuild);
-        } catch (_) { return false; }
-      }
       function inspect() {
         if (settled) return;
         // A registration may briefly contain an old active worker and the
         // current build as installing. Do not report the old worker as ready;
         // doing so sends config to the stale worker and leaves the embed
         // waiting on a controller change that may never arrive.
-        if (registration.active && registration.active.state === 'activated' && isCurrentWorker(registration.active)) {
+        if (registration.active && registration.active.state === 'activated' && isExpectedServiceWorker(registration.active)) {
           finish(registration.active);
           return;
         }
@@ -1775,6 +1776,128 @@
     });
   }
 
+  function isExpectedServiceWorker(worker) {
+    if (!worker) return false;
+    try {
+      var url = new URL(worker.scriptURL);
+      var workerBuild = new URLSearchParams(url.search).get('build');
+      // The normal registration is deliberately stable (/1k123.js). A build
+      // query is used only by the recovery attempt below, so both forms are
+      // valid as long as a query, when present, names this build.
+      return url.pathname === '/1k123.js' &&
+        (!workerBuild || workerBuild === window.__nexusSwBuild);
+    } catch (_) { return false; }
+  }
+
+  function registrationHasExpectedWorker(registration) {
+    return !!(registration && [registration.installing, registration.waiting, registration.active]
+      .some(isExpectedServiceWorker));
+  }
+
+  function registrationWorkerSummary(registration) {
+    function scriptUrl(worker) { return worker && worker.scriptURL ? worker.scriptURL : null; }
+    return {
+      scope: registration && registration.scope || null,
+      active: scriptUrl(registration && registration.active),
+      installing: scriptUrl(registration && registration.installing),
+      waiting: scriptUrl(registration && registration.waiting),
+    };
+  }
+
+  // register() can remain pending in a profile that has a stale or failed
+  // worker update. Polling getRegistration() in parallel lets us use the
+  // registration as soon as the browser exposes it instead of waiting for the
+  // registration promise to settle. If the stable URL is wedged, one
+  // versioned same-scope retry starts a fresh update without creating a
+  // second scope or unregistering a working worker.
+  function registerServiceWorkerAttempt(scriptUrl, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var timer = null;
+      var pollTimer = null;
+      var lastError = null;
+      var requestedRegistration = null;
+      var startedAt = Date.now();
+
+      function cleanup() {
+        if (timer) clearTimeout(timer);
+        if (pollTimer) clearTimeout(pollTimer);
+      }
+      function finish(registration, source) {
+        if (settled || !registrationHasExpectedWorker(registration)) return false;
+        settled = true;
+        cleanup();
+        resolve({ registration: registration, source: source, elapsedMs: Date.now() - startedAt });
+        return true;
+      }
+      function fail(error) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error || timeoutError('service-worker registration', timeoutMs));
+      }
+      function inspect() {
+        if (settled) return;
+        var candidate = requestedRegistration;
+        if (finish(candidate, 'register')) return;
+        Promise.resolve(navigator.serviceWorker.getRegistration('/')).then(function (registration) {
+          if (finish(registration, 'lookup')) return;
+          if (Date.now() - startedAt >= timeoutMs) {
+            fail(lastError || timeoutError('service-worker registration', timeoutMs));
+            return;
+          }
+          pollTimer = setTimeout(inspect, 150);
+        }).catch(function (error) {
+          lastError = error;
+          if (Date.now() - startedAt >= timeoutMs) fail(error);
+          else pollTimer = setTimeout(inspect, 150);
+        });
+      }
+
+      try {
+        var request = navigator.serviceWorker.register(scriptUrl, {
+          updateViaCache: 'none',
+          scope: '/',
+        });
+        Promise.resolve(request).then(function (registration) {
+          requestedRegistration = registration;
+          if (!finish(registration, 'register')) inspect();
+        }, function (error) {
+          lastError = error;
+          inspect();
+        });
+      } catch (error) {
+        lastError = error;
+      }
+      timer = setTimeout(function () {
+        fail(lastError || timeoutError('service-worker registration', timeoutMs));
+      }, timeoutMs);
+      inspect();
+    });
+  }
+
+  async function registerServiceWorkerWithRecovery() {
+    var attemptTimeout = 12000;
+    try {
+      return await registerServiceWorkerAttempt('/1k123.js', attemptTimeout);
+    } catch (firstError) {
+      var retryUrl = '/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'current');
+      transportPhase('service-worker-registration-retry', {
+        firstScript: '/1k123.js',
+        retryScript: retryUrl,
+        timeoutMs: attemptTimeout,
+        message: transportErrorDetails(firstError),
+      }, 'warn');
+      try {
+        return await registerServiceWorkerAttempt(retryUrl, attemptTimeout);
+      } catch (secondError) {
+        secondError.firstAttempt = transportErrorDetails(firstError);
+        secondError.retryScript = retryUrl;
+        throw secondError;
+      }
+    }
+  }
+
   // Service-worker diagnostics are delivered to this controlled embed
   // client. Forward them to the outer Nexus workspace where the diagnostics
   // and Shield panels live.
@@ -1830,36 +1953,26 @@
       // deployment, making the browser appear to ignore the HTTP bridge.
       var registrationStartedAt = Date.now();
       var reg;
+      var registrationAttemptTimeout = 12000;
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        timeoutMs: 30000,
+        script: '/1k123.js',
+        timeoutMs: registrationAttemptTimeout,
       });
       try {
-        var registrationRequest = navigator.serviceWorker.register('/1k123.js', {
-          updateViaCache: 'none',
-          scope: '/',
-        });
-        try {
-          reg = await withTimeout(registrationRequest, 30000, 'service-worker registration');
-        } catch (registrationError) {
-          // A browser can leave register() pending while its existing scoped
-          // registration is still finishing an update. Reuse that registration
-          // if available instead of discarding a usable worker.
-          var existingRegistration = await withTimeout(navigator.serviceWorker.getRegistration('/'), 3000, 'service-worker registration lookup');
-          if (!existingRegistration) throw registrationError;
-          transportPhase('service-worker-registration-recovered', {
-            build: window.__nexusSwBuild,
-            message: transportErrorDetails(registrationError),
-            active: existingRegistration.active ? existingRegistration.active.scriptURL : null,
-            installing: existingRegistration.installing ? existingRegistration.installing.scriptURL : null,
-            waiting: existingRegistration.waiting ? existingRegistration.waiting.scriptURL : null,
-          }, 'warn');
-          reg = existingRegistration;
-        }
+        var registrationResult = await registerServiceWorkerWithRecovery();
+        reg = registrationResult.registration;
+        transportPhase('service-worker-registration-acquired', Object.assign({
+          build: window.__nexusSwBuild,
+          source: registrationResult.source,
+          elapsedMs: registrationResult.elapsedMs,
+        }, registrationWorkerSummary(reg)), 'success');
       } catch (error) {
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
-          timeoutMs: error && error.timeoutMs ? error.timeoutMs : null,
+          timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
+          script: error && error.retryScript ? error.retryScript : '/1k123.js',
+          firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           message: transportErrorDetails(error),
         }, 'error');
         throw error;
@@ -1869,10 +1982,18 @@
         await waitForServiceWorkerActive(reg, 15000);
       } catch (error) {
         // A failed import or a blocked worker can otherwise remain visible as
-        // "installing" forever in one browser profile. Remove that failed
-        // registration and give the browser one clean retry.
-        warn('SW did not become active; removing failed registration', error);
-        try { await reg.unregister(); } catch (_) {}
+        // "installing" forever in one browser profile. Ask the browser to
+        // re-check the same registration, then give the current document one
+        // clean retry. Do not unregister a scoped worker automatically: that
+        // can race another tab and create the exact startup loop this code is
+        // trying to recover from.
+        warn('SW did not become active; requesting a registration update', error);
+        try { await withTimeout(reg.update(), 5000, 'service-worker registration update'); } catch (updateError) {
+          transportPhase('service-worker-update-failed', {
+            message: transportErrorDetails(updateError),
+            registration: registrationWorkerSummary(reg),
+          }, 'warn');
+        }
         var installRetryMarker = 'nexus-sw-install-retry-' + (window.__nexusSwBuild || 'current');
         if (sessionStorage.getItem(installRetryMarker) !== '1') {
           sessionStorage.setItem(installRetryMarker, '1');

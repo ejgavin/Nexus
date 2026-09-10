@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v9-diagnostics-visible-1"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v9-diagnostics-webrtc-1"/>
   <script src="/config.js"></script>
   <script>
     // Keep this migration hook non-destructive. Unregistering a scoped worker
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v5-sw-control-fix-1';
+    window.__nexusSwBuild = 'math-v5-sw-recovery-webrtc-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
@@ -966,7 +966,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-sw-control-fix-1');
+      params.push('build=math-v5-sw-recovery-webrtc-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
@@ -1235,6 +1235,6 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="/nexus-enhancements.js?build=workspace-v9-diagnostics-visible-1"></script>
+<script src="/nexus-enhancements.js?build=workspace-v9-diagnostics-webrtc-1"></script>
 </body>
 </html>

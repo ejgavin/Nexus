@@ -203,7 +203,7 @@
         '</details>' +
         '<details class="nexus-diagnostics-section nexus-webrtc-section" open>' +
           '<summary><span>WebRTC detail</span><b id="nexus-diag-webrtc-count">0</b></summary>' +
-          '<div class="nexus-webrtc-summary" id="nexus-webrtc-summary">No RTCPeerConnection has been observed.</div>' +
+          '<div class="nexus-webrtc-summary" id="nexus-webrtc-summary">Waiting for the WebRTC monitor to initialize.</div>' +
           '<pre id="nexus-webrtc-details" class="nexus-webrtc-details">Waiting for a proxied page to create an RTCPeerConnection.</pre>' +
         '</details>' +
       '</div>';
@@ -712,6 +712,9 @@
       lastError: '',
       lastEvent: '—',
       lastEventAt: 0,
+      monitorInjected: false,
+      monitorContext: '',
+      monitorReadyAt: 0,
       peerStates: Object.create(null),
     };
   }
@@ -735,8 +738,19 @@
       rtc.support = details.available ? 'available' : 'unavailable';
       return;
     }
+    if (eventName === 'page webrtc injected') {
+      rtc.monitorInjected = true;
+      rtc.monitorContext = details.context || (details.isSubframe ? 'subframe' : 'top');
+      return;
+    }
+    if (eventName === 'page webrtc inject failed') {
+      rtc.hook = 'failed';
+      rtc.lastError = details.error && (details.error.message || details.error.name) || details.message || 'WebRTC monitor injection failed';
+      return;
+    }
     if (eventName === 'page webrtc hook ready') {
       rtc.hook = details.wrapped ? 'installed' : 'not installed';
+      rtc.monitorReadyAt = item.at;
       return;
     }
     if (eventName.indexOf('peer created') >= 0) {
@@ -826,6 +840,7 @@
   function webRtcReport(rtc) {
     if (!rtc) return {};
     return {
+      status: webRtcStatusLabel(rtc),
       support: rtc.support,
       hook: rtc.hook,
       peersCreated: rtc.peersCreated,
@@ -858,6 +873,11 @@
       lastError: rtc.lastError,
       lastEvent: rtc.lastEvent,
       lastEventAt: rtc.lastEventAt,
+      monitor: {
+        injected: !!rtc.monitorInjected,
+        context: rtc.monitorContext || '',
+        readyAt: rtc.monitorReadyAt || 0,
+      },
       peers: Object.keys(rtc.peerStates).map(function (id) {
         var peer = rtc.peerStates[id];
         return {
@@ -890,6 +910,20 @@
         };
       }),
     };
+  }
+
+  function webRtcStatusLabel(rtc) {
+    if (!rtc) return 'not-initialized';
+    if (rtc.support === 'unavailable') return 'unavailable';
+    if (rtc.failedPeers > 0 || rtc.timeouts > 0) return rtc.mediaReceived ? 'recovered' : 'issue-detected';
+    if (rtc.mediaReceived) return 'media-flowing';
+    if (rtc.connectedPeers > 0 || rtc.connectionState === 'connected' || rtc.iceConnectionState === 'completed') return 'connected-no-media';
+    if (rtc.peersCreated > 0) return 'negotiating';
+    if (rtc.hook === 'failed') return 'monitor-failed';
+    if (rtc.support === 'available' && rtc.hook === 'installed') return 'available-not-used';
+    if (rtc.support === 'available') return 'available-monitor-pending';
+    if (rtc.monitorInjected) return 'monitor-injected';
+    return 'not-initialized';
   }
 
   function addDiagnostic(raw, tab) {
@@ -1050,12 +1084,18 @@
     if (settingsTransport) settingsTransport.textContent = 'Pages: ' + pageTransport + ' · WebSockets: ' + wsTransport;
     var http = document.getElementById('nexus-diag-http'); if (http) http.textContent = pageTransport;
     var ws = document.getElementById('nexus-diag-ws'); if (ws) ws.textContent = requestStats.websocket === 'Idle' ? wsTransport : wsTransport + ' · ' + requestStats.websocket;
-    var rtcStatus = 'Not used';
-    if (rtc.support === 'unavailable') rtcStatus = 'Unavailable';
-    else if (rtc.failedPeers > 0 || rtc.timeouts > 0) rtcStatus = rtc.mediaReceived ? 'Recovered' : 'Issue detected';
-    else if (rtc.mediaReceived) rtcStatus = 'Media flowing';
-    else if (rtc.connectedPeers > 0 || rtc.connectionState === 'connected' || rtc.iceConnectionState === 'completed') rtcStatus = 'Connected · no media';
-    else if (rtc.peersCreated > 0) rtcStatus = 'Negotiating';
+    var rtcStateLabel = webRtcStatusLabel(rtc);
+    var rtcStatus = 'Monitor starting';
+    if (rtcStateLabel === 'unavailable') rtcStatus = 'Unavailable';
+    else if (rtcStateLabel === 'issue-detected') rtcStatus = 'Issue detected';
+    else if (rtcStateLabel === 'recovered') rtcStatus = 'Recovered';
+    else if (rtcStateLabel === 'media-flowing') rtcStatus = 'Media flowing';
+    else if (rtcStateLabel === 'connected-no-media') rtcStatus = 'Connected · no media';
+    else if (rtcStateLabel === 'negotiating') rtcStatus = 'Negotiating';
+    else if (rtcStateLabel === 'monitor-failed') rtcStatus = 'Monitor failed';
+    else if (rtcStateLabel === 'available-not-used') rtcStatus = 'Available · not used';
+    else if (rtcStateLabel === 'available-monitor-pending') rtcStatus = 'Available · monitor pending';
+    else if (rtcStateLabel === 'monitor-injected') rtcStatus = 'Monitor injected';
     var rtcEl = document.getElementById('nexus-diag-webrtc'); if (rtcEl) rtcEl.textContent = rtcStatus;
     var iceEl = document.getElementById('nexus-diag-ice');
     if (iceEl) {
@@ -1075,7 +1115,21 @@
     if (rtcSummary) {
       var candidateTotal = Object.keys(rtc.candidateCounts).reduce(function (sum, key) { return sum + (Number(rtc.candidateCounts[key]) || 0); }, 0);
       var protocolText = Object.keys(rtc.protocolCounts).filter(function (key) { return rtc.protocolCounts[key] > 0; }).map(function (key) { return key + ' ' + rtc.protocolCounts[key]; }).join(' · ') || 'none';
-      rtcSummary.textContent = rtc.peersCreated ? rtcStatus + ' · ' + rtc.peersCreated + ' peer' + (rtc.peersCreated === 1 ? '' : 's') + ' · ' + candidateTotal + ' ICE candidates · ' + protocolText : 'No RTCPeerConnection has been observed.';
+      if (rtc.peersCreated) {
+        rtcSummary.textContent = rtcStatus + ' · ' + rtc.peersCreated + ' peer' + (rtc.peersCreated === 1 ? '' : 's') + ' · ' + candidateTotal + ' ICE candidates · ' + protocolText;
+      } else if (rtc.support === 'unavailable') {
+        rtcSummary.textContent = 'WebRTC is unavailable in the proxied page context.';
+      } else if (rtc.hook === 'failed') {
+        rtcSummary.textContent = 'WebRTC exists, but the diagnostic monitor could not be installed.';
+      } else if (rtc.support === 'available' && rtc.hook === 'installed') {
+        rtcSummary.textContent = 'WebRTC is available; the page has not created a peer connection yet.';
+      } else if (rtc.support === 'available') {
+        rtcSummary.textContent = 'WebRTC is available; waiting for the monitor hook to finish.';
+      } else if (rtc.monitorInjected) {
+        rtcSummary.textContent = 'WebRTC monitor injected; waiting for capability information.';
+      } else {
+        rtcSummary.textContent = 'WebRTC monitor has not initialized yet (startup may still be in progress).';
+      }
     }
     var rtcDetails = document.getElementById('nexus-webrtc-details');
     if (rtcDetails) rtcDetails.textContent = JSON.stringify(webRtcReport(rtc), null, 2);
