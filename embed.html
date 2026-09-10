@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v5-transport-startup-timeout-2';
+    window.__nexusSwBuild = 'math-v5-sw-control-fix-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -1746,8 +1746,12 @@
       if (!controller) return false;
       try {
         var url = new URL(controller.scriptURL);
+        var workerBuild = new URLSearchParams(url.search).get('build');
+        // The stable registration intentionally uses /1k123.js without a
+        // build query. updateViaCache:'none' still makes the browser check the
+        // latest script, so an absent query is a valid current controller.
         return url.pathname === '/1k123.js' &&
-          new URLSearchParams(url.search).get('build') === window.__nexusSwBuild;
+          (!workerBuild || workerBuild === window.__nexusSwBuild);
       } catch (_) { return false; }
     }
     if (isCurrentController()) return Promise.resolve(true);

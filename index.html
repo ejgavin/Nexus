@@ -12,7 +12,7 @@
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v5-transport-startup-timeout-2';
+    window.__nexusSwBuild = 'math-v5-sw-control-fix-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
@@ -25,55 +25,15 @@
       // new deployment, which causes the repeated ping/MessagePort retries.
       var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-port-handoff-2';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
-      var rootQuery = new URLSearchParams(location.search);
-      var rootNoTransportSelection = !rootQuery.has('httpbridge') && !rootQuery.has('httpbridgews') && !rootQuery.has('transport');
-      var rootExplicitLongPoll = rootQuery.has('longpollws') ? rootQuery.get('longpollws') : null;
-      var rootExplicitSse = rootQuery.has('ssews') ? rootQuery.get('ssews') : null;
-      var rootWsMode = localStorage.getItem('nexus-ws-mode');
-      var rootSsePreference = rootExplicitSse === '1' ||
-        (rootExplicitSse === null && rootExplicitLongPoll !== '1' && rootWsMode === 'sse');
-      // Long polling is the new default. An explicit SSE URL flag or saved
-      // SSE choice still takes precedence.
-      var rootLongPollWs = !rootSsePreference && (rootExplicitLongPoll === '1' ||
-        (rootExplicitLongPoll === null && rootExplicitSse !== '1' &&
-          (rootWsMode === 'longpoll' || !rootWsMode)));
-      var rootHttpBridge = rootQuery.get('httpbridge') === '1' || rootQuery.get('httpbridgews') === '1' || rootQuery.get('ssews') === '1' ||
-        rootQuery.get('transport') === 'httpbridge' || rootQuery.get('transport') === 'hybrid' ||
-        rootLongPollWs ||
-        (rootQuery.get('transport') !== 'wisp' && localStorage.getItem('nexus-httpbridge-setting') !== '0');
-      var rootWsOnly = rootHttpBridge && (rootQuery.get('httpbridgews') === '1' ||
-        rootQuery.get('transport') === 'hybrid' ||
-        (rootNoTransportSelection && localStorage.getItem('nexus-httpbridge-ws-setting') !== '0'));
-      var rootSseWs = rootHttpBridge && !rootLongPollWs && rootSsePreference;
-      var rootWispFirst = rootWsOnly && rootQuery.get('wispfirst') !== '0' && (rootQuery.get('wispfirst') === '1' || localStorage.getItem('nexus-wisp-first-setting') === '1');
-      var rootTransport = rootWsOnly ? '/hybrid/index.mjs?build=math-v5-clean-3' : (rootHttpBridge ? '/httpbridge/index.mjs?build=math-v5-longpoll-2' : '/baremod/index.mjs');
-      var rootArgs = rootWsOnly
-        ? [_CONFIG.wispurl, _CONFIG.bareurl, _CONFIG.bridgeurl, rootLongPollWs ? '' : (rootSseWs ? _CONFIG.ssebridgeurl : ''), rootLongPollWs ? _CONFIG.pollbridgeurl : (rootSseWs ? _CONFIG.pollbridgeurl : ''), rootWispFirst ? 'wisp-first' : 'bare-first', rootLongPollWs ? 'poll-only' : 'auto']
-        : (rootHttpBridge ? [_CONFIG.bridgeurl, rootLongPollWs ? '' : (rootSseWs ? _CONFIG.ssebridgeurl : ''), rootLongPollWs ? _CONFIG.pollbridgeurl : (rootSseWs ? _CONFIG.pollbridgeurl : ''), rootLongPollWs ? 'poll-only' : 'auto'] : [_CONFIG.bareurl]);
-      function rootWithTimeout(promise, timeoutMs) {
-        var timer;
-        return Promise.race([
-          Promise.resolve(promise),
-          new Promise(function (_, reject) {
-            timer = setTimeout(function () { reject(new Error('root BareMux setup timed out after ' + timeoutMs + 'ms')); }, timeoutMs);
-          })
-        ]).then(function (value) { clearTimeout(timer); return value; }, function (error) { clearTimeout(timer); throw error; });
+      // The embed owns transport selection. The root page only needs to keep
+      // one valid SharedWorker-backed responder available for the service
+      // worker. Configuring a second transport here races the embed's
+      // connection and can turn a harmless startup race into an unhandled
+      // "BareMux SharedWorker ping failed" rejection.
+      window.__nexusMuxTransportReady = Promise.resolve(true);
+      if (localStorage.getItem('nexus-scramjet-logs') === '1') {
+        console.log('%c[Nexus:parent]', 'color:#3b7ef6;font-weight:700', 'bare-mux port responder ready; embed will select the transport');
       }
-      window.__nexusMuxTransportReady = Promise.resolve(window.__nexusSwMigration).then(function () {
-        return rootWithTimeout(window.__nexusMuxHandshake.setTransport(rootTransport, rootArgs), 11000);
-      })
-        .then(function () {
-          if (localStorage.getItem('nexus-scramjet-logs') === '1') {
-            console.log('%c[Nexus:parent]', 'color:#3b7ef6;font-weight:700', 'bare-mux responder ready', {
-              transport: rootWsOnly ? (rootWispFirst ? 'Wisp → Bare' : 'Bare → HTTP bridge') + (rootLongPollWs ? ' + HTTP long polling' : (rootSseWs ? ' + SSE WebSocket bridge' : '')) : (rootHttpBridge ? (rootLongPollWs ? 'HTTP bridge + HTTP long polling' : (rootSseWs ? 'HTTP bridge + SSE WebSocket bridge' : 'http bridge')) : 'bare HTTP'),
-              endpoint: _CONFIG.bridgeurl,
-            });
-          }
-        })
-        .catch(function (error) {
-          console.error('%c[Nexus:parent]', 'color:#ef4444;font-weight:700', 'failed to configure bare-mux responder', error);
-          throw error;
-        });
     } catch (error) {
       console.error('%c[Nexus:parent]', 'color:#ef4444;font-weight:700', 'failed to start bare-mux port responder', error);
     }
@@ -1006,7 +966,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-transport-startup-timeout-2');
+      params.push('build=math-v5-sw-control-fix-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
