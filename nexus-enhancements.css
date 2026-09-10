@@ -141,6 +141,8 @@
 .nexus-timeline strong{color:#a9bedc;font-size:9.5px;font-weight:650}
 .nexus-timeline small{color:#506a91;font-size:8px}
 .nexus-timeline time{color:#405a80;font-size:7.5px;margin-top:3px}
+.nexus-webrtc-summary{padding:9px 11px;border-top:1px solid rgba(90,150,255,.14);color:#7895bd;font-size:9.5px;line-height:1.45;white-space:normal}
+.nexus-webrtc-details{box-sizing:border-box;margin:0;padding:9px 11px 12px;border-top:1px solid rgba(90,150,255,.09);color:#7291bc;font:8px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow:auto;max-height:245px;scrollbar-width:thin;scrollbar-color:#233b63 transparent}
 #nexus-open-diagnostics{box-sizing:border-box;width:100%;min-height:48px;display:flex;align-items:center;gap:10px;margin-top:9px;padding:8px 10px;border:1px solid rgba(96,165,250,.2);border-radius:8px;background:rgba(37,99,235,.07);color:#88a7d3;text-align:left;cursor:pointer}
 #nexus-open-diagnostics:hover{border-color:rgba(96,165,250,.4);background:rgba(37,99,235,.13);color:#cfe1ff}
 #nexus-open-diagnostics>svg{width:17px;height:17px;flex:0 0 17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

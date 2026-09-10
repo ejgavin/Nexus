@@ -12,7 +12,7 @@
     // landing page. Remove only registrations that contain an old Nexus
     // worker. An in-progress current installation must be left alone so the
     // browser can finish it and claim the page normally.
-    window.__nexusSwBuild = 'math-v5-sw-port-handoff-2';
+    window.__nexusSwBuild = 'math-v5-transport-startup-timeout-1';
     window.__nexusSwMigration = (async function () {
       try {
         // Do not unregister the current build while it is installing. A
@@ -220,7 +220,7 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=workspace-v3-port-handoff-1"></script>
+  <script src="/m4thx/index.js?build=workspace-v4-startup-timeout-1"></script>
   <script src="/q9vx/sj.all.js"></script>
   <script src="/config.js"></script>
 </head>
@@ -239,6 +239,38 @@
   function transportErrorDetails(error) {
     if (!error) return 'unknown error';
     return error.name + ': ' + (error.message || String(error));
+  }
+  function timeoutError(label, timeoutMs) {
+    var error = new Error(label + ' timed out after ' + timeoutMs + 'ms');
+    error.name = 'NexusTimeoutError';
+    error.phase = label;
+    error.timeoutMs = timeoutMs;
+    return error;
+  }
+  function withTimeout(promise, timeoutMs, label) {
+    var timer = null;
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise(function (_, reject) {
+        timer = setTimeout(function () { reject(timeoutError(label, timeoutMs)); }, timeoutMs);
+      })
+    ]).then(function (value) {
+      if (timer) clearTimeout(timer);
+      return value;
+    }, function (error) {
+      if (timer) clearTimeout(timer);
+      throw error;
+    });
+  }
+  function transportPhase(event, details, level) {
+    try {
+      window.__nexusDiagnostic(event, Object.assign({
+        mode: useHttpBridgeWsOnly ? 'httpbridge-ws-only' : (useHttpBridge ? 'httpbridge' : 'wisp'),
+        bareFirst: useHttpBridgeWsOnly ? !useWispFirst : false,
+        longPoll: !!useLongPollWs,
+        sse: !!useSseWs,
+      }, details || {}), level || 'info');
+    } catch (_) {}
   }
   log('embed.html script starting', location.href);
 
@@ -294,6 +326,453 @@
   var cleanFrameDocument = null;
   var newTabGuardDocument = null;
   var destinationHiderObserver = null;
+
+  // Install an observational WebRTC probe before the proxied page's own
+  // scripts run.  This is deliberately kept in the page context: the outer
+  // embed cannot see the page's RTCPeerConnection objects after Scramjet has
+  // wrapped the document.  The probe never changes ICE policy, SDP, servers,
+  // candidates, or media; it only records what the page and browser report.
+  function webrtcMonitorSource() {
+    return '(' + function () {
+      (function () {
+        'use strict';
+        var root = window;
+        if (root.__nexusWebRtcMonitorInstalled) return;
+        root.__nexusWebRtcMonitorInstalled = true;
+        var sequence = 0;
+        var peerSequence = 0;
+        var peers = [];
+        var NativePeer = root.RTCPeerConnection || root.webkitRTCPeerConnection;
+        var NativeWebkit = root.webkitRTCPeerConnection;
+
+        function now() { return Date.now(); }
+        function text(value, fallback) {
+          try { return value == null ? (fallback || '') : String(value); }
+          catch (_) { return fallback || ''; }
+        }
+        function number(value) {
+          return typeof value === 'number' && isFinite(value) ? value : 0;
+        }
+        function redactAddress(value) {
+          var raw = text(value, '');
+          if (!raw) return '';
+          if (raw.indexOf(':') >= 0) {
+            var parts = raw.split(':');
+            return parts.slice(0, 2).join(':') + ':…';
+          }
+          return raw.replace(/(\d+\.\d+\.\d+)\.\d+$/, '$1.x');
+        }
+        function errorDetails(error) {
+          return {
+            name: text(error && error.name, 'Error'),
+            message: text(error && error.message, error),
+          };
+        }
+        function safeRead(object, key, fallback) {
+          try {
+            var value = object && object[key];
+            return value == null ? (fallback == null ? null : fallback) : value;
+          } catch (_) { return fallback == null ? null : fallback; }
+        }
+        function descriptionSummary(description) {
+          if (!description) return null;
+          var sdp = text(safeRead(description, 'sdp'), '');
+          return { type: text(safeRead(description, 'type'), ''), sdpLength: sdp.length };
+        }
+        function serverSummary(config) {
+          var list = config && config.iceServers;
+          if (!Array.isArray(list)) list = list ? [list] : [];
+          return list.slice(0, 12).map(function (server) {
+            var urls = server && (server.urls || server.url);
+            if (!Array.isArray(urls)) urls = urls ? [urls] : [];
+            return {
+              urls: urls.slice(0, 8).map(function (value) {
+                try {
+                  var u = new URL(text(value), root.location && root.location.href);
+                  return u.protocol + '//' + u.host;
+                } catch (_) { return text(value).replace(/\/[^/]*$/, ''); }
+              }),
+              username: !!(server && server.username),
+              credential: !!(server && server.credential),
+            };
+          });
+        }
+        function configSummary(config) {
+          config = config || {};
+          return {
+            iceTransportPolicy: text(config.iceTransportPolicy, 'all'),
+            bundlePolicy: text(config.bundlePolicy, ''),
+            rtcpMuxPolicy: text(config.rtcpMuxPolicy, ''),
+            iceCandidatePoolSize: number(config.iceCandidatePoolSize),
+            iceServerCount: serverSummary(config).length,
+            iceServers: serverSummary(config),
+          };
+        }
+        function post(event, details, level) {
+          try {
+            root.parent.postMessage({
+              type: 'nexus-diagnostic',
+              id: 'page-webrtc-' + now() + '-' + (++sequence),
+              source: 'WebRTC monitor',
+              event: event,
+              details: details || {},
+              level: level || 'info',
+              at: now(),
+            }, '*');
+          } catch (_) {}
+        }
+        function snapshot(peer) {
+          return {
+            connectionState: text(safeRead(peer, 'connectionState'), 'unknown'),
+            iceConnectionState: text(safeRead(peer, 'iceConnectionState'), 'unknown'),
+            iceGatheringState: text(safeRead(peer, 'iceGatheringState'), 'unknown'),
+            signalingState: text(safeRead(peer, 'signalingState'), 'unknown'),
+            sctpState: text(safeRead(safeRead(peer, 'sctp'), 'transportState'), ''),
+            localDescription: descriptionSummary(safeRead(peer, 'localDescription')),
+            remoteDescription: descriptionSummary(safeRead(peer, 'remoteDescription')),
+          };
+        }
+        function candidateDetails(candidate) {
+          if (!candidate) return { end: true };
+          var raw = text(safeRead(candidate, 'candidate'), '');
+          var parts = raw.trim().split(/\s+/);
+          var type = '';
+          var protocol = text(safeRead(candidate, 'protocol'), '').toLowerCase();
+          var port = number(safeRead(candidate, 'port'));
+          var address = redactAddress(safeRead(candidate, 'address'));
+          for (var i = 0; i < parts.length; i++) {
+            if (parts[i] === 'typ' && parts[i + 1]) type = parts[i + 1];
+            if (!protocol && i === 2) protocol = text(parts[i], '').toLowerCase();
+            if (!port && i === 5) port = Number(parts[i]) || 0;
+          }
+          return {
+            end: false,
+            candidateType: type || text(safeRead(candidate, 'type'), 'unknown'),
+            protocol: protocol || 'unknown',
+            port: port || null,
+            address: address,
+            foundation: text(safeRead(candidate, 'foundation'), ''),
+            component: text(safeRead(candidate, 'component'), ''),
+            sdpMid: text(safeRead(candidate, 'sdpMid'), ''),
+            sdpMLineIndex: safeRead(candidate, 'sdpMLineIndex'),
+            url: text(safeRead(candidate, 'url'), ''),
+          };
+        }
+        function candidateStats(report) {
+          if (!report) return null;
+          return {
+            id: text(safeRead(report, 'id'), ''),
+            type: text(safeRead(report, 'candidateType'), 'unknown'),
+            protocol: text(safeRead(report, 'protocol'), 'unknown').toLowerCase(),
+            relayProtocol: text(safeRead(report, 'relayProtocol'), ''),
+            address: redactAddress(safeRead(report, 'address') || safeRead(report, 'ip')),
+            port: number(safeRead(report, 'port')) || null,
+            url: text(safeRead(report, 'url'), ''),
+          };
+        }
+        function kindForReport(report) {
+          return text(safeRead(report, 'kind') || safeRead(report, 'mediaSourceId'), '');
+        }
+        function wrapPeer(Native, apiName) {
+          if (typeof Native !== 'function') return Native;
+          function ObservedPeer() {
+            if (!(this instanceof ObservedPeer)) throw new TypeError('Constructor ' + apiName + ' requires "new"');
+            var args = Array.prototype.slice.call(arguments);
+            var config = args[0] || {};
+            var peer;
+            try {
+              peer = Reflect.construct(Native, args, new.target || ObservedPeer);
+            } catch (error) {
+              post('page.webrtc.peer-constructor-failed', { api: apiName, config: configSummary(config), error: errorDetails(error) }, 'error');
+              throw error;
+            }
+            var peerId = 'webrtc-' + now() + '-' + (++peerSequence);
+            var startedAt = now();
+            var state = {
+              peer: peer,
+              peerId: peerId,
+              api: apiName,
+              startedAt: startedAt,
+              closed: false,
+              timedOut: false,
+              mediaTimedOut: false,
+              lastCandidate: null,
+              candidateCounts: { host: 0, srflx: 0, relay: 0, prflx: 0, other: 0 },
+              protocolCounts: { udp: 0, tcp: 0, tls: 0, other: 0 },
+              candidateErrors: 0,
+              tracks: 0,
+              dataChannels: 0,
+              statsTimer: 0,
+              timeoutTimer: 0,
+              mediaTimer: 0,
+              statsAt: 0,
+              lastStatsKey: '',
+              lastStats: null,
+            };
+            peers.push(state);
+            function detail(extra) {
+              var pageUrl = '';
+              try { pageUrl = text(root.location && root.location.href, ''); } catch (_) {}
+              var result = { peerId: peerId, api: apiName, pageUrl: pageUrl, elapsedMs: now() - startedAt };
+              var current = snapshot(peer);
+              Object.keys(current).forEach(function (key) { result[key] = current[key]; });
+              Object.keys(extra || {}).forEach(function (key) { result[key] = extra[key]; });
+              return result;
+            }
+            function stateEvent(name) { post('page.webrtc.' + name, detail({ eventType: name }), 'info'); }
+            function scheduleStats(delay) {
+              if (state.closed || state.statsTimer) return;
+              state.statsTimer = setTimeout(function () {
+                state.statsTimer = 0;
+                sampleStats();
+              }, delay == null ? 2500 : delay);
+            }
+            function sampleStats() {
+              if (state.closed || typeof peer.getStats !== 'function') return;
+              var statsPromise;
+              try { statsPromise = peer.getStats(); } catch (error) {
+                post('page.webrtc.stats-failed', detail({ error: errorDetails(error) }), 'warn');
+                return;
+              }
+              Promise.resolve(statsPromise).then(function (report) {
+                if (state.closed) return;
+                var byId = Object.create(null);
+                var selected = null;
+                var inbound = { audio: 0, video: 0, other: 0 };
+                var outbound = { audio: 0, video: 0, other: 0 };
+                var packetsLost = 0;
+                var packetsReceived = 0;
+                var packetsSent = 0;
+                var bytesReceived = 0;
+                var bytesSent = 0;
+                var count = 0;
+                try {
+                  report.forEach(function (item) {
+                    count++;
+                    var id = text(safeRead(item, 'id'), '');
+                    if (id) byId[id] = item;
+                    var type = text(safeRead(item, 'type'), '');
+                    if (type === 'candidate-pair' && (safeRead(item, 'selected') || safeRead(item, 'nominated') || safeRead(item, 'state') === 'succeeded')) {
+                      if (!selected || safeRead(item, 'selected')) selected = item;
+                    }
+                    if (type === 'inbound-rtp') {
+                      var ik = kindForReport(item); inbound[ik === 'audio' || ik === 'video' ? ik : 'other'] += number(safeRead(item, 'bytesReceived'));
+                      bytesReceived += number(safeRead(item, 'bytesReceived'));
+                      packetsLost += number(safeRead(item, 'packetsLost'));
+                      packetsReceived += number(safeRead(item, 'packetsReceived'));
+                    }
+                    if (type === 'outbound-rtp') {
+                      var ok = kindForReport(item); outbound[ok === 'audio' || ok === 'video' ? ok : 'other'] += number(safeRead(item, 'bytesSent'));
+                      bytesSent += number(safeRead(item, 'bytesSent'));
+                      packetsSent += number(safeRead(item, 'packetsSent'));
+                    }
+                  });
+                } catch (error) {
+                  post('page.webrtc.stats-parse-failed', detail({ error: errorDetails(error) }), 'warn');
+                }
+                var selectedPair = null;
+                if (selected) {
+                  var local = byId[text(safeRead(selected, 'localCandidateId'), '')];
+                  var remote = byId[text(safeRead(selected, 'remoteCandidateId'), '')];
+                  selectedPair = {
+                    state: text(safeRead(selected, 'state'), ''),
+                    nominated: !!safeRead(selected, 'nominated'),
+                    currentRoundTripTimeMs: number(safeRead(selected, 'currentRoundTripTime')) * 1000 || null,
+                    totalRoundTripTimeMs: number(safeRead(selected, 'totalRoundTripTime')) * 1000 || null,
+                    availableOutgoingBitrate: number(safeRead(selected, 'availableOutgoingBitrate')) || null,
+                    requestsSent: number(safeRead(selected, 'requestsSent')),
+                    responsesReceived: number(safeRead(selected, 'responsesReceived')),
+                    bytesSent: number(safeRead(selected, 'bytesSent')),
+                    bytesReceived: number(safeRead(selected, 'bytesReceived')),
+                    localCandidate: candidateStats(local),
+                    remoteCandidate: candidateStats(remote),
+                  };
+                }
+                var mediaReceived = bytesReceived > 0 || inbound.audio > 0 || inbound.video > 0;
+                var stats = {
+                  reportCount: count,
+                  bytesReceived: bytesReceived,
+                  bytesSent: bytesSent,
+                  packetsReceived: packetsReceived,
+                  packetsSent: packetsSent,
+                  packetsLost: packetsLost,
+                  inboundRtp: inbound,
+                  outboundRtp: outbound,
+                  mediaReceived: mediaReceived,
+                  selectedPair: selectedPair,
+                };
+                var key = JSON.stringify({ state: snapshot(peer), bytesReceived: bytesReceived, bytesSent: bytesSent, packetsLost: packetsLost, selectedPair: selectedPair && [selectedPair.state, selectedPair.localCandidate && selectedPair.localCandidate.type, selectedPair.remoteCandidate && selectedPair.remoteCandidate.type] });
+                var shouldPost = !state.lastStats || key !== state.lastStatsKey || now() - state.statsAt > 5000;
+                state.lastStatsKey = key;
+                state.lastStats = stats;
+                state.statsAt = now();
+                if (shouldPost) post('page.webrtc.stats', detail(stats), mediaReceived ? 'success' : 'info');
+                if (!state.closed) scheduleStats(2500);
+              }).catch(function (error) {
+                post('page.webrtc.stats-failed', detail({ error: errorDetails(error) }), 'warn');
+                if (!state.closed) scheduleStats(4000);
+              });
+            }
+            function methodSummary(name, args) {
+              if (name === 'setLocalDescription' || name === 'setRemoteDescription') return { description: descriptionSummary(args && args[0]) };
+              if (name === 'addIceCandidate') return { candidate: candidateDetails(args && args[0]) };
+              if (name === 'setConfiguration') return { config: configSummary(args && args[0]) };
+              if (name === 'createOffer') return { iceRestart: !!(args && args[0] && args[0].iceRestart), offerToReceiveAudio: args && args[0] && args[0].offerToReceiveAudio, offerToReceiveVideo: args && args[0] && args[0].offerToReceiveVideo };
+              if (name === 'createDataChannel') return { label: text(args && args[0], ''), protocol: text(args && args[1] && args[1].protocol, '') };
+              if (name === 'addTransceiver') return { kind: text(args && args[0], ''), direction: text(args && args[1] && args[1].direction, '') };
+              return {};
+            }
+            function wrapMethod(name) {
+              var nativeMethod;
+              try { nativeMethod = peer[name]; } catch (_) { return; }
+              if (typeof nativeMethod !== 'function') return;
+              try {
+                Object.defineProperty(peer, name, {
+                  configurable: true,
+                  writable: true,
+                  value: function () {
+                    var args = Array.prototype.slice.call(arguments);
+                    post('page.webrtc.' + name + '.start', detail(methodSummary(name, args)), 'info');
+                    var result;
+                    try { result = nativeMethod.apply(peer, args); }
+                    catch (error) {
+                      post('page.webrtc.' + name + '.failed', detail(Object.assign(methodSummary(name, args), { error: errorDetails(error) })), 'error');
+                      throw error;
+                    }
+                    if (result && typeof result.then === 'function') {
+                      return result.then(function (value) {
+                        post('page.webrtc.' + name + '.complete', detail(methodSummary(name, args)), 'success');
+                        scheduleStats(100);
+                        return value;
+                      }, function (error) {
+                        post('page.webrtc.' + name + '.failed', detail(Object.assign(methodSummary(name, args), { error: errorDetails(error) })), 'error');
+                        throw error;
+                      });
+                    }
+                    post('page.webrtc.' + name + '.complete', detail(methodSummary(name, args)), 'success');
+                    return result;
+                  },
+                });
+              } catch (_) {}
+            }
+            function addListener(name, handler) {
+              try { peer.addEventListener(name, handler); } catch (_) { try { peer['on' + name] = handler; } catch (__) {} }
+            }
+            addListener('icecandidate', function (event) {
+              var candidate = candidateDetails(event && event.candidate);
+              if (candidate.end) post('page.webrtc.ice-candidate-gathering-complete', detail({ candidate: candidate, candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts }), 'success');
+              else {
+                var type = candidate.candidateType;
+                var protocol = candidate.protocol;
+                state.candidateCounts[type] = (state.candidateCounts[type] || 0) + 1;
+                state.protocolCounts[protocol] = (state.protocolCounts[protocol] || 0) + 1;
+                state.lastCandidate = candidate;
+                post('page.webrtc.ice-candidate', detail({ candidate: candidate, candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts }), 'info');
+              }
+              scheduleStats(250);
+            });
+            addListener('icecandidateerror', function (event) {
+              state.candidateErrors++;
+              post('page.webrtc.ice-candidate-error', detail({ errorCode: safeRead(event, 'errorCode'), errorText: text(safeRead(event, 'errorText'), ''), url: text(safeRead(event, 'url'), ''), address: redactAddress(safeRead(event, 'address')), port: safeRead(event, 'port'), candidateErrors: state.candidateErrors }), 'warn');
+            });
+            ['icegatheringstatechange', 'iceconnectionstatechange', 'connectionstatechange', 'signalingstatechange'].forEach(function (name) {
+              addListener(name, function () { stateEvent(name); scheduleStats(100); });
+            });
+            addListener('negotiationneeded', function () { stateEvent('negotiationneeded'); });
+            addListener('track', function (event) {
+              state.tracks++;
+              var track = safeRead(event, 'track');
+              post('page.webrtc.track', detail({ trackCount: state.tracks, kind: text(safeRead(track, 'kind'), ''), trackId: text(safeRead(track, 'id'), ''), trackReadyState: text(safeRead(track, 'readyState'), ''), streams: (safeRead(event, 'streams') || []).length }), 'success');
+              scheduleStats(100);
+            });
+            addListener('datachannel', function (event) {
+              state.dataChannels++;
+              var channel = safeRead(event, 'channel');
+              post('page.webrtc.datachannel', detail({ dataChannelCount: state.dataChannels, label: text(safeRead(channel, 'label'), ''), protocol: text(safeRead(channel, 'protocol'), ''), readyState: text(safeRead(channel, 'readyState'), '') }), 'success');
+            });
+            wrapMethod('createOffer');
+            wrapMethod('createAnswer');
+            wrapMethod('setLocalDescription');
+            wrapMethod('setRemoteDescription');
+            wrapMethod('addIceCandidate');
+            wrapMethod('addTrack');
+            wrapMethod('addTransceiver');
+            wrapMethod('createDataChannel');
+            wrapMethod('setConfiguration');
+            wrapMethod('restartIce');
+            var nativeGetStats = null;
+            try { nativeGetStats = typeof peer.getStats === 'function' ? peer.getStats.bind(peer) : null; } catch (_) {}
+            post('page.webrtc.peer-created', detail({ config: configSummary(config), nativeGetStats: !!nativeGetStats }), 'info');
+            scheduleStats(150);
+            state.timeoutTimer = setTimeout(function () {
+              var current = snapshot(peer);
+              if (!state.closed && current.connectionState !== 'connected' && current.connectionState !== 'completed') {
+                state.timedOut = true;
+                post('page.webrtc.connection-timeout', detail({ timeoutMs: 20000, reason: 'connection state did not reach connected', candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts }), 'error');
+              }
+            }, 20000);
+            state.mediaTimer = setTimeout(function () {
+              var current = snapshot(peer);
+              var last = state.lastStats || {};
+              var hasBytes = number(last.bytesReceived) > 0 || (last.inboundRtp && (number(last.inboundRtp.audio) > 0 || number(last.inboundRtp.video) > 0));
+              if (!state.closed && (current.connectionState === 'connected' || current.iceConnectionState === 'connected' || current.iceConnectionState === 'completed') && state.tracks === 0 && !hasBytes) {
+                state.mediaTimedOut = true;
+                post('page.webrtc.media-no-progress', detail({ timeoutMs: 20000, reason: 'peer connected but no inbound media/track was observed', lastStats: state.lastStats }), 'warn');
+              }
+            }, 20000);
+            try {
+              var nativeClose = peer.close;
+              if (typeof nativeClose === 'function') Object.defineProperty(peer, 'close', { configurable: true, writable: true, value: function () {
+                post('page.webrtc.close.start', detail({}), 'info');
+                try { return nativeClose.apply(peer, arguments); }
+                finally {
+                  state.closed = true;
+                  clearTimeout(state.statsTimer); clearTimeout(state.timeoutTimer); clearTimeout(state.mediaTimer);
+                  post('page.webrtc.peer-closed', detail({ finalStats: state.lastStats }), 'info');
+                }
+              }});
+            } catch (_) {}
+            return peer;
+          }
+          try { ObservedPeer.prototype = Native.prototype; } catch (_) {}
+          try { Object.setPrototypeOf(ObservedPeer, Native); } catch (_) {}
+          try { Object.defineProperty(ObservedPeer, 'name', { value: text(Native.name, 'RTCPeerConnection') }); } catch (_) {}
+          return ObservedPeer;
+        }
+
+        post('page.webrtc.support', {
+          available: typeof NativePeer === 'function',
+          rtcpPeerConnection: typeof root.RTCPeerConnection === 'function',
+          webkitRtcpPeerConnection: typeof NativeWebkit === 'function',
+          userAgent: text(root.navigator && root.navigator.userAgent, ''),
+        }, typeof NativePeer === 'function' ? 'success' : 'warn');
+        if (typeof NativePeer !== 'function') return;
+        try { root.RTCPeerConnection = wrapPeer(NativePeer, 'RTCPeerConnection'); } catch (error) { post('page.webrtc.hook-failed', { api: 'RTCPeerConnection', error: errorDetails(error) }, 'error'); }
+        if (NativeWebkit && NativeWebkit !== NativePeer) {
+          try { root.webkitRTCPeerConnection = wrapPeer(NativeWebkit, 'webkitRTCPeerConnection'); } catch (error) { post('page.webrtc.hook-failed', { api: 'webkitRTCPeerConnection', error: errorDetails(error) }, 'error'); }
+        }
+        post('page.webrtc.hook-ready', { wrapped: true, peers: peers.length }, 'success');
+      })();
+    } + ')();';
+  }
+
+  function installWebRtcMonitor(contextWindow, contextEvent) {
+    if (!contextWindow) return;
+    try {
+      var contextClient = contextEvent && contextEvent.client;
+      if (contextClient && contextClient.isSubframe) return;
+      var doc = contextWindow.document;
+      if (!doc || doc.querySelector('script[data-nexus-webrtc-monitor]')) return;
+      var script = doc.createElement('script');
+      script.setAttribute('data-nexus-webrtc-monitor', '1');
+      script.textContent = webrtcMonitorSource();
+      (doc.documentElement || doc.head || doc).appendChild(script);
+      script.remove();
+      window.__nexusDiagnostic('page.webrtc.injected', { context: contextClient && contextClient.isSubframe ? 'subframe' : 'top' }, 'success');
+    } catch (error) {
+      window.__nexusDiagnostic('page.webrtc.inject-failed', { error: { name: error && error.name, message: error && error.message ? error.message : String(error) } }, 'error');
+    }
+  }
 
   function activeCleanSelectors() {
     var selectors = [];
@@ -697,7 +1176,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-port-handoff-2';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-transport-startup-timeout-1';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -805,10 +1284,10 @@
       location.protocol + '//' + location.host + '/api/pollbridge/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v5-longpoll-1';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v5-longpoll-2';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-clean-2';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-clean-3';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -1067,37 +1546,67 @@
       // extension would make that fallback hang even though the HTTP bridge
       // is the selected transport. Retry the bridge itself for startup races.
       var lastBridgeError = null;
-      for (var bridgeAttempt = 0; bridgeAttempt < 8; bridgeAttempt++) {
+      var bridgeAttemptLimit = 4;
+      var bridgeSetupTimeout = 9000;
+      for (var bridgeAttempt = 0; bridgeAttempt < bridgeAttemptLimit; bridgeAttempt++) {
+        var bridgeStartedAt = Date.now();
+        transportPhase('transport-negotiation-start', {
+          attempt: bridgeAttempt + 1,
+          maxAttempts: bridgeAttemptLimit,
+          timeoutMs: bridgeSetupTimeout,
+          pageTransport: useWispFirst ? 'Wisp preferred' : 'Bare HTTP preferred',
+          websocketTransport: useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE with polling fallback' : 'HTTP bridge'),
+          bareEndpoint: store.bareurl,
+          bridgeEndpoint: store.bridgeurl,
+          pollEndpoint: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null,
+        });
         try {
           if (useHttpBridgeWsOnly) {
-            await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto']);
+            await withTimeout(connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto']), bridgeSetupTimeout, 'HTTP transport setup');
             log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge for WebSockets')), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
             // This is a fallback chain, not proof that Wisp opened. The
             // diagnostics panel will switch to the transport that completes
             // the first real request.
             reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
           } else {
-            await connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto']);
+            await withTimeout(connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto']), bridgeSetupTimeout, 'HTTP bridge setup');
             log('transport set: HTTP bridge for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'WebSockets')), { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });
             reportTransport('HTTP bridge', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
           }
+          transportPhase('transport-negotiation-complete', {
+            attempt: bridgeAttempt + 1,
+            elapsedMs: Date.now() - bridgeStartedAt,
+            pageTransport: useWispFirst ? 'Wisp preferred' : 'Bare HTTP preferred',
+            websocketTransport: useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE with polling fallback' : 'HTTP bridge'),
+          }, 'success');
           transportReady = true;
           return;
         } catch (bridgeError) {
           lastBridgeError = bridgeError;
-          warn('HTTP transport setup attempt ' + (bridgeAttempt + 1) + '/8 failed', transportErrorDetails(bridgeError));
+          transportPhase('transport-negotiation-failed', {
+            attempt: bridgeAttempt + 1,
+            maxAttempts: bridgeAttemptLimit,
+            elapsedMs: Date.now() - bridgeStartedAt,
+            timedOut: bridgeError && bridgeError.name === 'NexusTimeoutError',
+            message: transportErrorDetails(bridgeError),
+          }, 'error');
+          warn('HTTP transport setup attempt ' + (bridgeAttempt + 1) + '/' + bridgeAttemptLimit + ' failed', transportErrorDetails(bridgeError));
           await new Promise(function (resolve) {
             setTimeout(resolve, Math.min(1000, 150 + bridgeAttempt * 150));
           });
         }
       }
+      transportPhase('transport-unavailable', {
+        attempts: bridgeAttemptLimit,
+        message: transportErrorDetails(lastBridgeError),
+      }, 'error');
       err('HTTP transport unavailable; Wisp fallback disabled', transportErrorDetails(lastBridgeError));
       throw new Error('HTTP transport unavailable: ' + transportErrorDetails(lastBridgeError));
     }
     for (var i = 0; i < 8; i++) {
       try {
         var o = {}; o[wispKey] = store.wispurl;
-        await connection[setT]('/e7px/index.mjs', [o]);
+        await withTimeout(connection[setT]('/e7px/index.mjs', [o]), 9000, 'Wisp transport setup');
         log('transport set: wisp (/e7px)', store.wispurl);
         reportTransport('Wisp', 'Wisp');
         transportReady = true;
@@ -1105,14 +1614,14 @@
       } catch (e1) {
         try {
           var o2 = {}; o2[wispKey] = store.wispurl;
-          await connection[setT]('/l9cx/index.mjs', [o2]);
+          await withTimeout(connection[setT]('/l9cx/index.mjs', [o2]), 9000, 'Wisp fallback setup');
           log('transport set: wisp fallback (/l9cx)', store.wispurl);
           reportTransport('Wisp fallback', 'Wisp fallback');
           transportReady = true;
           return;
         } catch (e2) {
           try {
-            await connection[setT]('/baremod/index.mjs', [store.bareurl]);
+            await withTimeout(connection[setT]('/baremod/index.mjs', [store.bareurl]), 9000, 'Bare transport setup');
             log('transport set: standard Bare HTTP (/baremod)', store.bareurl);
             reportTransport('Bare HTTP', 'Bare transport');
             transportReady = true;
@@ -1121,11 +1630,11 @@
             if (i >= 7) {
               try {
                 if (useHttpBridgeWsOnly) {
-                  await connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto']);
+                  await withTimeout(connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto']), 9000, 'HTTP hybrid fallback setup');
                   log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge fallback for WebSockets')), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
                   reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback'));
                 } else {
-                  await connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto']);
+                  await withTimeout(connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto']), 9000, 'HTTP bridge fallback setup');
                   log('transport set: HTTP bridge' + (useLongPollWs ? ' + HTTP long polling (direct)' : (useSseWs ? ' + SSE → HTTP polling fallback' : '')) + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });
                   reportTransport('HTTP bridge fallback', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback'));
                 }
@@ -1300,17 +1809,28 @@
     }
   });
 
+  // The WebRTC probe runs inside the Scramjet page context, so relay its
+  // structured events through this embed to the workspace diagnostics panel.
+  // Restrict this relay to the probe's source; page postMessage traffic must
+  // never be forwarded wholesale.
+  window.addEventListener('message', function (event) {
+    var data = event.data || {};
+    if (data.type === 'nexus-diagnostic' && data.source === 'WebRTC monitor') {
+      try { window.parent.postMessage(data, '*'); } catch (_) {}
+    }
+  });
+
   async function sendConfigAndWait() {
-    await window.__nexusIdbReady;
+    await withTimeout(window.__nexusIdbReady, 8000, 'Scramjet database setup');
     window.__nexusSwConfigReady = false;
     log('sendConfigAndWait() -> engine.init()');
-    await engine.init();
+    await withTimeout(engine.init(), 8000, 'Scramjet engine initialization');
     log('engine.init() returned; waiting for SW config acknowledgment');
     var ok = await waitForConfigAck(10000);
     if (!ok) {
       warn('config ack failed, retrying engine.init() once');
       // One retry — covers a slow-starting SW thread
-      await engine.init();
+      await withTimeout(engine.init(), 8000, 'Scramjet engine initialization retry');
       ok = await waitForConfigAck(10000);
     }
     window.__nexusSwConfigReady = !!ok;
@@ -1325,12 +1845,14 @@
       // Direct embed loads can race the migration IIFE above. Finish cleanup
       // before registering so an old or half-installed worker is not selected.
       if (window.__nexusSwMigration) await window.__nexusSwMigration;
+      setStatus('Starting browser engine…');
+      transportPhase('startup-phase', { phase: 'service-worker-registration', build: window.__nexusSwBuild });
 
       // Register SW first and wait for it to be active
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register('/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'math-v5-sw-port-handoff-2'), {
+      var reg = await navigator.serviceWorker.register('/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'math-v5-transport-startup-timeout-1'), {
         updateViaCache: 'none',
         scope: '/',
       });
@@ -1347,23 +1869,31 @@
         if (sessionStorage.getItem(installRetryMarker) !== '1') {
           sessionStorage.setItem(installRetryMarker, '1');
           location.reload();
-          await new Promise(function () {});
+          await new Promise(function (resolve) { setTimeout(resolve, 4000); });
         }
         throw error;
       }
       log('SW active');
+      setStatus('Starting transport…');
+      transportPhase('startup-phase', { phase: 'service-worker-active', scope: reg.scope }, 'success');
 
       // clients.claim() should control the current embed without a manual
       // hard reload. Give controllerchange time to arrive; if it does not,
       // reload this embed once so /math/... is not sent to the static host.
       var controlled = await waitForServiceWorkerControl(5000);
       if (!controlled) {
+        transportPhase('service-worker-control-timeout', {
+          timeoutMs: 5000,
+          controller: navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
+        }, 'error');
         var reloadMarker = 'nexus-sw-control-reload-' + (window.__nexusSwBuild || 'current');
         if (sessionStorage.getItem(reloadMarker) !== '1') {
           sessionStorage.setItem(reloadMarker, '1');
           log('SW active but page is not controlled; reloading embed once');
           location.reload();
-          await new Promise(function () {});
+          // A reload normally ends this document. If an embedding environment
+          // suppresses it, do not leave the status stuck forever.
+          await new Promise(function (resolve) { setTimeout(resolve, 4000); });
         }
         throw new Error('service worker is active but this page is not controlled');
       }
@@ -1373,10 +1903,14 @@
       // Install the transport before sending config. The SW can issue an
       // early proxied fetch during startup; doing this afterward caused the
       // console error "there are no bare clients" and broke WebSockets.
+      transportPhase('startup-phase', { phase: 'transport-negotiation' });
       await waitForTransport();
+      transportPhase('startup-phase', { phase: 'transport-ready' }, 'success');
+      setStatus('Preparing page…');
 
       // Send config and wait for the SW's real acknowledgment — not just
       // that engine.init() resolved, but that _engine.config is confirmed set.
+      transportPhase('startup-phase', { phase: 'scramjet-config' });
       var acked = await sendConfigAndWait();
       if (!acked) {
         warn('SW did not acknowledge config in time — proceeding anyway, first request may 503 and retry.');
@@ -1446,7 +1980,12 @@
       await ensureReady();
     } catch (e) {
       err('ensureReady() rejected — transport setup failed', e);
-      window.__nexusDiagnostic('transport-failed', { url: url, message: e && e.message ? e.message : String(e) }, 'error');
+      window.__nexusDiagnostic('transport-failed', {
+        url: url,
+        phase: e && e.phase ? e.phase : 'startup',
+        timeoutMs: e && e.timeoutMs ? e.timeoutMs : null,
+        message: e && e.message ? e.message : String(e),
+      }, 'error');
       setStatus('Transport failed — try refreshing');
       window.parent.postMessage({ type: 'nexus-error', message: e.message }, '*');
       return;
@@ -1478,13 +2017,18 @@
       // contextInit also fires for nested documents used by sites for
       // sign-in, APIs, and media. They are not top-level URL navigation and
       // must not trigger the embed restriction or replace the address bar.
-      log('ignoring nested contextInit navigation event');
+      installWebRtcMonitor(e && e.window ? e.window : thisFrame.frame.contentWindow, e);
+      log('contextInit instrumentation installed');
     });
 
     thisFrame.frame.addEventListener('load', function () {
       if (thisFrame !== frame) { log('ignoring load event from superseded frame'); return; }
       try {
         watchProxiedDocument(thisFrame.frame, url);
+        // This is a fallback for pages whose runtime emits contextInit before
+        // the frame listener is attached. It is idempotent and normally does
+        // nothing because the early probe marker is already present.
+        installWebRtcMonitor(thisFrame.frame.contentWindow, null);
         var realUrl = engine.decodeUrl(thisFrame.frame.contentWindow.location.href);
         var title   = thisFrame.frame.contentDocument.title || '';
         if (realUrl) reportNav(realUrl, title);

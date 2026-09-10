@@ -26,7 +26,7 @@
     try { if (a?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
     console.debug(...args);
   }
-  async function c() {
+  async function c(attempt = 0) {
     const e = (await self.clients.matchAll({ type: 'window', includeUncontrolled: !0 })).map(async (e) => {
         const t = await (function (e) {
           let t = new MessageChannel();
@@ -44,13 +44,16 @@
       t = Promise.race([Promise.any(e), new Promise((e, t) => setTimeout(t, 1e3, new TypeError('timeout')))]);
     try {
       return await t;
-    } catch (e) {
-      if (e instanceof AggregateError)
+    } catch (error) {
+      if (error instanceof AggregateError)
         throw (
           console.error('bare-mux: failed to get a bare-mux SharedWorker MessagePort as all clients returned an invalid MessagePort.'),
           new Error('All clients returned an invalid MessagePort.')
         );
-      return (nexusMuxDebug('bare-mux: failed to get a bare-mux SharedWorker MessagePort within 1s, retrying'), await c());
+      if (attempt >= 4) {
+        throw new Error('BareMux SharedWorker port unavailable after 5 attempts');
+      }
+      return (nexusMuxDebug('bare-mux: failed to get a SharedWorker MessagePort within 1s; retrying'), await c(attempt + 1));
     }
   }
   function i(e) {
@@ -131,15 +134,18 @@
         }
       }
     }
-    async sendMessage(e, t) {
+    async sendMessage(e, t, retryCount = 0) {
       this.port instanceof Promise && (this.port = await this.port);
       try {
         await i(this.port);
       } catch {
+        if (retryCount >= 4) {
+          throw new Error('BareMux SharedWorker ping failed after 5 attempts');
+        }
         return (
           nexusMuxDebug('bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead.'),
           this.createChannel(),
-          await this.sendMessage(e, t)
+          await this.sendMessage(e, t, retryCount + 1)
         );
       }
       const r = new MessageChannel(),

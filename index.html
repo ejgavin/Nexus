@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v7"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v9-diagnostics-visible-1"/>
   <script src="/config.js"></script>
   <script>
     // Migrate away from an older root-scoped Nexus worker automatically.
     // Current installations are kept intact so a normal worker startup race
     // cannot be turned into a permanent "installing" state.
-    window.__nexusSwBuild = 'math-v5-sw-port-handoff-2';
+    window.__nexusSwBuild = 'math-v5-transport-startup-timeout-2';
     window.__nexusSwMigration = (async function () {
       try {
         var registrations = await Promise.race([
@@ -40,13 +40,13 @@
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
-  <script src="/m4thx/index.js?build=workspace-v3-port-handoff-1"></script>
+  <script src="/m4thx/index.js?build=workspace-v4-startup-timeout-1"></script>
   <script>
     try {
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-sw-port-handoff-2';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-transport-startup-timeout-2';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       var rootQuery = new URLSearchParams(location.search);
       var rootNoTransportSelection = !rootQuery.has('httpbridge') && !rootQuery.has('httpbridgews') && !rootQuery.has('transport');
@@ -69,12 +69,21 @@
         (rootNoTransportSelection && localStorage.getItem('nexus-httpbridge-ws-setting') !== '0'));
       var rootSseWs = rootHttpBridge && !rootLongPollWs && rootSsePreference;
       var rootWispFirst = rootWsOnly && rootQuery.get('wispfirst') !== '0' && (rootQuery.get('wispfirst') === '1' || localStorage.getItem('nexus-wisp-first-setting') === '1');
-      var rootTransport = rootWsOnly ? '/hybrid/index.mjs?build=math-v5-clean-1' : (rootHttpBridge ? '/httpbridge/index.mjs?build=math-v5-longpoll-1' : '/baremod/index.mjs');
+      var rootTransport = rootWsOnly ? '/hybrid/index.mjs?build=math-v5-clean-3' : (rootHttpBridge ? '/httpbridge/index.mjs?build=math-v5-longpoll-2' : '/baremod/index.mjs');
       var rootArgs = rootWsOnly
         ? [_CONFIG.wispurl, _CONFIG.bareurl, _CONFIG.bridgeurl, rootLongPollWs ? '' : (rootSseWs ? _CONFIG.ssebridgeurl : ''), rootLongPollWs ? _CONFIG.pollbridgeurl : (rootSseWs ? _CONFIG.pollbridgeurl : ''), rootWispFirst ? 'wisp-first' : 'bare-first', rootLongPollWs ? 'poll-only' : 'auto']
         : (rootHttpBridge ? [_CONFIG.bridgeurl, rootLongPollWs ? '' : (rootSseWs ? _CONFIG.ssebridgeurl : ''), rootLongPollWs ? _CONFIG.pollbridgeurl : (rootSseWs ? _CONFIG.pollbridgeurl : ''), rootLongPollWs ? 'poll-only' : 'auto'] : [_CONFIG.bareurl]);
+      function rootWithTimeout(promise, timeoutMs) {
+        var timer;
+        return Promise.race([
+          Promise.resolve(promise),
+          new Promise(function (_, reject) {
+            timer = setTimeout(function () { reject(new Error('root BareMux setup timed out after ' + timeoutMs + 'ms')); }, timeoutMs);
+          })
+        ]).then(function (value) { clearTimeout(timer); return value; }, function (error) { clearTimeout(timer); throw error; });
+      }
       window.__nexusMuxTransportReady = Promise.resolve(window.__nexusSwMigration).then(function () {
-        return window.__nexusMuxHandshake.setTransport(rootTransport, rootArgs);
+        return rootWithTimeout(window.__nexusMuxHandshake.setTransport(rootTransport, rootArgs), 11000);
       })
         .then(function () {
           if (localStorage.getItem('nexus-scramjet-logs') === '1') {
@@ -365,6 +374,10 @@
       </button>
       <button class="btn" id="bhome" title="Home">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      </button>
+      <button class="btn nexus-tool-button nexus-diagnostics-trigger" id="nexus-diagnostics-button" title="Connection diagnostics" aria-label="Connection diagnostics">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.2-6 4.1 12 2.1-6H21"/></svg>
+        <span id="nexus-diagnostics-label">Diagnostics</span>
       </button>
       <button class="btn" id="bfs" title="Fullscreen">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
@@ -1016,7 +1029,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-config-recovery-1');
+      params.push('build=math-v5-transport-startup-timeout-2');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
@@ -1285,6 +1298,6 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="/nexus-enhancements.js?build=workspace-v7"></script>
+<script src="/nexus-enhancements.js?build=workspace-v9-diagnostics-visible-1"></script>
 </body>
 </html>

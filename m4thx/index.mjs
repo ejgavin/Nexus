@@ -35,7 +35,7 @@ function muxDebug(...args) {
 function muxWarn(message, details) {
   console.warn('%c[Nexus:mux]', 'color:#f97316;font-weight:700', new Date().toISOString(), message, details || '');
 }
-async function c() {
+async function c(attempt = 0) {
   const e = (await self.clients.matchAll({ type: 'window', includeUncontrolled: !0 })).map(async (e) => {
       const t = await (function (e) {
         let t = new MessageChannel();
@@ -62,7 +62,10 @@ async function c() {
     // This is normally a short startup race. Keep it out of the default
     // warning channel because recursive retries otherwise flood the console.
     muxDebug('[Nexus:mux] SharedWorker port not ready after 1s; retrying');
-    return await c();
+    if (attempt >= 4) {
+      throw new Error('BareMux SharedWorker port unavailable after 5 attempts');
+    }
+    return await c(attempt + 1);
   }
 }
 function i(e) {
@@ -143,15 +146,18 @@ class p {
       }
     }
   }
-  async sendMessage(e, t) {
+  async sendMessage(e, t, retryCount = 0) {
     this.port instanceof Promise && (this.port = await this.port);
     try {
       await i(this.port);
     } catch {
+      if (retryCount >= 4) {
+        throw new Error('BareMux SharedWorker ping failed after 5 attempts');
+      }
       return (
         muxDebug('[Nexus:mux] worker ping timed out; recreating the port'),
         this.createChannel(),
-        await this.sendMessage(e, t)
+        await this.sendMessage(e, t, retryCount + 1)
       );
     }
     const r = new MessageChannel(),

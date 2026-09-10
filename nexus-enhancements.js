@@ -8,7 +8,7 @@
   var CLOSED_KEY = 'nexus-closed-tabs-v1';
   var GROUPS_KEY = 'nexus-tab-groups-v1';
   var ADS_TOTAL_KEY = 'nexus-ads-blocked-total-v1';
-  var MAX_DIAGNOSTICS = 160;
+  var MAX_DIAGNOSTICS = 240;
   var saveTimer = 0;
   var activeMenuTab = null;
   var diagnosticsByTab = new WeakMap();
@@ -133,6 +133,7 @@
   function injectUi() {
     var buttons = document.querySelector('#bar .btns');
     if (!buttons) return;
+    if (document.getElementById('nexus-diagnostics')) return;
 
     var tabButton = svgButton('nexus-tab-manager-button', 'Search and manage tabs', icons.tabs);
     var adButton = svgButton('nexus-ad-button', 'Ad blocker', icons.shield, 'nexus-ad-button');
@@ -140,9 +141,14 @@
     adCount.className = 'nexus-tool-count';
     adCount.textContent = '0';
     adButton.appendChild(adCount);
-    var diagnosticsButton = svgButton('nexus-diagnostics-button', 'Connection diagnostics', icons.pulse);
-    diagnosticsButton.classList.add('nexus-diagnostics-trigger');
-    diagnosticsButton.innerHTML = icons.pulse + '<span id="nexus-diagnostics-label">Diagnostics</span>';
+    var diagnosticsButton = document.getElementById('nexus-diagnostics-button');
+    if (!diagnosticsButton) {
+      diagnosticsButton = svgButton('nexus-diagnostics-button', 'Connection diagnostics', icons.pulse);
+      diagnosticsButton.classList.add('nexus-diagnostics-trigger');
+      diagnosticsButton.innerHTML = icons.pulse + '<span id="nexus-diagnostics-label">Diagnostics</span>';
+    } else {
+      diagnosticsButton.classList.add('nexus-tool-button', 'nexus-diagnostics-trigger');
+    }
     buttons.insertBefore(tabButton, buttons.firstChild);
     buttons.insertBefore(adButton, tabButton.nextSibling);
     buttons.insertBefore(diagnosticsButton, adButton.nextSibling);
@@ -178,6 +184,8 @@
       '<div class="nexus-diagnostic-grid">' +
         '<article><span>Page transport</span><strong id="nexus-diag-http">—</strong></article>' +
         '<article><span>WebSockets</span><strong id="nexus-diag-ws">Idle</strong></article>' +
+        '<article><span>WebRTC media</span><strong id="nexus-diag-webrtc">Not used</strong></article>' +
+        '<article><span>ICE path</span><strong id="nexus-diag-ice">—</strong></article>' +
         '<article><span>Last status</span><strong id="nexus-diag-status">—</strong></article>' +
         '<article><span>Avg. latency</span><strong id="nexus-diag-latency">—</strong></article>' +
       '</div>' +
@@ -188,10 +196,15 @@
           '<div class="nexus-timeline-head"><span>Recent activity</span><button id="nexus-copy-diagnostics">Copy report</button></div>' +
           '<div id="nexus-diagnostic-timeline" class="nexus-timeline"><div class="nexus-empty">Open a page to begin monitoring.</div></div>' +
         '</details>' +
-        '<details class="nexus-diagnostics-section">' +
+        '<details class="nexus-diagnostics-section" open>' +
           '<summary><span>Transport</span><b id="nexus-diag-transport-count">0</b></summary>' +
           '<div class="nexus-timeline-head"><span>Route and connection changes</span></div>' +
           '<div id="nexus-transport-timeline" class="nexus-timeline"><div class="nexus-empty">No transport changes yet.</div></div>' +
+        '</details>' +
+        '<details class="nexus-diagnostics-section nexus-webrtc-section" open>' +
+          '<summary><span>WebRTC detail</span><b id="nexus-diag-webrtc-count">0</b></summary>' +
+          '<div class="nexus-webrtc-summary" id="nexus-webrtc-summary">No RTCPeerConnection has been observed.</div>' +
+          '<pre id="nexus-webrtc-details" class="nexus-webrtc-details">Waiting for a proxied page to create an RTCPeerConnection.</pre>' +
         '</details>' +
       '</div>';
     document.body.appendChild(diagnosticsPanel);
@@ -201,7 +214,7 @@
       var diagnosticsLauncher = document.createElement('button');
       diagnosticsLauncher.id = 'nexus-open-diagnostics';
       diagnosticsLauncher.type = 'button';
-      diagnosticsLauncher.innerHTML = icons.pulse + '<span><b>Open live diagnostics</b><small id="nexus-settings-transport">View transport, requests, WebSockets, and latency</small></span>';
+      diagnosticsLauncher.innerHTML = icons.pulse + '<span><b>Open live diagnostics</b><small id="nexus-settings-transport">View transport, requests, WebSockets, WebRTC, and latency</small></span>';
       advancedSettings.appendChild(diagnosticsLauncher);
       diagnosticsLauncher.addEventListener('click', function () {
         var settingsPanel = document.getElementById('settings-panel');
@@ -634,6 +647,7 @@
       diagnostics: [],
       stats: { completed: 0, failed: 0, latencyTotal: 0, lastStatus: '—', websocket: 'Idle', pageTransport: '', websocketTransport: '', pageTransportAt: 0, websocketTransportAt: 0 },
       requestStarts: Object.create(null),
+      webrtc: createWebRtcState(),
     };
   }
 
@@ -652,9 +666,10 @@
 
   function diagnosticTabForData(data) {
     var details = data && data.details || {};
-    if (details.url) {
+    var diagnosticUrl = details.pageUrl || details.url;
+    if (diagnosticUrl) {
       try {
-        var hostname = new URL(details.url).hostname;
+        var hostname = new URL(diagnosticUrl).hostname;
         var matches = api.getTabs().filter(function (tab) {
           try { return tab.url && new URL(tab.url).hostname === hostname; }
           catch (_) { return false; }
@@ -663,6 +678,218 @@
       } catch (_) {}
     }
     return api.getActiveTab();
+  }
+
+  function createWebRtcState() {
+    return {
+      support: 'unknown',
+      hook: 'unknown',
+      peersCreated: 0,
+      peersClosed: 0,
+      activePeers: 0,
+      connectedPeers: 0,
+      failedPeers: 0,
+      lastPeerId: '',
+      lastApi: '',
+      connectionState: '—',
+      iceConnectionState: '—',
+      iceGatheringState: '—',
+      signalingState: '—',
+      candidateCounts: { host: 0, srflx: 0, relay: 0, prflx: 0, other: 0 },
+      protocolCounts: { udp: 0, tcp: 0, tls: 0, other: 0 },
+      candidateErrors: 0,
+      mediaTracks: 0,
+      dataChannels: 0,
+      bytesReceived: 0,
+      bytesSent: 0,
+      packetsReceived: 0,
+      packetsSent: 0,
+      packetsLost: 0,
+      mediaReceived: false,
+      selectedPair: null,
+      timeouts: 0,
+      mediaNoProgress: 0,
+      lastError: '',
+      lastEvent: '—',
+      lastEventAt: 0,
+      peerStates: Object.create(null),
+    };
+  }
+
+  function updateWebRtcState(diagnosticState, item) {
+    var eventName = String(item.event || '').toLowerCase().replace(/[._-]+/g, ' ');
+    if (!/webrtc|ice candidate|peer connection/.test(eventName)) return;
+    var rtc = diagnosticState.webrtc;
+    var details = item.details || {};
+    rtc.lastEvent = item.event;
+    rtc.lastEventAt = item.at;
+    var peerId = String(details.peerId || '');
+    var peer = peerId ? (rtc.peerStates[peerId] || (rtc.peerStates[peerId] = { active: false, failed: false, candidates: {}, protocols: {} })) : null;
+    if (peer) {
+      peer.lastEvent = item.event;
+      peer.lastEventAt = item.at;
+      peer.api = details.api || peer.api || '';
+      peer.pageUrl = details.pageUrl || peer.pageUrl || '';
+    }
+    if (eventName === 'page webrtc support') {
+      rtc.support = details.available ? 'available' : 'unavailable';
+      return;
+    }
+    if (eventName === 'page webrtc hook ready') {
+      rtc.hook = details.wrapped ? 'installed' : 'not installed';
+      return;
+    }
+    if (eventName.indexOf('peer created') >= 0) {
+      rtc.peersCreated += 1;
+      rtc.activePeers += 1;
+      rtc.lastPeerId = peerId;
+      rtc.lastApi = details.api || '';
+      if (peer) { peer.active = true; peer.createdAt = item.at; peer.config = details.config || null; }
+    }
+    if (eventName.indexOf('peer closed') >= 0) {
+      rtc.peersClosed += 1;
+      if (peer && peer.active) { peer.active = false; rtc.activePeers = Math.max(0, rtc.activePeers - 1); }
+      if (peer) peer.closedAt = item.at;
+    }
+    if (eventName.indexOf('ice candidate error') >= 0) {
+      rtc.candidateErrors += 1;
+      rtc.lastError = details.errorText || ('ICE error ' + (details.errorCode || 'unknown'));
+      if (peer) peer.candidateErrors = (peer.candidateErrors || 0) + 1;
+    }
+    if (eventName.indexOf('peer constructor failed') >= 0 || eventName.indexOf('hook failed') >= 0 || eventName.indexOf('stats failed') >= 0) {
+      rtc.failedPeers += eventName.indexOf('peer constructor failed') >= 0 ? 1 : 0;
+      rtc.lastError = details.error && (details.error.message || details.error.name) || details.message || item.event;
+    }
+    if (eventName.indexOf('connection timeout') >= 0 || eventName.indexOf('media no progress') >= 0) {
+      if (eventName.indexOf('media no progress') >= 0) rtc.mediaNoProgress += 1;
+      else rtc.timeouts += 1;
+      rtc.failedPeers += 1;
+      rtc.lastError = details.reason || item.event;
+      if (peer) { peer.timedOut = eventName.indexOf('connection timeout') >= 0; peer.mediaNoProgress = eventName.indexOf('media no progress') >= 0; }
+    }
+    if (eventName.indexOf('ice candidate') >= 0 && eventName.indexOf('error') < 0 && eventName.indexOf('gathering complete') < 0) {
+      var candidate = details.candidate || {};
+      var kind = String(candidate.candidateType || 'other').toLowerCase();
+      kind = Object.prototype.hasOwnProperty.call(rtc.candidateCounts, kind) ? kind : 'other';
+      rtc.candidateCounts[kind] += 1;
+      var protocol = String(candidate.protocol || 'other').toLowerCase();
+      protocol = Object.prototype.hasOwnProperty.call(rtc.protocolCounts, protocol) ? protocol : 'other';
+      rtc.protocolCounts[protocol] += 1;
+      rtc.lastPeerId = peerId || rtc.lastPeerId;
+      if (peer) {
+        peer.candidates[kind] = (peer.candidates[kind] || 0) + 1;
+        peer.protocols[protocol] = (peer.protocols[protocol] || 0) + 1;
+      }
+    }
+    if (/icegatheringstatechange|iceconnectionstatechange|connectionstatechange|signalingstatechange/.test(eventName)) {
+      rtc.connectionState = details.connectionState || rtc.connectionState;
+      rtc.iceConnectionState = details.iceConnectionState || rtc.iceConnectionState;
+      rtc.iceGatheringState = details.iceGatheringState || rtc.iceGatheringState;
+      rtc.signalingState = details.signalingState || rtc.signalingState;
+      if (peer) {
+        peer.connectionState = rtc.connectionState;
+        peer.iceConnectionState = rtc.iceConnectionState;
+        peer.iceGatheringState = rtc.iceGatheringState;
+        peer.signalingState = rtc.signalingState;
+        if (rtc.connectionState === 'connected' || rtc.connectionState === 'completed' || rtc.iceConnectionState === 'connected' || rtc.iceConnectionState === 'completed') peer.connected = true;
+        if ((rtc.connectionState === 'failed' || rtc.iceConnectionState === 'failed') && !peer.failed) { peer.failed = true; rtc.failedPeers += 1; }
+      }
+      rtc.connectedPeers = Object.keys(rtc.peerStates).filter(function (id) { return rtc.peerStates[id].connected && rtc.peerStates[id].active; }).length;
+    }
+    if (eventName.indexOf('track') >= 0) {
+      rtc.mediaTracks += 1;
+      if (peer) peer.mediaTracks = (peer.mediaTracks || 0) + 1;
+    }
+    if (eventName.indexOf('datachannel') >= 0) {
+      rtc.dataChannels += 1;
+      if (peer) peer.dataChannels = (peer.dataChannels || 0) + 1;
+    }
+    if (eventName.indexOf('stats') >= 0 && details.bytesReceived != null) {
+      rtc.bytesReceived = Number(details.bytesReceived) || 0;
+      rtc.bytesSent = Number(details.bytesSent) || 0;
+      rtc.packetsReceived = Number(details.packetsReceived) || 0;
+      rtc.packetsSent = Number(details.packetsSent) || 0;
+      rtc.packetsLost = Number(details.packetsLost) || 0;
+      rtc.mediaReceived = !!details.mediaReceived;
+      rtc.selectedPair = details.selectedPair || null;
+      rtc.lastPeerId = peerId || rtc.lastPeerId;
+      if (peer) {
+        peer.bytesReceived = rtc.bytesReceived;
+        peer.bytesSent = rtc.bytesSent;
+        peer.packetsLost = rtc.packetsLost;
+        peer.mediaReceived = rtc.mediaReceived;
+        peer.selectedPair = rtc.selectedPair;
+      }
+    }
+  }
+
+  function webRtcReport(rtc) {
+    if (!rtc) return {};
+    return {
+      support: rtc.support,
+      hook: rtc.hook,
+      peersCreated: rtc.peersCreated,
+      peersClosed: rtc.peersClosed,
+      activePeers: rtc.activePeers,
+      connectedPeers: rtc.connectedPeers,
+      failedPeers: rtc.failedPeers,
+      lastPeerId: rtc.lastPeerId,
+      lastApi: rtc.lastApi,
+      states: {
+        connection: rtc.connectionState,
+        iceConnection: rtc.iceConnectionState,
+        iceGathering: rtc.iceGatheringState,
+        signaling: rtc.signalingState,
+      },
+      candidateCounts: rtc.candidateCounts,
+      protocolCounts: rtc.protocolCounts,
+      candidateErrors: rtc.candidateErrors,
+      mediaTracks: rtc.mediaTracks,
+      dataChannels: rtc.dataChannels,
+      bytesReceived: rtc.bytesReceived,
+      bytesSent: rtc.bytesSent,
+      packetsReceived: rtc.packetsReceived,
+      packetsSent: rtc.packetsSent,
+      packetsLost: rtc.packetsLost,
+      mediaReceived: rtc.mediaReceived,
+      selectedPair: rtc.selectedPair,
+      timeouts: rtc.timeouts,
+      mediaNoProgress: rtc.mediaNoProgress,
+      lastError: rtc.lastError,
+      lastEvent: rtc.lastEvent,
+      lastEventAt: rtc.lastEventAt,
+      peers: Object.keys(rtc.peerStates).map(function (id) {
+        var peer = rtc.peerStates[id];
+        return {
+          peerId: id,
+          api: peer.api || '',
+          active: !!peer.active,
+          createdAt: peer.createdAt || 0,
+          closedAt: peer.closedAt || 0,
+          states: {
+            connection: peer.connectionState || '—',
+            iceConnection: peer.iceConnectionState || '—',
+            iceGathering: peer.iceGatheringState || '—',
+            signaling: peer.signalingState || '—',
+          },
+          config: peer.config || null,
+          candidates: peer.candidates || {},
+          protocols: peer.protocols || {},
+          candidateErrors: peer.candidateErrors || 0,
+          mediaTracks: peer.mediaTracks || 0,
+          dataChannels: peer.dataChannels || 0,
+          bytesReceived: peer.bytesReceived || 0,
+          bytesSent: peer.bytesSent || 0,
+          packetsLost: peer.packetsLost || 0,
+          mediaReceived: !!peer.mediaReceived,
+          selectedPair: peer.selectedPair || null,
+          timedOut: !!peer.timedOut,
+          mediaNoProgress: !!peer.mediaNoProgress,
+          lastEvent: peer.lastEvent || '—',
+          lastEventAt: peer.lastEventAt || 0,
+        };
+      }),
+    };
   }
 
   function addDiagnostic(raw, tab) {
@@ -674,6 +901,7 @@
     diagnostics.unshift(item);
     if (diagnostics.length > MAX_DIAGNOSTICS) diagnostics.length = MAX_DIAGNOSTICS;
     var details = item.details || {};
+    updateWebRtcState(diagnosticState, item);
     var eventName = item.event.toLowerCase();
     var canonicalEvent = eventName.replace(/[._-]+/g, ' ');
     var requestKey = details.requestId || [item.source, details.method || '', details.url || ''].join('|');
@@ -759,8 +987,9 @@
   function isTransportDiagnostic(item) {
     var event = String(item && item.event || '').toLowerCase().replace(/[._-]+/g, ' ');
     var source = String(item && item.source || '').toLowerCase();
-    if (/transport changed|transport ready|transport route|transport active/.test(event)) return true;
+    if (/transport changed|transport ready|transport route|transport active|transport negotiation|transport unavailable|startup phase|service worker (?:registration|active|control)/.test(event)) return true;
     if (/websocket|socket|event stream/.test(event)) return true;
+    if (/webrtc|ice candidate|peer connection/.test(event) || /webrtc/.test(source)) return true;
     if (/^(?:constructed|init|meta)\b/.test(event)) return true;
     if (/fallback|switched|recovered|retry cooldown/.test(event) && /hybrid|transport/.test(source)) return true;
     return false;
@@ -774,7 +1003,24 @@
     }
     element.innerHTML = items.slice(0, 40).map(function (item) {
       var details = item.details || {};
-      var supporting = details.url ? shortUrl(details.url) : (details.from && details.to ? details.from + ' → ' + details.to : (details.to || details.selected || (details.status ? 'Status ' + details.status : item.source)));
+      var event = String(item.event || '').toLowerCase();
+      var supporting;
+      if (/webrtc|ice candidate|peer connection/.test(event)) {
+        var candidate = details.candidate || {};
+        var pair = details.selectedPair || {};
+        var local = pair.localCandidate || {};
+        var remote = pair.remoteCandidate || {};
+        if (/candidate error/.test(event)) supporting = details.errorText || ('ICE error ' + (details.errorCode || 'unknown'));
+        else if (/ice candidate/.test(event) && !/gathering complete/.test(event)) supporting = [candidate.candidateType || 'candidate', candidate.protocol || '?', candidate.port || ''].filter(Boolean).join(' · ');
+        else if (/stats/.test(event)) supporting = 'in ' + (Number(details.bytesReceived) || 0) + ' B · out ' + (Number(details.bytesSent) || 0) + ' B' + (local.type || remote.type ? ' · ' + (local.type || '?') + '/' + (remote.type || '?') : '');
+        else if (/statechange|timeout|no progress/.test(event)) supporting = [details.connectionState, details.iceConnectionState, details.signalingState].filter(Boolean).join(' · ') || details.reason || item.source;
+        else if (/peer created/.test(event)) supporting = (details.config && details.config.iceTransportPolicy ? 'policy ' + details.config.iceTransportPolicy : '') + (details.peerId ? ' · ' + details.peerId : '');
+        else supporting = details.reason || details.peerId || item.source;
+      } else {
+        supporting = /startup phase/.test(event) ? ('Phase: ' + (details.phase || 'unknown')) :
+          (/transport negotiation|service worker control|transport unavailable|transport failed/.test(event) ? (details.message || details.phase || details.mode || item.source) :
+          (details.url ? shortUrl(details.url) : (details.from && details.to ? details.from + ' → ' + details.to : (details.to || details.selected || (details.status ? 'Status ' + details.status : item.source)))));
+      }
       return '<article class="' + escapeHtml(item.level) + '"><i></i><div><strong>' + escapeHtml(readableEvent(item.event)) + '</strong><small>' + escapeHtml(supporting) + '</small></div><time>' + new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '</time></article>';
     }).join('');
   }
@@ -784,6 +1030,7 @@
     var diagnosticState = diagnosticStateFor(activeTab);
     var diagnostics = diagnosticState.diagnostics;
     var requestStats = diagnosticState.stats;
+    var rtc = diagnosticState.webrtc;
     var requestDiagnostics = diagnostics.filter(function (item) { return !isTransportDiagnostic(item); });
     var transportDiagnostics = diagnostics.filter(isTransportDiagnostic);
     var state = api.getTransportState();
@@ -803,6 +1050,19 @@
     if (settingsTransport) settingsTransport.textContent = 'Pages: ' + pageTransport + ' · WebSockets: ' + wsTransport;
     var http = document.getElementById('nexus-diag-http'); if (http) http.textContent = pageTransport;
     var ws = document.getElementById('nexus-diag-ws'); if (ws) ws.textContent = requestStats.websocket === 'Idle' ? wsTransport : wsTransport + ' · ' + requestStats.websocket;
+    var rtcStatus = 'Not used';
+    if (rtc.support === 'unavailable') rtcStatus = 'Unavailable';
+    else if (rtc.failedPeers > 0 || rtc.timeouts > 0) rtcStatus = rtc.mediaReceived ? 'Recovered' : 'Issue detected';
+    else if (rtc.mediaReceived) rtcStatus = 'Media flowing';
+    else if (rtc.connectedPeers > 0 || rtc.connectionState === 'connected' || rtc.iceConnectionState === 'completed') rtcStatus = 'Connected · no media';
+    else if (rtc.peersCreated > 0) rtcStatus = 'Negotiating';
+    var rtcEl = document.getElementById('nexus-diag-webrtc'); if (rtcEl) rtcEl.textContent = rtcStatus;
+    var iceEl = document.getElementById('nexus-diag-ice');
+    if (iceEl) {
+      var pair = rtc.selectedPair;
+      var path = pair && pair.localCandidate && pair.remoteCandidate ? String(pair.localCandidate.type || '?') + '/' + String(pair.remoteCandidate.type || '?') : 'No selected pair';
+      iceEl.textContent = String(rtc.iceConnectionState || '—') + ' · ' + path;
+    }
     var status = document.getElementById('nexus-diag-status'); if (status) status.textContent = String(requestStats.lastStatus);
     var latency = document.getElementById('nexus-diag-latency');
     if (latency) latency.textContent = requestStats.completed && requestStats.latencyTotal ? Math.round(requestStats.latencyTotal / requestStats.completed) + ' ms' : '—';
@@ -810,12 +1070,22 @@
     var failed = document.getElementById('nexus-diag-failed'); if (failed) failed.textContent = String(requestStats.failed);
     var requestCount = document.getElementById('nexus-diag-request-count'); if (requestCount) requestCount.textContent = String(requestDiagnostics.length);
     var transportCount = document.getElementById('nexus-diag-transport-count'); if (transportCount) transportCount.textContent = String(transportDiagnostics.length);
+    var rtcCount = document.getElementById('nexus-diag-webrtc-count'); if (rtcCount) rtcCount.textContent = String(transportDiagnostics.filter(function (item) { return /webrtc|ice candidate|peer connection/i.test(String(item.event || '') + ' ' + String(item.source || '')); }).length);
+    var rtcSummary = document.getElementById('nexus-webrtc-summary');
+    if (rtcSummary) {
+      var candidateTotal = Object.keys(rtc.candidateCounts).reduce(function (sum, key) { return sum + (Number(rtc.candidateCounts[key]) || 0); }, 0);
+      var protocolText = Object.keys(rtc.protocolCounts).filter(function (key) { return rtc.protocolCounts[key] > 0; }).map(function (key) { return key + ' ' + rtc.protocolCounts[key]; }).join(' · ') || 'none';
+      rtcSummary.textContent = rtc.peersCreated ? rtcStatus + ' · ' + rtc.peersCreated + ' peer' + (rtc.peersCreated === 1 ? '' : 's') + ' · ' + candidateTotal + ' ICE candidates · ' + protocolText : 'No RTCPeerConnection has been observed.';
+    }
+    var rtcDetails = document.getElementById('nexus-webrtc-details');
+    if (rtcDetails) rtcDetails.textContent = JSON.stringify(webRtcReport(rtc), null, 2);
     var health = document.getElementById('nexus-health');
     if (health) {
-      var bad = requestStats.failed > 0 && requestStats.failed >= Math.max(2, requestStats.completed / 4);
+      var rtcBad = rtc.timeouts > 0 || rtc.mediaNoProgress > 0 || rtc.candidateErrors > 0 || rtc.failedPeers > 0;
+      var bad = (requestStats.failed > 0 && requestStats.failed >= Math.max(2, requestStats.completed / 4)) || rtcBad;
       health.classList.toggle('bad', bad);
       health.querySelector('b').textContent = bad ? 'Issues detected' : (diagnostics.length ? 'Connection active' : 'Ready');
-      health.querySelector('small').textContent = bad ? 'Open the recent activity list for details' : pageTransport + ' · ' + wsTransport + ' for WebSockets';
+      health.querySelector('small').textContent = bad ? (rtcBad ? 'WebRTC has a timeout, ICE error, or no-media condition' : 'Open the recent activity list for details') : pageTransport + ' · ' + wsTransport + ' for WebSockets';
     }
     var timeline = document.getElementById('nexus-diagnostic-timeline');
     var transportTimeline = document.getElementById('nexus-transport-timeline');
@@ -826,11 +1096,13 @@
   function copyDiagnosticReport() {
     var diagnosticState = diagnosticStateFor(api.getActiveTab());
     var report = {
+      reportVersion: 3,
       generatedAt: new Date().toISOString(),
       page: api.getActiveTab() ? api.getActiveTab().url : '',
       transport: api.getTransportState(),
       stats: diagnosticState.stats,
-      events: diagnosticState.diagnostics.slice(0, 80),
+      webrtc: webRtcReport(diagnosticState.webrtc),
+      events: diagnosticState.diagnostics.slice(0, 160),
     };
     var text = JSON.stringify(report, null, 2);
     if (navigator.clipboard && navigator.clipboard.writeText) {
