@@ -73,17 +73,12 @@
         o.addEventListener('message', async (t) => {
           if ('getPort' === t.data.type && t.data.port) {
             nexusMuxLog('service worker requested a SharedWorker port');
-            // Never return a worker before the root page has selected its
-            // remote transport; otherwise its first request has no client.
-            if (globalThis.__nexusMuxTransportReady) {
-              try {
-                await globalThis.__nexusMuxTransportReady;
-                nexusMuxLog('transport ready; returning configured port');
-              } catch (error) {
-                console.error('%c[Nexus:mux]', 'color:#ef4444;font-weight:700', 'transport setup failed before port handoff', error);
-                return;
-              }
-            }
+            // Return the port immediately. The page's setTransport() call
+            // uses this same SharedWorker, so waiting for
+            // __nexusMuxTransportReady here creates a circular wait:
+            // setTransport waits for the port while the port responder waits
+            // for setTransport. The service worker can receive the transport
+            // configuration immediately after this handoff.
             const a = new r(e, 'bare-mux-worker');
             try { a.port.start(); } catch (_) {}
             s.call(t.data.port, a.port, [a.port]);

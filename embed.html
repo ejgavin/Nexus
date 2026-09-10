@@ -191,7 +191,7 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=workspace-v4-startup-timeout-1"></script>
+  <script src="/m4thx/index.js?build=workspace-v5-port-handoff-1"></script>
   <script src="/q9vx/sj.all.js"></script>
   <script src="/config.js"></script>
 </head>
@@ -1147,7 +1147,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-transport-startup-timeout-2';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-port-handoff-2';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
