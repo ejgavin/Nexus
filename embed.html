@@ -12,7 +12,7 @@
     // landing page. Remove only registrations that contain an old Nexus
     // worker. An in-progress current installation must be left alone so the
     // browser can finish it and claim the page normally.
-    window.__nexusSwBuild = 'math-v5-transport-startup-timeout-1';
+    window.__nexusSwBuild = 'math-v5-transport-startup-timeout-2';
     window.__nexusSwMigration = (async function () {
       try {
         // Do not unregister the current build while it is installing. A
@@ -1176,7 +1176,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-transport-startup-timeout-1';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-transport-startup-timeout-2';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -1852,10 +1852,25 @@
       // Change this identifier whenever transport code changes. Service
       // workers can otherwise keep an older 1k123.js alive after a Netlify
       // deployment, making the browser appear to ignore the HTTP bridge.
-      var reg = await navigator.serviceWorker.register('/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'math-v5-transport-startup-timeout-1'), {
-        updateViaCache: 'none',
-        scope: '/',
+      var registrationStartedAt = Date.now();
+      var reg;
+      transportPhase('service-worker-registration-start', {
+        build: window.__nexusSwBuild,
+        timeoutMs: 8000,
       });
+      try {
+        reg = await withTimeout(navigator.serviceWorker.register('/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'math-v5-transport-startup-timeout-2'), {
+          updateViaCache: 'none',
+          scope: '/',
+        }), 8000, 'service-worker registration');
+      } catch (error) {
+        transportPhase('service-worker-registration-failed', {
+          elapsedMs: Date.now() - registrationStartedAt,
+          timeoutMs: error && error.timeoutMs ? error.timeoutMs : null,
+          message: transportErrorDetails(error),
+        }, 'error');
+        throw error;
+      }
       log('SW registered', reg.scope);
       try {
         await waitForServiceWorkerActive(reg, 15000);
