@@ -693,6 +693,13 @@ self.addEventListener('fetch', function (event) {
   try {
     var url = new URL(event.request.url);
     if (isAppShellRequest(event.request, url)) {
+      // Let the browser load the workspace/embed document normally. Routing
+      // a same-origin navigation back through fetch(event.request) can fail
+      // in privacy-restricted profiles and turn a valid /embed.html load
+      // into a synthetic 502 before the app has even started. Scramjet still
+      // owns every /math/ request below; only the static shell navigation is
+      // intentionally left to the browser.
+      if (event.request.mode === 'navigate') return;
       event.respondWith(
         fetch(event.request).then(function (res) {
           // Firefox refuses to let a service worker respondWith() a
