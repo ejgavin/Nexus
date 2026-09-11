@@ -143,6 +143,12 @@
 .nexus-timeline time{color:#405a80;font-size:7.5px;margin-top:3px}
 .nexus-webrtc-summary{padding:9px 11px;border-top:1px solid rgba(90,150,255,.14);color:#7895bd;font-size:9.5px;line-height:1.45;white-space:normal}
 .nexus-webrtc-details{box-sizing:border-box;margin:0;padding:9px 11px 12px;border-top:1px solid rgba(90,150,255,.09);color:#7291bc;font:8px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow:auto;max-height:245px;scrollbar-width:thin;scrollbar-color:#233b63 transparent}
+.nexus-webrtc-prevention-status{margin:0 11px;padding:8px 9px;border:1px solid rgba(96,165,250,.2);border-radius:7px;background:rgba(59,126,246,.08);color:#a9c9f7;font-size:10px;font-weight:800;line-height:1.25}
+.nexus-webrtc-prevention-status.blocked,.nexus-webrtc-prevention-status.likely-network-block,.nexus-webrtc-prevention-status.negotiation-rejected,.nexus-webrtc-prevention-status.monitor-failed{border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.08);color:#fecaca}
+.nexus-webrtc-prevention-status.policy-limited,.nexus-webrtc-prevention-status.possible-interception{border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.08);color:#fde68a}
+.nexus-webrtc-prevention-status.not-blocked,.nexus-webrtc-prevention-status.recovered{border-color:rgba(34,197,94,.28);background:rgba(34,197,94,.07);color:#bbf7d0}
+.nexus-webrtc-prevention-summary{padding:8px 11px 9px;color:#7895bd;font-size:9px;line-height:1.45}
+.nexus-webrtc-prevention-evidence{box-sizing:border-box;margin:0;padding:9px 11px;border-top:1px solid rgba(90,150,255,.09);color:#91acd1;font:8px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow:auto;max-height:170px;scrollbar-width:thin;scrollbar-color:#233b63 transparent}
 #nexus-open-diagnostics{box-sizing:border-box;width:100%;min-height:48px;display:flex;align-items:center;gap:10px;margin-top:9px;padding:8px 10px;border:1px solid rgba(96,165,250,.2);border-radius:8px;background:rgba(37,99,235,.07);color:#88a7d3;text-align:left;cursor:pointer}
 #nexus-open-diagnostics:hover{border-color:rgba(96,165,250,.4);background:rgba(37,99,235,.13);color:#cfe1ff}
 #nexus-open-diagnostics>svg{width:17px;height:17px;flex:0 0 17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

@@ -379,6 +379,61 @@
             iceServers: serverSummary(config),
           };
         }
+        function policyState(policy, feature) {
+          if (!policy || typeof policy.allowsFeature !== 'function') return 'unknown';
+          try { return policy.allowsFeature(feature) ? 'allowed' : 'blocked'; }
+          catch (_) { return 'unknown'; }
+        }
+        function nativeFunction(fn) {
+          if (typeof fn !== 'function') return false;
+          try { return /\[native code\]/.test(Function.prototype.toString.call(fn)); }
+          catch (_) { return false; }
+        }
+        function environmentSummary() {
+          var doc = root.document;
+          var policy = doc && (doc.permissionsPolicy || doc.featurePolicy);
+          var protocol = '';
+          var origin = '';
+          var topLevel = false;
+          try { protocol = text(root.location && root.location.protocol, ''); } catch (_) {}
+          try { origin = text(root.location && root.location.origin, ''); } catch (_) {}
+          try { topLevel = root === root.top; } catch (_) { topLevel = false; }
+          var peerConstructor = root.RTCPeerConnection || root.webkitRTCPeerConnection;
+          var peerAvailable = typeof peerConstructor === 'function';
+          var peerIsNative = nativeFunction(peerConstructor);
+          return {
+            secureContext: typeof root.isSecureContext === 'boolean' ? root.isSecureContext : null,
+            protocol: protocol,
+            origin: origin,
+            topLevel: topLevel,
+            crossOriginIsolated: !!root.crossOriginIsolated,
+            visibilityState: text(doc && doc.visibilityState, 'unknown'),
+            hidden: !!(doc && doc.hidden),
+            api: {
+              RTCPeerConnection: typeof root.RTCPeerConnection === 'function',
+              webkitRTCPeerConnection: typeof root.webkitRTCPeerConnection === 'function',
+              getUserMedia: !!(root.navigator && root.navigator.mediaDevices && typeof root.navigator.mediaDevices.getUserMedia === 'function'),
+              getDisplayMedia: !!(root.navigator && root.navigator.mediaDevices && typeof root.navigator.mediaDevices.getDisplayMedia === 'function'),
+              nativeRTCPeerConnection: peerIsNative,
+              implementation: !peerAvailable ? 'missing' : (peerIsNative ? 'native' : 'non-native or overridden'),
+            },
+            permissionsPolicy: {
+              api: !!policy,
+              camera: policyState(policy, 'camera'),
+              microphone: policyState(policy, 'microphone'),
+              displayCapture: policyState(policy, 'display-capture'),
+            },
+          };
+        }
+        function errorSignal(error, operation) {
+          var name = text(error && error.name, 'Error');
+          var message = text(error && error.message, error);
+          var signal = 'operation rejected';
+          if (name === 'NotAllowedError' || name === 'SecurityError') signal = 'browser or permissions policy rejected ' + operation;
+          else if (name === 'NotSupportedError') signal = 'browser does not support ' + operation;
+          else if (name === 'OperationError' || name === 'NetworkError') signal = operation + ' failed during negotiation';
+          return { name: name, message: message, signal: signal, operation: operation };
+        }
         function post(event, details, level) {
           try {
             // A nested proxied iframe's parent is the proxied top page, not
@@ -462,7 +517,7 @@
             try {
               peer = Reflect.construct(Native, args, new.target || ObservedPeer);
             } catch (error) {
-              post('page.webrtc.peer-constructor-failed', { api: apiName, config: configSummary(config), error: errorDetails(error) }, 'error');
+              post('page.webrtc.peer-constructor-failed', { api: apiName, config: configSummary(config), error: errorDetails(error), blockingSignal: errorSignal(error, 'RTCPeerConnection construction') }, 'error');
               throw error;
             }
             var peerId = 'webrtc-' + now() + '-' + (++peerSequence);
@@ -615,7 +670,7 @@
                     var result;
                     try { result = nativeMethod.apply(peer, args); }
                     catch (error) {
-                      post('page.webrtc.' + name + '.failed', detail(Object.assign(methodSummary(name, args), { error: errorDetails(error) })), 'error');
+                      post('page.webrtc.' + name + '.failed', detail(Object.assign(methodSummary(name, args), { error: errorDetails(error), blockingSignal: errorSignal(error, name) })), 'error');
                       throw error;
                     }
                     if (result && typeof result.then === 'function') {
@@ -624,7 +679,7 @@
                         scheduleStats(100);
                         return value;
                       }, function (error) {
-                        post('page.webrtc.' + name + '.failed', detail(Object.assign(methodSummary(name, args), { error: errorDetails(error) })), 'error');
+                        post('page.webrtc.' + name + '.failed', detail(Object.assign(methodSummary(name, args), { error: errorDetails(error), blockingSignal: errorSignal(error, name) })), 'error');
                         throw error;
                       });
                     }
@@ -652,7 +707,7 @@
             });
             addListener('icecandidateerror', function (event) {
               state.candidateErrors++;
-              post('page.webrtc.ice-candidate-error', detail({ errorCode: safeRead(event, 'errorCode'), errorText: text(safeRead(event, 'errorText'), ''), url: text(safeRead(event, 'url'), ''), address: redactAddress(safeRead(event, 'address')), port: safeRead(event, 'port'), candidateErrors: state.candidateErrors }), 'warn');
+              post('page.webrtc.ice-candidate-error', detail({ errorCode: safeRead(event, 'errorCode'), errorText: text(safeRead(event, 'errorText'), ''), url: text(safeRead(event, 'url'), ''), address: redactAddress(safeRead(event, 'address')), port: safeRead(event, 'port'), candidateErrors: state.candidateErrors, blockingSignal: 'ICE server or network path rejected a candidate' }), 'warn');
             });
             ['icegatheringstatechange', 'iceconnectionstatechange', 'connectionstatechange', 'signalingstatechange'].forEach(function (name) {
               addListener(name, function () { stateEvent(name); scheduleStats(100); });
@@ -687,7 +742,7 @@
               var current = snapshot(peer);
               if (!state.closed && current.connectionState !== 'connected' && current.connectionState !== 'completed') {
                 state.timedOut = true;
-                post('page.webrtc.connection-timeout', detail({ timeoutMs: 20000, reason: 'connection state did not reach connected', candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts }), 'error');
+                post('page.webrtc.connection-timeout', detail({ timeoutMs: 20000, reason: 'connection state did not reach connected', candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts, blockingSignal: 'ICE negotiation did not reach connected; network filtering or unreachable ICE servers are possible' }), 'error');
               }
             }, 20000);
             state.mediaTimer = setTimeout(function () {
@@ -696,7 +751,7 @@
               var hasBytes = number(last.bytesReceived) > 0 || (last.inboundRtp && (number(last.inboundRtp.audio) > 0 || number(last.inboundRtp.video) > 0));
               if (!state.closed && (current.connectionState === 'connected' || current.iceConnectionState === 'connected' || current.iceConnectionState === 'completed') && state.tracks === 0 && !hasBytes) {
                 state.mediaTimedOut = true;
-                post('page.webrtc.media-no-progress', detail({ timeoutMs: 20000, reason: 'peer connected but no inbound media/track was observed', lastStats: state.lastStats }), 'warn');
+                post('page.webrtc.media-no-progress', detail({ timeoutMs: 20000, reason: 'peer connected but no inbound media/track was observed', lastStats: state.lastStats, blockingSignal: 'signaling connected but media did not flow; this is not proof of a network block' }), 'warn');
               }
             }, 20000);
             try {
@@ -719,6 +774,7 @@
           return ObservedPeer;
         }
 
+        post('page.webrtc.environment', environmentSummary(), 'info');
         post('page.webrtc.support', {
           available: typeof NativePeer === 'function',
           rtcpPeerConnection: typeof root.RTCPeerConnection === 'function',

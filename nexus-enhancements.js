@@ -206,6 +206,13 @@
           '<div class="nexus-webrtc-summary" id="nexus-webrtc-summary">Waiting for the WebRTC monitor to initialize.</div>' +
           '<pre id="nexus-webrtc-details" class="nexus-webrtc-details">Waiting for a proxied page to create an RTCPeerConnection.</pre>' +
         '</details>' +
+        '<details class="nexus-diagnostics-section nexus-webrtc-prevention-section" open>' +
+          '<summary><span>WebRTC blocking analysis</span><b id="nexus-diag-webrtc-block-count">0</b></summary>' +
+          '<div id="nexus-webrtc-prevention-status" class="nexus-webrtc-prevention-status">No attempt observed</div>' +
+          '<div id="nexus-webrtc-prevention-summary" class="nexus-webrtc-prevention-summary">Checking the browser, document policy, and peer-connection signals.</div>' +
+          '<pre id="nexus-webrtc-prevention-evidence" class="nexus-webrtc-prevention-evidence">Waiting for WebRTC environment information.</pre>' +
+          '<pre id="nexus-webrtc-prevention-details" class="nexus-webrtc-details">Waiting for a proxied page to create an RTCPeerConnection.</pre>' +
+        '</details>' +
       '</div>';
     document.body.appendChild(diagnosticsPanel);
 
@@ -715,6 +722,11 @@
       monitorInjected: false,
       monitorContext: '',
       monitorReadyAt: 0,
+      environment: null,
+      constructorAttempts: 0,
+      constructorFailures: 0,
+      operationFailures: 0,
+      blockingSignals: [],
       peerStates: Object.create(null),
     };
   }
@@ -738,6 +750,17 @@
       rtc.support = details.available ? 'available' : 'unavailable';
       return;
     }
+    if (eventName === 'page webrtc environment') {
+      rtc.environment = details;
+      var policy = details.permissionsPolicy || {};
+      if (details.secureContext === false) rtc.blockingSignals.push('The proxied page is not in a secure context; browser WebRTC requirements may reject it.');
+      if (details.api && details.api.implementation === 'missing') rtc.blockingSignals.push('RTCPeerConnection is missing in the proxied page context.');
+      if (details.api && details.api.implementation === 'non-native or overridden') rtc.blockingSignals.push('RTCPeerConnection is present but was already replaced or wrapped before Nexus installed its monitor; a blocker or page shim may be intercepting it.');
+      ['camera', 'microphone', 'displayCapture'].forEach(function (feature) {
+        if (policy[feature] === 'blocked') rtc.blockingSignals.push('Permissions Policy reports ' + feature + ' as blocked; this can prevent media capture, but does not by itself prove that data-only WebRTC is blocked.');
+      });
+      return;
+    }
     if (eventName === 'page webrtc injected') {
       rtc.monitorInjected = true;
       rtc.monitorContext = details.context || (details.isSubframe ? 'subframe' : 'top');
@@ -754,6 +777,7 @@
       return;
     }
     if (eventName.indexOf('peer created') >= 0) {
+      rtc.constructorAttempts += 1;
       rtc.peersCreated += 1;
       rtc.activePeers += 1;
       rtc.lastPeerId = peerId;
@@ -771,14 +795,22 @@
       if (peer) peer.candidateErrors = (peer.candidateErrors || 0) + 1;
     }
     if (eventName.indexOf('peer constructor failed') >= 0 || eventName.indexOf('hook failed') >= 0 || eventName.indexOf('stats failed') >= 0) {
-      rtc.failedPeers += eventName.indexOf('peer constructor failed') >= 0 ? 1 : 0;
+      if (eventName.indexOf('peer constructor failed') >= 0) {
+        rtc.constructorAttempts += 1;
+        rtc.constructorFailures += 1;
+        rtc.failedPeers += 1;
+      } else if (eventName.indexOf('stats failed') < 0) {
+        rtc.operationFailures += 1;
+      }
       rtc.lastError = details.error && (details.error.message || details.error.name) || details.message || item.event;
+      if (details.blockingSignal) rtc.blockingSignals.push(String(details.blockingSignal));
     }
     if (eventName.indexOf('connection timeout') >= 0 || eventName.indexOf('media no progress') >= 0) {
       if (eventName.indexOf('media no progress') >= 0) rtc.mediaNoProgress += 1;
       else rtc.timeouts += 1;
       rtc.failedPeers += 1;
       rtc.lastError = details.reason || item.event;
+      if (details.blockingSignal) rtc.blockingSignals.push(String(details.blockingSignal));
       if (peer) { peer.timedOut = eventName.indexOf('connection timeout') >= 0; peer.mediaNoProgress = eventName.indexOf('media no progress') >= 0; }
     }
     if (eventName.indexOf('ice candidate') >= 0 && eventName.indexOf('error') < 0 && eventName.indexOf('gathering complete') < 0) {
@@ -835,6 +867,7 @@
         peer.selectedPair = rtc.selectedPair;
       }
     }
+    if (eventName.indexOf('ice candidate error') >= 0 && details.blockingSignal) rtc.blockingSignals.push(String(details.blockingSignal));
   }
 
   function webRtcReport(rtc) {
@@ -924,6 +957,162 @@
     if (rtc.support === 'available') return 'available-monitor-pending';
     if (rtc.monitorInjected) return 'monitor-injected';
     return 'not-initialized';
+  }
+
+  function webRtcPreventionReport(rtc) {
+    rtc = rtc || createWebRtcState();
+    var env = rtc.environment || {};
+    var api = env.api || {};
+    var policy = env.permissionsPolicy || {};
+    var signals = [];
+    var status = 'not-observed';
+    var mechanism = 'none observed';
+    var confidence = 'none';
+    var attempted = rtc.constructorAttempts > 0 || rtc.peersCreated > 0 || rtc.constructorFailures > 0;
+    var candidateTotal = Object.keys(rtc.candidateCounts || {}).reduce(function (sum, key) {
+      return sum + (Number(rtc.candidateCounts[key]) || 0);
+    }, 0);
+    var hasIceFailure = rtc.candidateErrors > 0 || rtc.iceConnectionState === 'failed' || rtc.connectionState === 'failed';
+    var hasConnectionTimeout = rtc.timeouts > 0;
+    var policyMediaBlocked = policy.camera === 'blocked' || policy.microphone === 'blocked' || policy.displayCapture === 'blocked';
+
+    function addSignal(value) {
+      value = String(value || '');
+      if (value && signals.indexOf(value) < 0) signals.push(value);
+    }
+
+    if (env.secureContext === false) {
+      status = 'blocked';
+      mechanism = 'secure-context requirement';
+      confidence = 'high';
+      addSignal('The page reports an insecure context. WebRTC APIs may be unavailable or rejected outside HTTPS (localhost is a browser exception).');
+    }
+    if (api.implementation === 'missing' || rtc.support === 'unavailable') {
+      status = 'blocked';
+      mechanism = 'WebRTC API unavailable';
+      confidence = 'high';
+      addSignal('The proxied page cannot see a usable RTCPeerConnection constructor.');
+    }
+    if (api.implementation === 'non-native or overridden') {
+      if (status === 'not-observed') {
+        status = 'possible-interception';
+        mechanism = 'constructor replaced before monitoring';
+        confidence = 'medium';
+      }
+      addSignal('The page exposed a non-native RTCPeerConnection implementation before Nexus installed its observer. This is consistent with an extension, browser shim, or page-level blocker, but is not proof of blocking.');
+    }
+    if (rtc.hook === 'failed') {
+      if (status === 'not-observed') {
+        status = 'monitor-failed';
+        mechanism = 'diagnostic hook failed';
+        confidence = 'high';
+      }
+      addSignal('Nexus could not install its observational WebRTC hook, so later page activity cannot be classified reliably.');
+    }
+    if (rtc.constructorFailures > 0) {
+      status = 'blocked';
+      mechanism = 'RTCPeerConnection construction rejected';
+      confidence = 'high';
+      addSignal(rtc.constructorFailures + ' RTCPeerConnection construction attempt' + (rtc.constructorFailures === 1 ? '' : 's') + ' failed. The browser, policy, or an installed blocker rejected the API call.');
+    }
+    if (rtc.operationFailures > 0) {
+      if (status === 'not-observed') {
+        status = 'negotiation-rejected';
+        mechanism = 'WebRTC operation rejected';
+        confidence = 'medium';
+      }
+      addSignal(rtc.operationFailures + ' WebRTC operation' + (rtc.operationFailures === 1 ? '' : 's') + ' rejected during negotiation.');
+    }
+    if (policyMediaBlocked) {
+      if (status === 'not-observed') {
+        status = 'policy-limited';
+        mechanism = 'Permissions Policy';
+        confidence = 'high';
+      }
+      ['camera', 'microphone', 'displayCapture'].forEach(function (feature) {
+        if (policy[feature] === 'blocked') addSignal('Permissions Policy denies ' + feature + '. This can block media capture, but it does not automatically block data-channel WebRTC.');
+      });
+    }
+    if (hasIceFailure || hasConnectionTimeout) {
+      if (rtc.mediaReceived) {
+        status = 'recovered';
+        mechanism = 'ICE/network path recovered';
+        confidence = 'high';
+      } else if (status !== 'blocked' && status !== 'monitor-failed') {
+        status = 'likely-network-block';
+        mechanism = 'ICE negotiation or network path';
+        confidence = hasIceFailure ? 'high' : 'medium';
+      }
+      if (rtc.candidateErrors > 0) addSignal(rtc.candidateErrors + ' ICE candidate error' + (rtc.candidateErrors === 1 ? '' : 's') + ' was reported by the browser.');
+      if (rtc.iceConnectionState === 'failed' || rtc.connectionState === 'failed') addSignal('The browser moved the ICE or peer connection state to failed.');
+      if (hasConnectionTimeout) addSignal(rtc.timeouts + ' connection timeout' + (rtc.timeouts === 1 ? '' : 's') + ' occurred before the peer reached connected/completed.');
+      addSignal('This is evidence of an unreachable or filtered ICE path, but the report cannot distinguish a Wi-Fi policy from bad ICE servers or an application signaling bug by itself.');
+    }
+    (rtc.blockingSignals || []).forEach(addSignal);
+    if (attempted && status === 'not-observed') {
+      status = rtc.mediaReceived || rtc.connectedPeers > 0 ? 'not-blocked' : 'negotiating';
+      mechanism = rtc.mediaReceived ? 'connection established' : 'ICE negotiation in progress';
+      confidence = rtc.mediaReceived || rtc.connectedPeers > 0 ? 'high' : 'none';
+      if (candidateTotal === 0) addSignal('A peer was created, but no ICE candidates have been observed yet. The application may not have started gathering or the browser has not emitted candidates.');
+      else addSignal(candidateTotal + ' ICE candidate' + (candidateTotal === 1 ? '' : 's') + ' observed; WebRTC is not blocked at the constructor layer.');
+    }
+    if (!attempted && status === 'not-observed') {
+      if (rtc.support === 'available' && rtc.hook === 'installed') {
+        mechanism = 'no WebRTC attempt observed';
+        confidence = 'none';
+        addSignal('The API and monitor are available, but the page has not created an RTCPeerConnection. A network-level block cannot be tested until the page attempts ICE negotiation.');
+      } else if (rtc.monitorInjected || rtc.support === 'unknown') {
+        mechanism = 'monitor has not completed';
+        confidence = 'none';
+        addSignal('The proxied page has not reported enough information to decide whether WebRTC is blocked.');
+      }
+    }
+    if (rtc.lastError) addSignal('Last browser/monitor error: ' + rtc.lastError);
+    if (!signals.length) addSignal('No WebRTC blocking signal has been observed.');
+
+    var headline = {
+      blocked: 'WebRTC is being prevented at the API or security-policy layer.',
+      'likely-network-block': 'WebRTC reached ICE, but the connection path is likely failing or filtered.',
+      'possible-interception': 'WebRTC was replaced before Nexus could observe the native API.',
+      'policy-limited': 'A Permissions Policy restriction may prevent media capture.',
+      'negotiation-rejected': 'A WebRTC negotiation operation was rejected.',
+      'monitor-failed': 'The WebRTC monitor could not be installed.',
+      'not-blocked': 'WebRTC passed the observed connection checks.',
+      negotiating: 'WebRTC is active, but negotiation has not completed.',
+      recovered: 'WebRTC had a connection issue but later recovered.',
+      'not-observed': 'No WebRTC attempt has been observed yet.',
+    }[status] || 'WebRTC status is inconclusive.';
+    var nextCheck = status === 'not-observed'
+      ? 'Trigger the site action that starts its call, stream, or data channel; then review the ICE and state events.'
+      : (status === 'likely-network-block'
+        ? 'Compare candidate types/protocols and ICE errors. Host-only candidates, zero candidates, or repeated ICE failure are the strongest network-block clues.'
+        : 'Use the event list and per-peer data below to identify the first rejected API call or failed ICE transition.');
+
+    return {
+      status: status,
+      mechanism: mechanism,
+      confidence: confidence,
+      headline: headline,
+      nextCheck: nextCheck,
+      attempted: attempted,
+      signals: signals.slice(0, 24),
+      environment: env,
+      evidence: {
+        constructorAttempts: rtc.constructorAttempts,
+        constructorFailures: rtc.constructorFailures,
+        operationFailures: rtc.operationFailures,
+        peersCreated: rtc.peersCreated,
+        candidateTotal: candidateTotal,
+        candidateErrors: rtc.candidateErrors,
+        iceConnectionState: rtc.iceConnectionState,
+        connectionState: rtc.connectionState,
+        timeouts: rtc.timeouts,
+        mediaNoProgress: rtc.mediaNoProgress,
+        mediaReceived: !!rtc.mediaReceived,
+      },
+      lastEvent: rtc.lastEvent,
+      lastEventAt: rtc.lastEventAt,
+    };
   }
 
   function addDiagnostic(raw, tab) {
@@ -1133,9 +1322,37 @@
     }
     var rtcDetails = document.getElementById('nexus-webrtc-details');
     if (rtcDetails) rtcDetails.textContent = JSON.stringify(webRtcReport(rtc), null, 2);
+    var prevention = webRtcPreventionReport(rtc);
+    var preventionStatus = document.getElementById('nexus-webrtc-prevention-status');
+    if (preventionStatus) {
+      var preventionLabel = {
+        blocked: 'Blocked or rejected',
+        'likely-network-block': 'Likely network or ICE block',
+        'possible-interception': 'Possible API interception',
+        'policy-limited': 'Limited by page policy',
+        'negotiation-rejected': 'Negotiation rejected',
+        'monitor-failed': 'Monitor unavailable',
+        'not-blocked': 'No block observed',
+        negotiating: 'Attempt in progress',
+        recovered: 'Recovered after failure',
+        'not-observed': 'No attempt observed',
+      }[prevention.status] || 'Inconclusive';
+      preventionStatus.textContent = preventionLabel;
+      preventionStatus.className = 'nexus-webrtc-prevention-status ' + prevention.status;
+    }
+    var preventionSummary = document.getElementById('nexus-webrtc-prevention-summary');
+    if (preventionSummary) preventionSummary.textContent = prevention.headline + ' Confidence: ' + prevention.confidence + '. Mechanism: ' + prevention.mechanism + '.';
+    var preventionEvidence = document.getElementById('nexus-webrtc-prevention-evidence');
+    if (preventionEvidence) {
+      preventionEvidence.textContent = 'Signals\n' + prevention.signals.map(function (signal, index) { return (index + 1) + '. ' + signal; }).join('\n') + '\n\nNext check\n' + prevention.nextCheck;
+    }
+    var preventionDetails = document.getElementById('nexus-webrtc-prevention-details');
+    if (preventionDetails) preventionDetails.textContent = JSON.stringify(prevention, null, 2);
+    var preventionCount = document.getElementById('nexus-diag-webrtc-block-count');
+    if (preventionCount) preventionCount.textContent = String(prevention.signals.length);
     var health = document.getElementById('nexus-health');
     if (health) {
-      var rtcBad = rtc.timeouts > 0 || rtc.mediaNoProgress > 0 || rtc.candidateErrors > 0 || rtc.failedPeers > 0;
+      var rtcBad = prevention.status === 'blocked' || prevention.status === 'likely-network-block' || prevention.status === 'negotiation-rejected' || prevention.status === 'monitor-failed' || rtc.timeouts > 0 || rtc.mediaNoProgress > 0 || rtc.candidateErrors > 0 || rtc.failedPeers > 0;
       var bad = (requestStats.failed > 0 && requestStats.failed >= Math.max(2, requestStats.completed / 4)) || rtcBad;
       health.classList.toggle('bad', bad);
       health.querySelector('b').textContent = bad ? 'Issues detected' : (diagnostics.length ? 'Connection active' : 'Ready');
@@ -1150,12 +1367,13 @@
   function copyDiagnosticReport() {
     var diagnosticState = diagnosticStateFor(api.getActiveTab());
     var report = {
-      reportVersion: 3,
+      reportVersion: 4,
       generatedAt: new Date().toISOString(),
       page: api.getActiveTab() ? api.getActiveTab().url : '',
       transport: api.getTransportState(),
       stats: diagnosticState.stats,
       webrtc: webRtcReport(diagnosticState.webrtc),
+      webrtcPrevention: webRtcPreventionReport(diagnosticState.webrtc),
       events: diagnosticState.diagnostics.slice(0, 160),
     };
     var text = JSON.stringify(report, null, 2);
