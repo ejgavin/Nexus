@@ -15,6 +15,25 @@
     window.__nexusSwBuild = 'math-v5-sw-recovery-webrtc-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
+  <script>
+    // Register from the top-level workspace as early as possible. Some
+    // browsers restrict service-worker registration from embedded frames or
+    // third-party storage contexts even when the same origin works normally.
+    // The embed still waits for activation/control and owns the Scramjet
+    // config; this only moves the browser registration out of the iframe.
+    window.__nexusRootSwRegistration = null;
+    try {
+      if ('serviceWorker' in navigator) {
+        window.__nexusRootSwRegistration = navigator.serviceWorker.register('/1k123.js', {
+          updateViaCache: 'none',
+          scope: '/',
+        });
+        // Always consume the rejection. The embed performs its own detailed
+        // retry and reports the error through the diagnostics drawer.
+        window.__nexusRootSwRegistration.catch(function () {});
+      }
+    } catch (_) {}
+  </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
   <script src="/m4thx/index.js?build=workspace-v5-port-handoff-1"></script>

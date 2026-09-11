@@ -1898,6 +1898,47 @@
     }
   }
 
+  async function inspectServiceWorkerEnvironment() {
+    var topLevel = false;
+    try { topLevel = window.top === window; } catch (_) {}
+    var supported = 'serviceWorker' in navigator;
+    var secureContext = !!window.isSecureContext;
+    var details = {
+      supported: supported,
+      secureContext: secureContext,
+      origin: location.origin,
+      topLevel: topLevel,
+      embedded: !topLevel,
+      controller: supported && navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
+    };
+    transportPhase('service-worker-environment', details, supported && secureContext ? 'info' : 'error');
+    if (!supported) throw new Error('service workers are unavailable in this browser context');
+    if (!secureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+      throw new Error('service workers require a secure origin');
+    }
+    return details;
+  }
+
+  async function probeServiceWorkerScript() {
+    var probeUrl = '/1k123.js?probe=' + Date.now();
+    var response = await withTimeout(fetch(probeUrl, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    }), 5000, 'service-worker script probe');
+    var contentType = response.headers && response.headers.get ? response.headers.get('content-type') || '' : '';
+    if (!response.ok) throw new Error('service-worker script returned HTTP ' + response.status);
+    // A static-host fallback page here makes register() appear to stall or
+    // fail differently across browsers. Read only a small prefix to catch
+    // that case without duplicating the worker download.
+    var prefix = await withTimeout(response.text(), 5000, 'service-worker script probe body');
+    if (/^\s*(?:<!doctype\s+html|<html[\s>])/i.test(prefix)) {
+      throw new Error('service-worker script returned HTML instead of JavaScript');
+    }
+    var details = { url: probeUrl, status: response.status, contentType: contentType, bytes: prefix.length };
+    transportPhase('service-worker-script-probe', details, 'success');
+    return details;
+  }
+
   // Service-worker diagnostics are delivered to this controlled embed
   // client. Forward them to the outer Nexus workspace where the diagnostics
   // and Shield panels live.
@@ -1954,6 +1995,16 @@
       var registrationStartedAt = Date.now();
       var reg;
       var registrationAttemptTimeout = 12000;
+      try {
+        await inspectServiceWorkerEnvironment();
+        await probeServiceWorkerScript();
+      } catch (probeError) {
+        transportPhase('service-worker-preflight-failed', {
+          message: transportErrorDetails(probeError),
+          phase: probeError && probeError.phase ? probeError.phase : 'service-worker-preflight',
+        }, 'error');
+        throw probeError;
+      }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
         script: '/1k123.js',
