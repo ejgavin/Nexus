@@ -66,13 +66,13 @@
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
-  <script src="/m4thx/index.js?build=workspace-v6-parent-transport-fallback-1"></script>
+  <script src="/m4thx/index.js?build=workspace-v7-retained-worker-1"></script>
   <script>
     try {
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v6-parent-transport-fallback-1';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v7-retained-worker-1';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       // The embed owns transport selection. The root page only needs to keep
       // one valid SharedWorker-backed responder available for the service

@@ -191,7 +191,7 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=workspace-v6-parent-transport-fallback-1"></script>
+  <script src="/m4thx/index.js?build=workspace-v7-retained-worker-1"></script>
   <script src="/q9vx/sj.all.js"></script>
   <script src="/config.js"></script>
 </head>
@@ -1157,7 +1157,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v6-parent-transport-fallback-1';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v7-retained-worker-1';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 

@@ -26,6 +26,16 @@
     try { if (a?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
     console.debug(...args);
   }
+  // Keep SharedWorker owners alive for as long as their transferred ports are
+  // in use. Some browser profiles garbage-collect the SharedWorker object
+  // after its port is handed to the service worker, leaving a perfectly valid
+  // looking MessagePort that never answers ping.
+  const nexusMuxWorkers = [];
+  function createNexusMuxWorker(url) {
+    const worker = new r(url, 'bare-mux-worker');
+    nexusMuxWorkers.push(worker);
+    return worker;
+  }
   async function c(attempt = 0) {
     const e = (await self.clients.matchAll({ type: 'window', includeUncontrolled: !0 })).map(async (e) => {
         const t = await (function (e) {
@@ -67,7 +77,7 @@
     return (s.call(e, { message: { type: 'ping' }, port: t.port2 }, [t.port2]), r);
   }
   function l(e, t) {
-    const a = new r(e, 'bare-mux-worker');
+    const a = createNexusMuxWorker(e);
     return (
       t &&
         o.addEventListener('message', async (t) => {
@@ -79,7 +89,7 @@
             // setTransport waits for the port while the port responder waits
             // for setTransport. The service worker can receive the transport
             // configuration immediately after this handoff.
-            const a = new r(e, 'bare-mux-worker');
+            const a = createNexusMuxWorker(e);
             try { a.port.start(); } catch (_) {}
             s.call(t.data.port, a.port, [a.port]);
           }
