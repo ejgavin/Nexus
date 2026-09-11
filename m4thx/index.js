@@ -31,8 +31,22 @@
   // after its port is handed to the service worker, leaving a perfectly valid
   // looking MessagePort that never answers ping.
   const nexusMuxWorkers = [];
+  let nexusMuxRecoverySequence = 0;
+  function currentNexusMuxPath(fallback) {
+    try { return a['bare-mux-path'] || fallback; } catch (_) { return fallback; }
+  }
+  function nextNexusMuxPath(path) {
+    const original = path || '/m4thx/worker.js';
+    try {
+      const url = new URL(original, globalThis.location?.href || 'http://localhost/');
+      url.searchParams.set('muxRecovery', `${Date.now()}-${++nexusMuxRecoverySequence}`);
+      return url.origin === globalThis.location?.origin ? url.pathname + url.search : url.href;
+    } catch (_) {
+      return original + (original.includes('?') ? '&' : '?') + 'muxRecovery=' + Date.now() + '-' + (++nexusMuxRecoverySequence);
+    }
+  }
   function createNexusMuxWorker(url) {
-    const worker = new r(url, 'nexus-bare-mux-v8');
+    const worker = new r(url, 'nexus-bare-mux-v9');
     nexusMuxWorkers.push(worker);
     return worker;
   }
@@ -89,9 +103,9 @@
             // setTransport waits for the port while the port responder waits
             // for setTransport. The service worker can receive the transport
             // configuration immediately after this handoff.
-            const a = createNexusMuxWorker(e);
-            try { a.port.start(); } catch (_) {}
-            s.call(t.data.port, a.port, [a.port]);
+            const worker = createNexusMuxWorker(currentNexusMuxPath(e));
+            try { worker.port.start(); } catch (_) {}
+            s.call(t.data.port, worker.port, [worker.port]);
           }
         }),
       (() => {
@@ -147,9 +161,10 @@
         if (retryCount >= 4) {
           throw new Error('BareMux SharedWorker ping failed after 5 attempts');
         }
+        const recoveryPath = nextNexusMuxPath(currentNexusMuxPath('/m4thx/worker.js'));
         return (
-          nexusMuxDebug('bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead.'),
-          this.createChannel(),
+          nexusMuxDebug('bare-mux: worker ping timed out; rotating poisoned SharedWorker', recoveryPath),
+          this.createChannel(recoveryPath, !1),
           await this.sendMessage(e, t, retryCount + 1)
         );
       }
