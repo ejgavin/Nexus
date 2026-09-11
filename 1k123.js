@@ -78,10 +78,24 @@
 })();
 
 if (navigator.userAgent.includes('Firefox')) {
-  Object.defineProperty(globalThis, 'crossOriginIsolated', {
-    value: true,
-    writable: false
-  });
+  // Older Firefox builds expose crossOriginIsolated as a non-configurable
+  // read-only global. Defining it unconditionally aborts service-worker
+  // evaluation, which leaves registration stuck at "installing" with no
+  // useful page-side error. Only provide the compatibility value when the
+  // global can actually be shadowed, and let the native value stand otherwise.
+  try {
+    var crossOriginDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+    if (!crossOriginDescriptor || crossOriginDescriptor.configurable) {
+      Object.defineProperty(globalThis, 'crossOriginIsolated', {
+        value: true,
+        writable: false,
+        configurable: true,
+      });
+    }
+  } catch (_) {
+    // This compatibility hint is optional; never let it prevent the worker
+    // from starting on a browser that owns the property already.
+  }
 }
 
 // ── debug logger ─────────────────────────────────────────────────────────
