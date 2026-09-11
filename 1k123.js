@@ -108,6 +108,29 @@ var L = (function () {
   function err(msg)  { console.error('%c[Nexus:sw]', 'color:#ef4444;font-weight:700', msg, arguments.length > 1 ? Array.prototype.slice.call(arguments, 1) : ''); }
   return { log: log, warn: warn, err: err };
 })();
+
+// Scramjet writes transport failures straight to console.error(), bypassing
+// Nexus's logger and the Advanced > Scramjet diagnostics preference. Keep the
+// structured diagnostic events, but hide the bundle's repetitive console
+// copies unless the user explicitly enables verbose diagnostics.
+(function installScramjetConsoleFilter() {
+  ['log', 'warn', 'debug', 'error'].forEach(function (method) {
+    var nativeMethod = console[method] && console[method].bind(console);
+    if (!nativeMethod) return;
+    console[method] = function () {
+      if (!NEXUS_VERBOSE_LOGS) {
+        var rendered = Array.prototype.slice.call(arguments, 0, 3).map(function (value) {
+          if (value && value.stack) return String(value) + ' ' + String(value.stack);
+          return String(value || '');
+        }).join(' ');
+        var bundleNoise = /bare-mux:|ERROR FROM SERVICE WORKER FETCH|CAUGHT ERROR|failed rewriting (?:js|css)|creating new rewriter|using cached rewriter|Event handler of ['"]message['"] event/i.test(rendered);
+        var transportStackNoise = /(?:fetch failed|Failed to fetch|AbortError)/i.test(rendered) && /(?:sj\.all\.js|httpbridge\/index\.mjs|hybrid\/index\.mjs|m4thx\/worker\.js)/i.test(rendered);
+        if (bundleNoise || transportStackNoise) return;
+      }
+      nativeMethod.apply(console, arguments);
+    };
+  });
+})();
 L.log('SW script evaluating', self.location.href);
 
 var _diagnosticSequence = 0;
@@ -285,7 +308,10 @@ async function quietScramjetRetryWarnings(response, url) {
       .replace('i.log("navigated to",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && i.log("navigated to",e)')
       .replace('console.debug("bare-mux: setting localStorage bare-mux-path to",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: setting localStorage bare-mux-path to",e)')
       .replace('console.debug("bare-mux: got localStorage bare-mux-path:",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: got localStorage bare-mux-path:",e)')
-      .replace('console.debug("bare-mux: recieved request for port from sw")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: received request for port from sw")');
+      .replace('console.debug("bare-mux: recieved request for port from sw")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: received request for port from sw")')
+      // This version banner carries no diagnostic state and runs in every
+      // rewritten child realm, where the parent console wrapper cannot see it.
+      .replace('console.debug("bare-mux: running v2.1.7 (build c56d286)")', 'void 0');
     if (quiet === source) return response;
     var headers = new Headers(response.headers);
     headers.delete('content-length');
@@ -494,6 +520,61 @@ function unwrapAppUrl(pathname) {
 }
 
 var _requestBodyStreamsTransfer = null;
+var _cloudMoonSessionGateways = new Map();
+
+function decodedApplicationTarget(candidateUrl) {
+  if (!candidateUrl) return null;
+  try {
+    var candidate = new URL(candidateUrl);
+    if (candidate.origin !== self.location.origin || candidate.pathname.indexOf(_pref) !== 0) return null;
+    return new URL(decodeURIComponent(candidate.pathname.slice(_pref.length)));
+  } catch (_) {
+    return null;
+  }
+}
+
+function isCloudMoonSessionHost(target) {
+  if (!target || !/^https?:$/.test(target.protocol) || target.port !== '8000') return false;
+  // CloudMoon session services use a UUID as a private, single-label Koyeb
+  // hostname. Do not redirect arbitrary private hosts or ordinary :8000 apps.
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target.hostname);
+}
+
+function cloudMoonGatewayFromTarget(target) {
+  if (!target || target.protocol !== 'https:') return '';
+  var hostname = target.hostname.toLowerCase();
+  if (hostname !== 'full-tonia-stuff41-55631f20.koyeb.app') return '';
+  return target.origin;
+}
+
+function rerouteCloudMoonSessionRequest(event, requestUrl) {
+  if (requestUrl.pathname.indexOf(_pref) !== 0) return null;
+  var target = decodedApplicationTarget(requestUrl.href);
+  if (!isCloudMoonSessionHost(target)) return null;
+
+  var gateway = '';
+  var referrerTarget = decodedApplicationTarget(event.request.referrer);
+  if (referrerTarget) gateway = cloudMoonGatewayFromTarget(referrerTarget);
+  if (gateway) _cloudMoonSessionGateways.set(target.host, gateway);
+  else gateway = _cloudMoonSessionGateways.get(target.host) || '';
+  if (!gateway) return null;
+
+  var gatewayUrl = new URL('/proxy/' + encodeURIComponent(target.href), gateway);
+  gatewayUrl.searchParams.set('_cm_mode', 'app');
+  var wrappedUrl = self.location.origin + _pref + encodeURIComponent(gatewayUrl.href);
+  try {
+    var request = new Request(wrappedUrl, event.request);
+    postWorkspaceEvent({
+      type: 'nexus-diagnostic', source: 'Service worker', event: 'cloudmoon-session-reroute', level: 'info',
+      details: { sessionHost: target.host, gateway: gateway, destination: event.request.destination || '' },
+    }, event.clientId || event.resultingClientId);
+    return { event: new FetchEvent('fetch', { request: request }), url: new URL(wrappedUrl) };
+  } catch (error) {
+    L.err('failed to reroute CloudMoon session request', target.host, error);
+    return null;
+  }
+}
+
 function requestBodyStreamsTransfer() {
   if (_requestBodyStreamsTransfer !== null) return _requestBodyStreamsTransfer;
   if (typeof MessageChannel === 'undefined' || typeof ReadableStream === 'undefined') {
@@ -662,6 +743,18 @@ async function handleRequest(event) {
         // crashing; the application engine will likely 404 it cleanly.
       }
     }
+  }
+
+  // CloudMoon's app player emits a temporary UUID hostname on port 8000 for
+  // the selected session. That hostname belongs to the CloudMoon deployment's
+  // private runtime and cannot be fetched as a generic public Bare/bridge
+  // target. Route only those UUID-session requests back through the exact
+  // CloudMoon Koyeb origin that launched them. Normal CloudMoon pages and API
+  // calls continue through Nexus unchanged.
+  var cloudMoonReroute = rerouteCloudMoonSessionRequest(event, url);
+  if (cloudMoonReroute) {
+    event = cloudMoonReroute.event;
+    url = cloudMoonReroute.url;
   }
 
   event = await preserveRequestBody(event);

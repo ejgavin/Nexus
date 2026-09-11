@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v5-profile-worker-recovery-1';
+    window.__nexusSwBuild = 'math-v11-cloudmoon-session-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -63,17 +63,24 @@
     window.__nexusLog = (function () {
       // The structured diagnostics drawer remains active; console noise is
       // shown only when Advanced > Scramjet diagnostics is enabled.
-      var DEBUG = new URLSearchParams(location.search).get('scramjetlogs') === '1' || localStorage.getItem('nexus-debug') === '1';
+      var logPreference = new URLSearchParams(location.search).get('scramjetlogs');
+      var DEBUG = logPreference === '1' ||
+        (logPreference !== '0' && localStorage.getItem('nexus-scramjet-logs') === '1');
       if (!DEBUG && !window.__nexusConsoleQuieted) {
         window.__nexusConsoleQuieted = true;
-        ['log', 'warn', 'debug'].forEach(function (method) {
+        ['log', 'warn', 'debug', 'error'].forEach(function (method) {
           var nativeMethod = console[method].bind(console);
           console[method] = function () {
             var first = String(arguments[0] || '');
-            var rendered = Array.prototype.slice.call(arguments, 0, 3).join(' ');
-            var transientMux = /bare-mux: (?:failed to get a bare-mux SharedWorker MessagePort within 1s|Failed to get a ping response|got localStorage bare-mux-path|setting localStorage bare-mux-path|recieved request for port)/i.test(rendered);
+            var parts = Array.prototype.slice.call(arguments, 0, 3).map(function (value) {
+              if (value && value.stack) return String(value) + ' ' + String(value.stack);
+              return String(value || '');
+            });
+            var rendered = parts.join(' ');
+            var scramjetNoise = /bare-mux:|ERROR FROM SERVICE WORKER FETCH|CAUGHT ERROR|failed rewriting (?:js|css)|creating new rewriter|using cached rewriter|Event handler of ['"]message['"] event/i.test(rendered);
             var routineScramjet = first.indexOf('%c') !== -1 && /(config loaded|navigated to|initializing scramjet client|Creating SingletonBox)/i.test(rendered);
-            if (transientMux || routineScramjet) return;
+            var transportStackNoise = /(?:fetch failed|Failed to fetch|AbortError)/i.test(rendered) && /(?:sj\.all\.js|httpbridge\/index\.mjs|hybrid\/index\.mjs|m4thx\/worker\.js)/i.test(rendered);
+            if (scramjetNoise || routineScramjet || transportStackNoise) return;
             nativeMethod.apply(console, arguments);
           };
         });
@@ -192,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js"></script>
+  <script src="/q9vx/sj.all.js?build=math-v11-cloudmoon-session-1"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -1204,7 +1211,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js',
+      all:  '/q9vx/sj.all.js?build=math-v11-cloudmoon-session-1',
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.

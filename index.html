@@ -12,7 +12,7 @@
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v5-profile-worker-recovery-1';
+    window.__nexusSwBuild = 'math-v11-cloudmoon-session-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -110,6 +110,28 @@
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
+  <script>
+    // BareMux prints its version while the module is evaluated, before the
+    // normal settings code runs. Apply the same opt-in console policy here so
+    // an unchecked Scramjet diagnostics setting is quiet from first paint.
+    (function quietEarlyBareMuxConsole() {
+      var enabled = false;
+      try { enabled = localStorage.getItem('nexus-scramjet-logs') === '1'; } catch (_) {}
+      if (enabled) return;
+      ['log', 'warn', 'debug', 'error'].forEach(function (method) {
+        var nativeMethod = console[method] && console[method].bind(console);
+        if (!nativeMethod) return;
+        console[method] = function () {
+          var rendered = Array.prototype.slice.call(arguments, 0, 3).map(function (value) {
+            if (value && value.stack) return String(value) + ' ' + String(value.stack);
+            return String(value || '');
+          }).join(' ');
+          if (/bare-mux:|BareMux SharedWorker/i.test(rendered)) return;
+          nativeMethod.apply(console, arguments);
+        };
+      });
+    })();
+  </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
   <script>
     try {
@@ -1086,7 +1108,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-profile-worker-recovery-1');
+      params.push('build=math-v11-cloudmoon-session-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
@@ -1355,6 +1377,6 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="/nexus-enhancements.js?build=workspace-v12-webrtc-path-1"></script>
+<script src="/nexus-enhancements.js?build=workspace-v14-cloudmoon-session-1"></script>
 </body>
 </html>

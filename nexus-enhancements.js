@@ -1532,7 +1532,13 @@
   enhanceAllTabs();
   var tabObserver = new MutationObserver(function () { enhanceAllTabs(); renderTabManager(); scheduleSave(); });
   var tabList = document.getElementById('tab-list');
-  if (tabList) tabObserver.observe(tabList, { childList: true });
+  try {
+    if (tabList && tabList.nodeType === 1) tabObserver.observe(tabList, { childList: true });
+  } catch (_) {
+    // A browser extension can expose a cross-realm wrapper for this element.
+    // Tab creation still calls enhanceAllTabs directly, so observation is an
+    // optional convenience and must never interrupt Nexus startup.
+  }
   setTimeout(restoreSession, 80);
   updateAdUi();
   renderDiagnostics();
