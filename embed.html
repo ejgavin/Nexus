@@ -191,7 +191,7 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=workspace-v5-port-handoff-1"></script>
+  <script src="/m4thx/index.js?build=workspace-v6-parent-transport-fallback-1"></script>
   <script src="/q9vx/sj.all.js"></script>
   <script src="/config.js"></script>
 </head>
@@ -1157,7 +1157,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v5-port-handoff-2';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v6-parent-transport-fallback-1';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -1519,6 +1519,72 @@
     }, 'success');
   }
 
+  function requestTopLevelTransport(moduleUrl, args) {
+    return new Promise(function (resolve, reject) {
+      var sameOriginParent = false;
+      try {
+        sameOriginParent = window.parent && window.parent !== window &&
+          window.parent.location.origin === location.origin;
+      } catch (_) {}
+      if (!sameOriginParent) {
+        reject(new Error('top-level transport handoff unavailable'));
+        return;
+      }
+      var id = 'transport-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('message', onMessage);
+        reject(new Error('top-level transport handoff timed out'));
+      }, 9000);
+      function finish(error, value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMessage);
+        if (error) reject(error); else resolve(value);
+      }
+      function onMessage(event) {
+        var data = event.data || {};
+        if (event.origin !== location.origin || event.source !== window.parent ||
+            data.type !== 'nexus-root-transport-result' || data.id !== id) return;
+        if (data.ok) finish(null, true);
+        else finish(new Error(data.error || 'top-level transport setup failed'));
+      }
+      window.addEventListener('message', onMessage);
+      try {
+        window.parent.postMessage({
+          type: 'nexus-root-set-transport',
+          id: id,
+          module: moduleUrl,
+          args: Array.isArray(args) ? args : [],
+        }, location.origin);
+      } catch (error) {
+        finish(error);
+      }
+    });
+  }
+
+  async function setTransportWithTopLevelFallback(moduleUrl, args, timeoutMs, label) {
+    try {
+      return await withTimeout(connection[setT](moduleUrl, args), timeoutMs, label);
+    } catch (localError) {
+      try {
+        var result = await withTimeout(requestTopLevelTransport(moduleUrl, args), timeoutMs, label + ' via top-level page');
+        transportPhase('transport-top-level-handoff', {
+          module: moduleUrl,
+          label: label,
+          localError: transportErrorDetails(localError),
+        }, 'success');
+        return result;
+      } catch (parentError) {
+        parentError.localError = transportErrorDetails(localError);
+        throw parentError;
+      }
+    }
+  }
+
   async function waitForTransport() {
     if (transportReady) return;
     log('waitForTransport() starting');
@@ -1543,14 +1609,14 @@
         });
         try {
           if (useHttpBridgeWsOnly) {
-            await withTimeout(connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto']), bridgeSetupTimeout, 'HTTP transport setup');
+            await setTransportWithTopLevelFallback(hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto'], bridgeSetupTimeout, 'HTTP transport setup');
             log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge for WebSockets')), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
             // This is a fallback chain, not proof that Wisp opened. The
             // diagnostics panel will switch to the transport that completes
             // the first real request.
             reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
           } else {
-            await withTimeout(connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto']), bridgeSetupTimeout, 'HTTP bridge setup');
+            await setTransportWithTopLevelFallback(bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto'], bridgeSetupTimeout, 'HTTP bridge setup');
             log('transport set: HTTP bridge for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'WebSockets')), { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });
             reportTransport('HTTP bridge', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
           }
