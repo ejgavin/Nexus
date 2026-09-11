@@ -121,9 +121,9 @@
 .nexus-diagnostic-grid strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bdd3f4;font-size:11px}
 .nexus-diag-summary{display:flex;gap:15px;padding:10px 3px;color:#58749e;font-size:9.5px}
 .nexus-diag-summary b{color:#a9c7f1}
-.nexus-diagnostic-sections{display:flex;flex:1;min-height:0;flex-direction:column;gap:8px;overflow:auto;padding-right:2px;scrollbar-width:thin;scrollbar-color:#233b63 transparent}
+.nexus-diagnostic-sections{display:flex;flex:1;min-height:0;flex-direction:column;gap:8px;overflow-y:auto;overflow-x:hidden;padding-right:2px;scrollbar-width:thin;scrollbar-color:#233b63 transparent;overscroll-behavior:contain}
 .nexus-diagnostics-section{border:1px solid rgba(90,150,255,.14);border-radius:9px;background:rgba(15,29,56,.35);overflow:hidden;min-height:42px}
-.nexus-diagnostics-section[open]{display:flex;flex:1;min-height:150px;flex-direction:column}
+.nexus-diagnostics-section[open]{display:block;flex:0 0 auto;min-height:0}
 .nexus-diagnostics-section>summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 11px;color:#9eb9df;font-size:10px;font-weight:750;cursor:pointer;list-style:none;user-select:none}
 .nexus-diagnostics-section>summary::-webkit-details-marker{display:none}
 .nexus-diagnostics-section>summary::before{content:'›';color:#5f82b5;font-size:16px;line-height:1;transition:transform .16s ease}
@@ -132,7 +132,7 @@
 .nexus-timeline-head{display:flex;align-items:center;justify-content:space-between;padding:8px 1px 7px;border-top:1px solid rgba(90,150,255,.14)}
 .nexus-timeline-head span{color:#7d98be;font-size:10px;font-weight:750}
 .nexus-timeline-head button{height:25px;padding:0 9px;border:1px solid rgba(90,150,255,.18);border-radius:6px;background:#0d1a31;color:#7190bb;font-size:8.5px;cursor:pointer}
-.nexus-timeline{flex:1;min-height:0;overflow:auto;padding:0 3px 4px 0;scrollbar-width:thin;scrollbar-color:#233b63 transparent}
+.nexus-timeline{display:block;height:220px;max-height:220px;min-height:90px;overflow-y:auto;overflow-x:hidden;padding:0 3px 4px 0;scrollbar-width:thin;scrollbar-color:#233b63 transparent;overscroll-behavior:contain}
 .nexus-timeline article{display:grid;grid-template-columns:8px minmax(0,1fr) auto;align-items:start;gap:9px;padding:8px 4px;border-bottom:1px solid rgba(90,150,255,.075)}
 .nexus-timeline article>i{width:6px;height:6px;margin-top:5px;border-radius:50%;background:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.07)}
 .nexus-timeline article.error>i{background:#ef4444}.nexus-timeline article.success>i{background:#22c55e}
