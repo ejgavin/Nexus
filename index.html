@@ -12,7 +12,7 @@
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v5-sw-single-owner-1';
+    window.__nexusSwBuild = 'math-v5-sw-port-ready-owner-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -92,15 +92,21 @@
         new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 1000); })
       ]);
       return boundedLookup.then(function (registration) {
-        if (registration && (registration.active || registration.waiting || registration.installing)) return false;
+        // A registration object with only a stuck installing/waiting worker is
+        // not recovery. Only an actual controller proves this page is usable.
+        if (navigator.serviceWorker.controller) return false;
         if (sessionStorage.getItem(marker) === '1') return false;
         sessionStorage.setItem(marker, '1');
-        window.__nexusRootSwReport('reloading', { error: reason || 'registration stalled' });
+        window.__nexusRootSwReport('reloading', {
+          error: reason || 'registration stalled',
+          active: registration && registration.active ? registration.active.scriptURL : null,
+          installing: registration && registration.installing ? registration.installing.scriptURL : null,
+          waiting: registration && registration.waiting ? registration.waiting.scriptURL : null
+        });
         location.reload();
         return true;
       });
     };
-    window.__nexusEnsureRootSwRegistration().catch(function () {});
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
@@ -124,6 +130,11 @@
     } catch (error) {
       console.error('%c[Nexus:parent]', 'color:#ef4444;font-weight:700', 'failed to start bare-mux port responder', error);
     }
+    // The service worker constructs Scramjet/BareMux while its script is
+    // evaluating. Start registration only after this page can answer that
+    // worker's MessagePort request; otherwise installation can remain pending
+    // forever on faster or privacy-restricted browser profiles.
+    window.__nexusEnsureRootSwRegistration().catch(function () {});
   </script>
   <script>
     // An embedded embed.html can lose direct SharedWorker access in a
@@ -1075,7 +1086,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-sw-single-owner-1');
+      params.push('build=math-v5-sw-port-ready-owner-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
