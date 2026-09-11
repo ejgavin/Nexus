@@ -1622,22 +1622,64 @@
     });
   }
 
-  async function setTransportWithTopLevelFallback(moduleUrl, args, timeoutMs, label) {
+  function hasSameOriginTopLevelParent() {
     try {
-      return await withTimeout(connection[setT](moduleUrl, args), timeoutMs, label);
-    } catch (localError) {
+      return !!(window.parent && window.parent !== window && window.parent.location.origin === location.origin);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function setTransportWithTopLevelFallback(moduleUrl, args, timeoutMs, label) {
+    var parentAvailable = hasSameOriginTopLevelParent();
+    var parentError = null;
+    // The root page creates its BareMux channel before embed.html starts. Use
+    // that already-live channel first so a stale iframe port cannot block the
+    // entire page for several retry cycles. Direct embed.html loads still use
+    // the local connection because they have no same-origin Nexus parent.
+    if (parentAvailable) {
       try {
-        var result = await withTimeout(requestTopLevelTransport(moduleUrl, args), timeoutMs, label + ' via top-level page');
+        transportPhase('transport-top-level-handoff-start', {
+          module: moduleUrl,
+          label: label,
+          preferred: true,
+        });
+        var parentResult = await withTimeout(requestTopLevelTransport(moduleUrl, args), timeoutMs, label + ' via top-level page');
         transportPhase('transport-top-level-handoff', {
           module: moduleUrl,
           label: label,
-          localError: transportErrorDetails(localError),
+          preferred: true,
         }, 'success');
-        return result;
-      } catch (parentError) {
-        parentError.localError = transportErrorDetails(localError);
-        throw parentError;
+        return parentResult;
+      } catch (error) {
+        parentError = error;
+        transportPhase('transport-top-level-handoff-failed', {
+          module: moduleUrl,
+          label: label,
+          preferred: true,
+          message: transportErrorDetails(error),
+        }, 'warn');
       }
+    }
+    try {
+      return await withTimeout(connection[setT](moduleUrl, args), timeoutMs, label);
+    } catch (localError) {
+      if (!parentAvailable) {
+        try {
+          var result = await withTimeout(requestTopLevelTransport(moduleUrl, args), timeoutMs, label + ' via top-level page');
+          transportPhase('transport-top-level-handoff', {
+            module: moduleUrl,
+            label: label,
+            localError: transportErrorDetails(localError),
+          }, 'success');
+          return result;
+        } catch (lateParentError) {
+          lateParentError.localError = transportErrorDetails(localError);
+          throw lateParentError;
+        }
+      }
+      localError.parentError = parentError ? transportErrorDetails(parentError) : 'top-level handoff was not attempted';
+      throw localError;
     }
   }
 
