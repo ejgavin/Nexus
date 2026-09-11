@@ -12,7 +12,7 @@
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v5-nav-passthrough-1';
+    window.__nexusSwBuild = 'math-v5-baremux-port-fix-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -24,7 +24,7 @@
     window.__nexusRootSwRegistration = null;
     window.__nexusRootSwState = {
       status: 'starting',
-      script: '/1k123.js?build=math-v5-nav-passthrough-1',
+      script: '/1k123.js?build=math-v5-baremux-port-fix-1',
       startedAt: Date.now(),
       registeredAt: 0,
       error: ''
@@ -38,7 +38,7 @@
     };
     try {
       if ('serviceWorker' in navigator) {
-        window.__nexusRootSwRegistration = navigator.serviceWorker.register('/1k123.js?build=math-v5-nav-passthrough-1', {
+        window.__nexusRootSwRegistration = navigator.serviceWorker.register('/1k123.js?build=math-v5-baremux-port-fix-1', {
           updateViaCache: 'none',
           scope: '/',
         }).then(function (registration) {
@@ -66,13 +66,13 @@
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
-  <script src="/m4thx/index.js?build=workspace-v7-retained-worker-1"></script>
+  <script src="/m4thx/index.js?build=workspace-v8-port-reset-1"></script>
   <script>
     try {
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v7-retained-worker-1';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v8-port-reset-1';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       // The embed owns transport selection. The root page only needs to keep
       // one valid SharedWorker-backed responder available for the service
@@ -1037,7 +1037,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-nav-passthrough-1');
+      params.push('build=math-v5-baremux-port-fix-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));

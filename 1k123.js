@@ -269,6 +269,12 @@ async function quietScramjetRetryWarnings(response, url) {
   try {
     var source = await response.clone().text();
     var quiet = source
+      // Scramjet bundles its own BareMux implementation inside sj.all.js.
+      // Keep each SharedWorker owner alive after its MessagePort is handed to
+      // the service worker; otherwise some profiles collect the owner and the
+      // service worker sees an invalid, permanently silent port. This is the
+      // same lifetime guarantee used by Nexus's standalone BareMux copy.
+      .replace('function d(e,t){let r=new i(e,"bare-mux-worker");return t&&s.addEventListener("message",t=>{if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=new i(e,"bare-mux-worker");o.call(t.data.port,r.port,[r.port])}}),r.port}', 'const nexusMuxWorkers=[];function nexusCreateMuxWorker(e){const t=new i(e,"nexus-bare-mux-v8");return nexusMuxWorkers.push(t),t}function d(e,t){let r=nexusCreateMuxWorker(e);return t&&s.addEventListener("message",t=>{if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=nexusCreateMuxWorker(e);try{r.port.start()}catch{}o.call(t.data.port,r.port,[r.port])}}),r.port}')
       .replace('console.warn("bare-mux: failed to get a bare-mux SharedWorker MessagePort within 1s, retrying")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("[Nexus:mux] SharedWorker port not ready after 1s; retrying")')
       .replace('console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead.")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("[Nexus:mux] worker ping timed out; recreating the port")')
       .replace('f.warn("Creating SingletonBox")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && f.warn("Creating SingletonBox")')

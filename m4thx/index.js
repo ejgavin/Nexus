@@ -32,7 +32,7 @@
   // looking MessagePort that never answers ping.
   const nexusMuxWorkers = [];
   function createNexusMuxWorker(url) {
-    const worker = new r(url, 'bare-mux-worker');
+    const worker = new r(url, 'nexus-bare-mux-v8');
     nexusMuxWorkers.push(worker);
     return worker;
   }

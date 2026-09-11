@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v5-nav-passthrough-1';
+    window.__nexusSwBuild = 'math-v5-baremux-port-fix-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -191,7 +191,7 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=workspace-v7-retained-worker-1"></script>
+  <script src="/m4thx/index.js?build=workspace-v8-port-reset-1"></script>
   <script src="/q9vx/sj.all.js"></script>
   <script src="/config.js"></script>
 </head>
@@ -1213,7 +1213,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v7-retained-worker-1';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v8-port-reset-1';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
