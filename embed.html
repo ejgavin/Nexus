@@ -348,7 +348,26 @@
         function descriptionSummary(description) {
           if (!description) return null;
           var sdp = text(safeRead(description, 'sdp'), '');
-          return { type: text(safeRead(description, 'type'), ''), sdpLength: sdp.length };
+          var candidates = { host: 0, srflx: 0, relay: 0, prflx: 0, other: 0 };
+          var protocols = { udp: 0, tcp: 0, tls: 0, other: 0 };
+          var candidateLines = sdp.match(/^a=candidate:.*$/gmi) || [];
+          candidateLines.forEach(function (line) {
+            var candidate = candidateDetails({ candidate: line.replace(/^a=/i, '') });
+            var kind = Object.prototype.hasOwnProperty.call(candidates, candidate.candidateType) ? candidate.candidateType : 'other';
+            var protocol = Object.prototype.hasOwnProperty.call(protocols, candidate.protocol) ? candidate.protocol : 'other';
+            candidates[kind]++;
+            protocols[protocol]++;
+          });
+          return {
+            type: text(safeRead(description, 'type'), ''),
+            sdpLength: sdp.length,
+            mediaSections: (sdp.match(/^m=/gmi) || []).length,
+            candidateCount: candidateLines.length,
+            candidates: candidates,
+            protocols: protocols,
+            trickle: /(?:^|\s)trickle(?:\s|$)/im.test(sdp),
+            iceLite: /^a=ice-lite\s*$/im.test(sdp),
+          };
         }
         function serverSummary(config) {
           var list = config && config.iceServers;
@@ -358,10 +377,13 @@
             if (!Array.isArray(urls)) urls = urls ? [urls] : [];
             return {
               urls: urls.slice(0, 8).map(function (value) {
+                var raw = text(value).trim();
+                var ice = raw.match(/^(stun|stuns|turn|turns):(?:\/\/)?([^/?#]+)/i);
+                if (ice) return ice[1].toLowerCase() + ':' + ice[2];
                 try {
-                  var u = new URL(text(value), root.location && root.location.href);
+                  var u = new URL(raw, root.location && root.location.href);
                   return u.protocol + '//' + u.host;
-                } catch (_) { return text(value).replace(/\/[^/]*$/, ''); }
+                } catch (_) { return raw.replace(/\/[^/]*$/, ''); }
               }),
               username: !!(server && server.username),
               credential: !!(server && server.credential),
@@ -649,7 +671,7 @@
             }
             function methodSummary(name, args) {
               if (name === 'setLocalDescription' || name === 'setRemoteDescription') return { description: descriptionSummary(args && args[0]) };
-              if (name === 'addIceCandidate') return { candidate: candidateDetails(args && args[0]) };
+              if (name === 'addIceCandidate') return { direction: 'remote', candidate: candidateDetails(args && args[0]) };
               if (name === 'setConfiguration') return { config: configSummary(args && args[0]) };
               if (name === 'createOffer') return { iceRestart: !!(args && args[0] && args[0].iceRestart), offerToReceiveAudio: args && args[0] && args[0].offerToReceiveAudio, offerToReceiveVideo: args && args[0] && args[0].offerToReceiveVideo };
               if (name === 'createDataChannel') return { label: text(args && args[0], ''), protocol: text(args && args[1] && args[1].protocol, '') };
@@ -694,14 +716,14 @@
             }
             addListener('icecandidate', function (event) {
               var candidate = candidateDetails(event && event.candidate);
-              if (candidate.end) post('page.webrtc.ice-candidate-gathering-complete', detail({ candidate: candidate, candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts }), 'success');
+              if (candidate.end) post('page.webrtc.ice-candidate-gathering-complete', detail({ direction: 'local', candidate: candidate, candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts }), 'success');
               else {
                 var type = candidate.candidateType;
                 var protocol = candidate.protocol;
                 state.candidateCounts[type] = (state.candidateCounts[type] || 0) + 1;
                 state.protocolCounts[protocol] = (state.protocolCounts[protocol] || 0) + 1;
                 state.lastCandidate = candidate;
-                post('page.webrtc.ice-candidate', detail({ candidate: candidate, candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts }), 'info');
+                post('page.webrtc.ice-candidate', detail({ direction: 'local', candidate: candidate, candidateCounts: state.candidateCounts, protocolCounts: state.protocolCounts }), 'info');
               }
               scheduleStats(250);
             });
