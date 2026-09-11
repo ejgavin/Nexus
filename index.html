@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v9-diagnostics-webrtc-1"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v9-diagnostics-webrtc-2"/>
   <script src="/config.js"></script>
   <script>
     // Keep this migration hook non-destructive. Unregistering a scoped worker
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v5-sw-recovery-webrtc-1';
+    window.__nexusSwBuild = 'math-v5-parent-sw-handoff-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -22,17 +22,47 @@
     // The embed still waits for activation/control and owns the Scramjet
     // config; this only moves the browser registration out of the iframe.
     window.__nexusRootSwRegistration = null;
+    window.__nexusRootSwState = {
+      status: 'starting',
+      script: '/1k123.js',
+      startedAt: Date.now(),
+      registeredAt: 0,
+      error: ''
+    };
+    window.__nexusRootSwReport = function (status, extra) {
+      window.__nexusRootSwState = Object.assign({}, window.__nexusRootSwState, extra || {}, {
+        status: status,
+        updatedAt: Date.now()
+      });
+      try { window.postMessage({ type: 'nexus-root-sw-state', state: window.__nexusRootSwState }, '*'); } catch (_) {}
+    };
     try {
       if ('serviceWorker' in navigator) {
         window.__nexusRootSwRegistration = navigator.serviceWorker.register('/1k123.js', {
           updateViaCache: 'none',
           scope: '/',
+        }).then(function (registration) {
+          window.__nexusRootSwReport('registered', {
+            registeredAt: Date.now(),
+            scope: registration && registration.scope || '/',
+            active: registration && registration.active ? registration.active.scriptURL : null,
+            installing: registration && registration.installing ? registration.installing.scriptURL : null,
+            waiting: registration && registration.waiting ? registration.waiting.scriptURL : null,
+          });
+          return registration;
+        }, function (error) {
+          window.__nexusRootSwReport('failed', { error: error && error.message ? error.message : String(error) });
+          throw error;
         });
         // Always consume the rejection. The embed performs its own detailed
         // retry and reports the error through the diagnostics drawer.
         window.__nexusRootSwRegistration.catch(function () {});
+      } else {
+        window.__nexusRootSwReport('unsupported');
       }
-    } catch (_) {}
+    } catch (error) {
+      window.__nexusRootSwReport('failed', { error: error && error.message ? error.message : String(error) });
+    }
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
@@ -985,7 +1015,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-sw-recovery-webrtc-1');
+      params.push('build=math-v5-parent-sw-handoff-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
@@ -1254,6 +1284,6 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="/nexus-enhancements.js?build=workspace-v9-diagnostics-webrtc-1"></script>
+<script src="/nexus-enhancements.js?build=workspace-v9-diagnostics-webrtc-2"></script>
 </body>
 </html>

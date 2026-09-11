@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v5-sw-recovery-webrtc-1';
+    window.__nexusSwBuild = 'math-v5-parent-sw-handoff-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -1776,6 +1776,28 @@
     });
   }
 
+  function readParentServiceWorkerState() {
+    try {
+      if (window.parent && window.parent !== window && window.parent.__nexusRootSwState) {
+        return Object.assign({}, window.parent.__nexusRootSwState);
+      }
+    } catch (_) {
+      return { status: 'cross-origin-unreadable' };
+    }
+    return { status: 'unavailable' };
+  }
+
+  function parentServiceWorkerRegistrationPromise() {
+    try {
+      if (window.parent && window.parent !== window &&
+          window.parent.__nexusRootSwRegistration &&
+          typeof window.parent.__nexusRootSwRegistration.then === 'function') {
+        return Promise.resolve(window.parent.__nexusRootSwRegistration);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function isExpectedServiceWorker(worker) {
     if (!worker) return false;
     try {
@@ -1854,6 +1876,22 @@
         });
       }
 
+      // The normal workspace starts the worker from its top-level document.
+      // Reuse that registration when this page is an embed: some browser
+      // profiles allow a top-level registration but leave iframe register()
+      // pending indefinitely. The lookup above remains the source of truth;
+      // this promise simply gives it another way to complete.
+      var parentRegistration = parentServiceWorkerRegistrationPromise();
+      if (parentRegistration) {
+        parentRegistration.then(function (registration) {
+          requestedRegistration = registration;
+          if (!finish(registration, 'parent')) inspect();
+        }, function (error) {
+          lastError = error;
+          inspect();
+        });
+      }
+
       try {
         var request = navigator.serviceWorker.register(scriptUrl, {
           updateViaCache: 'none',
@@ -1910,6 +1948,7 @@
       topLevel: topLevel,
       embedded: !topLevel,
       controller: supported && navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
+      parentRegistration: readParentServiceWorkerState(),
     };
     transportPhase('service-worker-environment', details, supported && secureContext ? 'info' : 'error');
     if (!supported) throw new Error('service workers are unavailable in this browser context');
