@@ -12,7 +12,7 @@
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v5-baremux-port-fix-1';
+    window.__nexusSwBuild = 'math-v5-sw-single-owner-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -22,9 +22,11 @@
     // The embed still waits for activation/control and owns the Scramjet
     // config; this only moves the browser registration out of the iframe.
     window.__nexusRootSwRegistration = null;
+    window.__nexusRootSwRegisterPromise = null;
     window.__nexusRootSwState = {
       status: 'starting',
-      script: '/1k123.js?build=math-v5-baremux-port-fix-1',
+      script: '/1k123.js',
+      build: window.__nexusSwBuild,
       startedAt: Date.now(),
       registeredAt: 0,
       error: ''
@@ -36,12 +38,27 @@
       });
       try { window.postMessage({ type: 'nexus-root-sw-state', state: window.__nexusRootSwState }, '*'); } catch (_) {}
     };
-    try {
-      if ('serviceWorker' in navigator) {
-        window.__nexusRootSwRegistration = navigator.serviceWorker.register('/1k123.js?build=math-v5-baremux-port-fix-1', {
+    window.__nexusEnsureRootSwRegistration = function () {
+      if (window.__nexusRootSwRegisterPromise) return window.__nexusRootSwRegisterPromise;
+      if (!('serviceWorker' in navigator)) {
+        window.__nexusRootSwReport('unsupported');
+        return Promise.reject(new Error('service workers are unavailable'));
+      }
+      window.__nexusRootSwReport('starting', {
+        script: '/1k123.js',
+        build: window.__nexusSwBuild,
+        startedAt: Date.now(),
+        error: ''
+      });
+      try {
+        // Keep one stable script URL and one in-flight register() call. A
+        // query-changing retry for the same scope can deadlock the browser's
+        // service-worker update job in some profiles.
+        window.__nexusRootSwRegisterPromise = navigator.serviceWorker.register('/1k123.js', {
           updateViaCache: 'none',
           scope: '/',
         }).then(function (registration) {
+          try { sessionStorage.removeItem('nexus-root-sw-recovery-' + window.__nexusSwBuild); } catch (_) {}
           window.__nexusRootSwReport('registered', {
             registeredAt: Date.now(),
             scope: registration && registration.scope || '/',
@@ -52,17 +69,38 @@
           return registration;
         }, function (error) {
           window.__nexusRootSwReport('failed', { error: error && error.message ? error.message : String(error) });
+          window.__nexusRootSwRegisterPromise = null;
           throw error;
         });
-        // Always consume the rejection. The embed performs its own detailed
-        // retry and reports the error through the diagnostics drawer.
-        window.__nexusRootSwRegistration.catch(function () {});
-      } else {
-        window.__nexusRootSwReport('unsupported');
+        // This promise is the single registration handoff consumed by embeds.
+        window.__nexusRootSwRegistration = window.__nexusRootSwRegisterPromise;
+        window.__nexusRootSwRegisterPromise.catch(function () {});
+        return window.__nexusRootSwRegisterPromise;
+      } catch (error) {
+        window.__nexusRootSwRegisterPromise = null;
+        window.__nexusRootSwReport('failed', { error: error && error.message ? error.message : String(error) });
+        return Promise.reject(error);
       }
-    } catch (error) {
-      window.__nexusRootSwReport('failed', { error: error && error.message ? error.message : String(error) });
-    }
+    };
+    window.__nexusRequestRootSwRecovery = function (reason) {
+      var marker = 'nexus-root-sw-recovery-' + window.__nexusSwBuild;
+      // getRegistration() can be held by the same wedged browser update job as
+      // register(). Never let recovery wait on it forever.
+      var lookup = Promise.resolve(navigator.serviceWorker.getRegistration('/')).catch(function () { return null; });
+      var boundedLookup = Promise.race([
+        lookup,
+        new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 1000); })
+      ]);
+      return boundedLookup.then(function (registration) {
+        if (registration && (registration.active || registration.waiting || registration.installing)) return false;
+        if (sessionStorage.getItem(marker) === '1') return false;
+        sessionStorage.setItem(marker, '1');
+        window.__nexusRootSwReport('reloading', { error: reason || 'registration stalled' });
+        location.reload();
+        return true;
+      });
+    };
+    window.__nexusEnsureRootSwRegistration().catch(function () {});
   </script>
   <!-- Keep a root-page bare-mux channel alive. The service worker can ask
        any controlled window for this port before embed.html has loaded. -->
@@ -1037,7 +1075,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v5-baremux-port-fix-1');
+      params.push('build=math-v5-sw-single-owner-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));

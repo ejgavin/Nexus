@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v5-baremux-port-fix-1';
+    window.__nexusSwBuild = 'math-v5-sw-single-owner-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -1992,10 +1992,9 @@
 
   // register() can remain pending in a profile that has a stale or failed
   // worker update. Polling getRegistration() in parallel lets us use the
-  // registration as soon as the browser exposes it instead of waiting for the
-  // registration promise to settle. If the stable URL is wedged, one
-  // versioned same-scope retry starts a fresh update without creating a
-  // second scope or unregistering a working worker.
+  // registration as soon as the browser exposes it. In the normal workspace,
+  // only the top-level page owns register(); this embed observes its promise
+  // and must not start a competing same-scope update.
   function registerServiceWorkerAttempt(scriptUrl, timeoutMs) {
     return new Promise(function (resolve, reject) {
       var settled = false;
@@ -2013,6 +2012,7 @@
         if (settled || !registrationHasExpectedWorker(registration)) return false;
         settled = true;
         cleanup();
+        try { sessionStorage.removeItem('nexus-direct-sw-recovery-' + (window.__nexusSwBuild || 'current')); } catch (_) {}
         resolve({ registration: registration, source: source, elapsedMs: Date.now() - startedAt });
         return true;
       }
@@ -2054,22 +2054,22 @@
           lastError = error;
           inspect();
         });
-      }
-
-      try {
-        var request = navigator.serviceWorker.register(scriptUrl, {
-          updateViaCache: 'none',
-          scope: '/',
-        });
-        Promise.resolve(request).then(function (registration) {
-          requestedRegistration = registration;
-          if (!finish(registration, 'register')) inspect();
-        }, function (error) {
+      } else {
+        try {
+          var request = navigator.serviceWorker.register(scriptUrl, {
+            updateViaCache: 'none',
+            scope: '/',
+          });
+          Promise.resolve(request).then(function (registration) {
+            requestedRegistration = registration;
+            if (!finish(registration, 'register')) inspect();
+          }, function (error) {
+            lastError = error;
+            inspect();
+          });
+        } catch (error) {
           lastError = error;
-          inspect();
-        });
-      } catch (error) {
-        lastError = error;
+        }
       }
       timer = setTimeout(function () {
         fail(lastError || timeoutError('service-worker registration', timeoutMs));
@@ -2083,20 +2083,33 @@
     try {
       return await registerServiceWorkerAttempt('/1k123.js', attemptTimeout);
     } catch (firstError) {
-      var retryUrl = '/1k123.js?build=' + encodeURIComponent(window.__nexusSwBuild || 'current');
-      transportPhase('service-worker-registration-retry', {
-        firstScript: '/1k123.js',
-        retryScript: retryUrl,
+      var parentRegistration = parentServiceWorkerRegistrationPromise();
+      var recoveryRequested = false;
+      if (parentRegistration) {
+        try {
+          if (window.parent && typeof window.parent.__nexusRequestRootSwRecovery === 'function') {
+            recoveryRequested = await window.parent.__nexusRequestRootSwRecovery(transportErrorDetails(firstError));
+          }
+        } catch (_) {}
+      } else {
+        var marker = 'nexus-direct-sw-recovery-' + (window.__nexusSwBuild || 'current');
+        try {
+          if (sessionStorage.getItem(marker) !== '1') {
+            sessionStorage.setItem(marker, '1');
+            recoveryRequested = true;
+            location.reload();
+          }
+        } catch (_) {}
+      }
+      transportPhase('service-worker-registration-recovery', {
+        script: '/1k123.js',
         timeoutMs: attemptTimeout,
+        owner: parentRegistration ? 'top-level workspace' : 'direct embed',
+        reloadRequested: recoveryRequested,
         message: transportErrorDetails(firstError),
       }, 'warn');
-      try {
-        return await registerServiceWorkerAttempt(retryUrl, attemptTimeout);
-      } catch (secondError) {
-        secondError.firstAttempt = transportErrorDetails(firstError);
-        secondError.retryScript = retryUrl;
-        throw secondError;
-      }
+      firstError.recoveryRequested = recoveryRequested;
+      throw firstError;
     }
   }
 
@@ -2227,6 +2240,7 @@
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
           script: error && error.retryScript ? error.retryScript : '/1k123.js',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
+          recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
         }, 'error');
         throw error;
