@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v23-tiktok-media-1';
+    window.__nexusSwBuild = 'math-v24-aether-overlay-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -199,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v23-tiktok-media-1"></script>
+  <script src="/q9vx/sj.all.js?build=math-v24-aether-overlay-1"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -303,6 +303,7 @@
   var adblockObserver = null;
   var cleanFrameDocument = null;
   var destinationHiderObserver = null;
+  var aetherOverlayObserver = null;
 
   // Install an observational WebRTC probe before the proxied page's own
   // scripts run.  This is deliberately kept in the page context: the outer
@@ -916,6 +917,180 @@
     } catch (_) { return false; }
   }
 
+  // Aether occasionally leaves an invisible, viewport-sized click-capture
+  // layer behind after a popup ad is blocked.  It is not a normal ad element:
+  // it simply sits above the game/page and consumes the first click.  Keep
+  // this narrowly scoped to Aether and only neutralize a layer when it is
+  // clearly a transparent shield or has an ad/popup marker.  Media, canvas,
+  // and real form controls are deliberately excluded so this cannot disable
+  // the game's own input surface.
+  function isAetherDocument(doc, fallbackUrl) {
+    try {
+      var value = (doc && (doc.URL || (doc.location && doc.location.href))) || fallbackUrl || '';
+      value = adblockDecodedUrl(value);
+      return /(^|\.)aether\.ist$/i.test(new URL(value, location.href).hostname);
+    } catch (_) { return false; }
+  }
+
+  function aetherOverlayHasTag(el, tagName) {
+    try {
+      if (String(el.tagName || '').toLowerCase() === tagName) return true;
+      var descendants = el.getElementsByTagName ? el.getElementsByTagName(tagName) : [];
+      return !!(descendants && descendants.length);
+    } catch (_) { return false; }
+  }
+
+  function aetherOverlayHasControl(el) {
+    if (!el) return false;
+    try {
+      var ownRole = String(el.getAttribute('role') || '').toLowerCase();
+      if (ownRole === 'button' || ownRole === 'dialog' || ownRole === 'menu') return true;
+      return aetherOverlayHasTag(el, 'button') || aetherOverlayHasTag(el, 'input') ||
+        aetherOverlayHasTag(el, 'select') || aetherOverlayHasTag(el, 'textarea') ||
+        aetherOverlayHasTag(el, 'canvas');
+    } catch (_) { return false; }
+  }
+
+  function aetherOverlayHint(el) {
+    var values = [];
+    try {
+      values.push(String(el.id || ''), String(el.className || ''));
+      ['role', 'aria-label', 'title', 'name', 'data-testid', 'data-ad-slot', 'data-ad-client'].forEach(function (name) {
+        values.push(String(el.getAttribute(name) || ''));
+      });
+      if (el.textContent) values.push(String(el.textContent).slice(0, 180));
+      var frames = el.getElementsByTagName ? el.getElementsByTagName('iframe') : [];
+      for (var fi = 0; fi < frames.length && fi < 3; fi++) {
+        values.push(String(frames[fi].getAttribute('src') || ''));
+      }
+    } catch (_) {}
+    return values.join(' ').toLowerCase();
+  }
+
+  function reportAetherOverlayFixed(kind, el, extra) {
+    var details = Object.assign({
+      kind: kind,
+      tag: String(el && el.tagName || '').toLowerCase(),
+      id: String(el && el.id || ''),
+      className: String(el && el.className || '').slice(0, 160),
+      policy: 'Aether click-capture layer neutralized; normal page controls remain enabled',
+    }, extra || {});
+    log('neutralized Aether click-capture layer', details);
+    try { window.__nexusDiagnostic('aether-overlay-neutralized', details, 'success'); } catch (_) {}
+  }
+
+  function aetherOverlayIsViewportSized(el, view) {
+    try {
+      var root = el.ownerDocument && el.ownerDocument.documentElement;
+      var width = Math.max(Number(view && view.innerWidth) || 0, Number(root && root.clientWidth) || 0);
+      var height = Math.max(Number(view && view.innerHeight) || 0, Number(root && root.clientHeight) || 0);
+      if (!width || !height) return false;
+      var rect = el.getBoundingClientRect();
+      var overlapWidth = Math.max(0, Math.min(rect.right, width) - Math.max(rect.left, 0));
+      var overlapHeight = Math.max(0, Math.min(rect.bottom, height) - Math.max(rect.top, 0));
+      return overlapWidth >= width * 0.72 && overlapHeight >= height * 0.72;
+    } catch (_) { return false; }
+  }
+
+  function inspectAetherOverlay(el, doc, view) {
+    if (!el || el.nodeType !== 1 || el === doc.documentElement || el === doc.body) return;
+    try {
+      var tagName = String(el.tagName || '').toLowerCase();
+      if (tagName === 'html' || tagName === 'body' || el.getAttribute('hidden') !== null) return;
+      var style = view && view.getComputedStyle ? view.getComputedStyle(el) : null;
+      if (!style || style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') return;
+      if (style.position !== 'fixed' && style.position !== 'absolute') return;
+      if (!aetherOverlayIsViewportSized(el, view)) return;
+
+      var hasMedia = aetherOverlayHasTag(el, 'video') || aetherOverlayHasTag(el, 'audio') ||
+        aetherOverlayHasTag(el, 'canvas');
+      if (hasMedia) return;
+      var hasControl = aetherOverlayHasControl(el);
+      var hint = aetherOverlayHint(el);
+      var adLike = /\b(?:ad|ads|advert|advertisement|popup|popunder|interstitial|underlay|redirect|reward|sponsor|monetiz|click(?:out|through)?|traffic)\b/i.test(hint);
+      if (!adLike) {
+        try {
+          var frames = el.getElementsByTagName ? el.getElementsByTagName('iframe') : [];
+          for (var fi = 0; fi < frames.length && !adLike; fi++) {
+            adLike = isAdblockUrl(frames[fi].getAttribute('src') || '');
+          }
+        } catch (_) {}
+      }
+
+      var opacity = parseFloat(style.opacity);
+      if (!isFinite(opacity)) opacity = 1;
+      var zIndex = parseInt(style.zIndex, 10);
+      var highStackingLayer = isFinite(zIndex) && zIndex >= 100;
+      var transparentBackground = style.backgroundColor === 'transparent' ||
+        /rgba\([^)]*,\s*0\s*\)$/i.test(style.backgroundColor || '');
+      var text = '';
+      try { text = String(el.textContent || '').trim().slice(0, 180); } catch (_) {}
+      var transparentShield = !hasControl && !text &&
+        (opacity <= 0.08 || transparentBackground || highStackingLayer);
+      if (!adLike && !transparentShield) return;
+      if (adLike && hasControl) return;
+
+      if (adLike) {
+        if (el.getAttribute('data-nexus-aether-overlay-fixed') === 'removed') return;
+        el.setAttribute('data-nexus-aether-overlay-fixed', 'removed');
+        reportAetherOverlayFixed('ad-like-layer-removed', el, { adLike: true });
+        el.remove();
+        return;
+      }
+
+      if (el.getAttribute('data-nexus-aether-overlay-fixed') === '1') {
+        if (style.pointerEvents !== 'none') el.style.setProperty('pointer-events', 'none', 'important');
+        return;
+      }
+      el.setAttribute('data-nexus-aether-overlay-fixed', '1');
+      el.style.setProperty('pointer-events', 'none', 'important');
+      reportAetherOverlayFixed('transparent-shield-disabled', el, {
+        adLike: false,
+        opacity: opacity,
+        transparentBackground: transparentBackground,
+        highStackingLayer: highStackingLayer,
+      });
+    } catch (_) {}
+  }
+
+  function guardAetherClickOverlays(doc, pageUrl, roots) {
+    if (!doc || !isAetherDocument(doc, pageUrl)) return;
+    var view = doc.defaultView;
+    try {
+      if (roots && roots.length) {
+        roots.forEach(function (root) {
+          if (!root || root.nodeType !== 1) return;
+          inspectAetherOverlay(root, doc, view);
+          var descendants = root.getElementsByTagName ? root.getElementsByTagName('*') : [];
+          for (var di = 0; di < descendants.length; di++) inspectAetherOverlay(descendants[di], doc, view);
+        });
+        return;
+      }
+      var all = doc.getElementsByTagName ? doc.getElementsByTagName('*') : [];
+      for (var i = 0; i < all.length; i++) inspectAetherOverlay(all[i], doc, view);
+    } catch (_) {}
+  }
+
+  function aetherOverlayInteractionGuard(event) {
+    var node = event && event.target;
+    while (node && node.nodeType === 1) {
+      if (node.getAttribute && node.getAttribute('data-nexus-aether-overlay-fixed') === '1') {
+        try { node.style.setProperty('pointer-events', 'none', 'important'); } catch (_) {}
+        break;
+      }
+      node = node.parentElement;
+    }
+  }
+
+  function installAetherOverlayGuards(doc, pageUrl) {
+    if (!doc || !isAetherDocument(doc, pageUrl)) return;
+    try { if (doc.__nexusAetherOverlayGuardsInstalled) return; } catch (_) {}
+    try { doc.__nexusAetherOverlayGuardsInstalled = true; } catch (_) {}
+    ['pointerdown', 'mousedown', 'touchstart', 'click'].forEach(function (eventName) {
+      doc.addEventListener(eventName, aetherOverlayInteractionGuard, true);
+    });
+  }
+
   var adblockSequence = 0;
 
   function reportAdBlocked(kind, value) {
@@ -1265,6 +1440,7 @@
     if (audioObserver) { try { audioObserver.disconnect(); } catch (e) {} audioObserver = null; }
     if (adblockObserver) { try { adblockObserver.disconnect(); } catch (e) {} adblockObserver = null; }
     if (destinationHiderObserver) { try { destinationHiderObserver.disconnect(); } catch (e) {} destinationHiderObserver = null; }
+    if (aetherOverlayObserver) { try { aetherOverlayObserver.disconnect(); } catch (e) {} aetherOverlayObserver = null; }
     audioMedia = [];
     cleanFrameDocument = null;
     if (!frameEl) return;
@@ -1313,6 +1489,53 @@
       adblockObserver = new MutationObserver(function () { blockAdsInDocument(doc, pageUrl); });
       if (adblockEnabled && doc.documentElement) adblockObserver.observe(doc.documentElement, { childList: true, subtree: true });
     } catch (e) { warn('ad blocker observer unavailable', e); }
+    // Aether's popup layer can be injected after the initial page load. Scan
+    // the initial tree once, then inspect only mutation roots so this does
+    // not add a full-document layout pass to ordinary pages or video feeds.
+    if (isAetherDocument(doc, pageUrl)) {
+      guardAetherClickOverlays(doc, pageUrl);
+      installAetherOverlayGuards(doc, pageUrl);
+      try {
+        var aetherScanQueued = false;
+        var aetherScanRoots = [];
+        function queueAetherOverlayScan(roots) {
+          for (var ri = 0; ri < roots.length; ri++) {
+            var root = roots[ri];
+            if (root && root.nodeType === 1 && aetherScanRoots.indexOf(root) === -1) aetherScanRoots.push(root);
+          }
+          if (aetherScanQueued) return;
+          aetherScanQueued = true;
+          var run = function () {
+            aetherScanQueued = false;
+            var rootsToScan = aetherScanRoots.splice(0, aetherScanRoots.length);
+            if (rootsToScan.length) guardAetherClickOverlays(doc, pageUrl, rootsToScan);
+          };
+          var view = doc.defaultView;
+          if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
+          else setTimeout(run, 16);
+        }
+        aetherOverlayObserver = new MutationObserver(function (records) {
+          var roots = [];
+          records.forEach(function (record) {
+            // record.target catches an overlay whose existing style/class was
+            // changed, while addedNodes catches a newly inserted shield.
+            if (record.target && record.target.nodeType === 1) roots.push(record.target);
+            if (record.type === 'childList') {
+              for (var ai = 0; ai < record.addedNodes.length; ai++) {
+                if (record.addedNodes[ai] && record.addedNodes[ai].nodeType === 1) roots.push(record.addedNodes[ai]);
+              }
+            }
+          });
+          if (roots.length) queueAetherOverlayScan(roots);
+        });
+        if (doc.documentElement) aetherOverlayObserver.observe(doc.documentElement, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class', 'id', 'style', 'role', 'aria-hidden', 'hidden'],
+        });
+      } catch (e) { warn('Aether overlay observer unavailable', e); }
+    }
     function reportAudio() {
       var playing = audioMedia.some(function (el) { return !el.paused && !el.ended; });
       var muted = audioMedia.length > 0 && audioMedia.every(function (el) { return el.muted; });
@@ -1487,7 +1710,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v23-tiktok-media-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=math-v24-aether-overlay-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
