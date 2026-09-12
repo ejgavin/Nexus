@@ -12,7 +12,7 @@
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v25-tiktok-recovery-1';
+    window.__nexusSwBuild = 'math-v26-aether-player-click-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -372,6 +372,10 @@
     #sb{height:24px;padding:0 14px;background:#1d2023;border-top-color:var(--b)}#smsg,#ssec{font-size:10px}.sdot{background:var(--teal)}
     #lock-panel,#settings-panel{background:#25292d;border-color:var(--b);border-radius:6px;box-shadow:0 10px 24px rgba(0,0,0,.35)}#lock-panel{width:300px}#lock-panel h4,#settings-panel h4{font-size:12px}#lock-panel p,#settings-panel p{color:#a4abb0;line-height:1.5}
     #settings-panel{width:320px;max-height:calc(100vh - 70px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b5359 transparent}.settings-input,#lock-input{background:#1d2023;border-color:var(--b);border-radius:4px}.settings-action{border-radius:4px}.settings-action.primary,#lock-apply{background:#6e9fc7;color:#101820}.settings-action.primary:hover,#lock-apply:hover{background:#a9c8df}
+    #settings-wrap{z-index:60}
+    #settings-dismiss{position:fixed;inset:0;display:none;padding:0;border:0;background:transparent;cursor:default;z-index:49}
+    #settings-dismiss.open{display:block}
+    #settings-panel{z-index:50}
 
     /* browser-style tabs */
     #tabs{height:34px;margin-left:62px;display:flex;align-items:flex-end;gap:4px;padding:0 10px;background:#181b1e;border-bottom:1px solid var(--b);overflow:hidden;flex-shrink:0}
@@ -464,6 +468,7 @@
       <button class="btn" id="bmark" title="Bookmark this page" aria-label="Bookmark this page">☆</button>
       <div id="settings-wrap">
         <button class="btn" id="bsettings" title="Page settings" aria-label="Page settings">⚙</button>
+        <button id="settings-dismiss" type="button" aria-label="Close settings"></button>
         <div id="settings-panel" role="dialog" aria-label="Page settings">
           <h4>Page settings</h4>
           <div class="setting-row">
@@ -626,6 +631,7 @@
   var sdot  = document.getElementById('sdot');
   var settingsWrap = document.getElementById('settings-wrap');
   var settingsPanel = document.getElementById('settings-panel');
+  var settingsDismiss = document.getElementById('settings-dismiss');
   var useHttpBridgeInput = document.getElementById('use-httpbridge');
   var useHttpBridgeWsOnlyInput = document.getElementById('use-httpbridge-ws-only');
   var useSseWsInput = document.getElementById('use-sse-ws');
@@ -1166,7 +1172,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v25-tiktok-recovery-1');
+      params.push('build=math-v26-aether-player-click-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
@@ -1280,10 +1286,18 @@
   document.getElementById('bsettings').onclick = function (e) {
     e.stopPropagation();
     settingsPanel.classList.toggle('open');
+    if (settingsDismiss) settingsDismiss.classList.toggle('open', settingsPanel.classList.contains('open'));
     if (settingsPanel.classList.contains('open')) useHttpBridgeInput.focus();
   };
+  if (settingsDismiss) settingsDismiss.onclick = function () {
+    settingsPanel.classList.remove('open');
+    settingsDismiss.classList.remove('open');
+  };
   document.addEventListener('click', function (e) {
-    if (settingsWrap && !settingsWrap.contains(e.target)) settingsPanel.classList.remove('open');
+    if (settingsWrap && !settingsWrap.contains(e.target)) {
+      settingsPanel.classList.remove('open');
+      if (settingsDismiss) settingsDismiss.classList.remove('open');
+    }
   });
   settingsPanel.addEventListener('click', function (e) { e.stopPropagation(); });
   document.getElementById('settings-apply').onclick = function () {
@@ -1314,6 +1328,7 @@
     if (activeTab && activeTab.embedReady) cmd('setAdblock', { enabled: adblockEnabled });
     smsg.textContent = scramjetLogs ? 'Scramjet diagnostics enabled for new pages' : 'Scramjet diagnostics disabled';
     settingsPanel.classList.remove('open');
+    if (settingsDismiss) settingsDismiss.classList.remove('open');
   };
   document.getElementById('settings-reset').onclick = function () {
     useHttpBridgeInput.checked = true;
@@ -1346,6 +1361,7 @@
     try { localStorage.setItem('nexus-scramjet-logs', '0'); } catch (_) {}
     syncTransportControls();
     settingsPanel.classList.remove('open');
+    if (settingsDismiss) settingsDismiss.classList.remove('open');
   };
   useHttpBridgeInput.addEventListener('change', function () {
     if (!useHttpBridgeInput.checked) useHttpBridgeWsOnlyInput.checked = false;

@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v25-tiktok-recovery-1';
+    window.__nexusSwBuild = 'math-v26-aether-player-click-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -199,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v25-tiktok-recovery-1"></script>
+  <script src="/q9vx/sj.all.js?build=math-v26-aether-player-click-1"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -967,6 +967,41 @@
     return values.join(' ').toLowerCase();
   }
 
+  function aetherOverlayIsPlayerOwned(el) {
+    // Aether's player can use an empty, transparent hit surface for play/pause
+    // and seek gestures.  Do not classify those surfaces as popup shields just
+    // because they are fixed and sit above the video.
+    var node = el;
+    for (var depth = 0; node && depth < 7; depth++, node = node.parentElement) {
+      try {
+        var marker = [
+          String(node.id || ''),
+          String(node.className || ''),
+          String(node.getAttribute('role') || ''),
+          String(node.getAttribute('data-testid') || ''),
+          String(node.getAttribute('aria-label') || '')
+        ].join(' ').toLowerCase();
+        if (/\b(?:player|video|media|controls?|controlbar|playback|timeline|progress|seek|scrubber|volume|fullscreen|caption|subtitle|episode|movie|show|watch|plyr|jwplayer|video-js|shaka|artplayer)\b/.test(marker)) return true;
+        if (node.querySelector && node.querySelector('video, audio, canvas, [data-player], [data-video], [aria-label*="play" i], [aria-label*="pause" i]')) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function restoreAetherOverlay(el) {
+    if (!el || el.getAttribute('data-nexus-aether-overlay-fixed') !== '1') return;
+    try {
+      var originalValue = el.getAttribute('data-nexus-aether-original-pointer-events');
+      var originalPriority = el.getAttribute('data-nexus-aether-original-pointer-events-priority') || '';
+      if (originalValue === null || originalValue === '') el.style.removeProperty('pointer-events');
+      else el.style.setProperty('pointer-events', originalValue, originalPriority);
+      el.removeAttribute('data-nexus-aether-overlay-fixed');
+      el.removeAttribute('data-nexus-aether-original-pointer-events');
+      el.removeAttribute('data-nexus-aether-original-pointer-events-priority');
+      reportAetherOverlayFixed('player-layer-restored', el, { playerOwned: true });
+    } catch (_) {}
+  }
+
   function reportAetherOverlayFixed(kind, el, extra) {
     var details = Object.assign({
       kind: kind,
@@ -1007,7 +1042,12 @@
       if (hasMedia) return;
       var hasControl = aetherOverlayHasControl(el);
       var hint = aetherOverlayHint(el);
-      var adLike = /\b(?:ad|ads|advert|advertisement|popup|popunder|interstitial|underlay|redirect|reward|sponsor|monetiz|click(?:out|through)?|traffic)\b/i.test(hint);
+      var playerOwned = aetherOverlayIsPlayerOwned(el);
+      if (playerOwned) {
+        restoreAetherOverlay(el);
+        return;
+      }
+      var adLike = /\b(?:ad|ads|advert|advertisement|popup|popunder|interstitial|redirect|reward|sponsor|monetiz|clickout|clickthrough|traffic)\b/i.test(hint);
       if (!adLike) {
         try {
           var frames = el.getElementsByTagName ? el.getElementsByTagName('iframe') : [];
@@ -1019,14 +1059,12 @@
 
       var opacity = parseFloat(style.opacity);
       if (!isFinite(opacity)) opacity = 1;
-      var zIndex = parseInt(style.zIndex, 10);
-      var highStackingLayer = isFinite(zIndex) && zIndex >= 100;
       var transparentBackground = style.backgroundColor === 'transparent' ||
         /rgba\([^)]*,\s*0\s*\)$/i.test(style.backgroundColor || '');
       var text = '';
       try { text = String(el.textContent || '').trim().slice(0, 180); } catch (_) {}
       var transparentShield = !hasControl && !text &&
-        (opacity <= 0.08 || transparentBackground || highStackingLayer);
+        (opacity <= 0.08 || transparentBackground);
       if (!adLike && !transparentShield) return;
       if (adLike && hasControl) return;
 
@@ -1042,13 +1080,15 @@
         if (style.pointerEvents !== 'none') el.style.setProperty('pointer-events', 'none', 'important');
         return;
       }
+      el.setAttribute('data-nexus-aether-original-pointer-events', style.pointerEvents === 'none' ? '' : (el.style.getPropertyValue('pointer-events') || ''));
+      el.setAttribute('data-nexus-aether-original-pointer-events-priority', el.style.getPropertyPriority('pointer-events') || '');
       el.setAttribute('data-nexus-aether-overlay-fixed', '1');
       el.style.setProperty('pointer-events', 'none', 'important');
       reportAetherOverlayFixed('transparent-shield-disabled', el, {
         adLike: false,
         opacity: opacity,
         transparentBackground: transparentBackground,
-        highStackingLayer: highStackingLayer,
+        playerOwned: false,
       });
     } catch (_) {}
   }
@@ -1768,7 +1808,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v25-tiktok-recovery-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=math-v26-aether-player-click-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
