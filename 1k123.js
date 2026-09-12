@@ -291,7 +291,16 @@ async function quietScramjetRetryWarnings(response, url) {
   if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
   try {
     var source = await response.clone().text();
-    var quiet = source
+    // The bundle executes in the proxied page realm, outside the embed's
+    // console wrapper. The explicit query flag is the reliable source of
+    // truth; proxied localStorage is host-namespaced and may be stale.
+    var bundleLogsEnabled = url.searchParams.get('scramjetlogs') === '1';
+    var logGate = bundleLogsEnabled ? 'true' : 'false';
+    var quiet = source;
+    if (!bundleLogsEnabled) {
+      quiet = '(function(){var c=globalThis.console;if(!c)return;["log","warn","debug","error"].forEach(function(m){var n=c[m];if(typeof n!=="function")return;c[m]=function(){var s=Array.prototype.slice.call(arguments,0,3).map(function(v){return v&&v.stack?String(v)+" "+String(v.stack):String(v||"")}).join(" ");if(/bare-mux:|ERROR FROM SERVICE WORKER FETCH|CAUGHT ERROR|failed rewriting|creating new rewriter|using cached rewriter/i.test(s))return;return n.apply(this,arguments)}})})();\n' + quiet;
+    }
+    quiet = quiet
       // Scramjet bundles its own BareMux implementation inside sj.all.js.
       // Keep each SharedWorker owner alive after its MessagePort is handed to
       // the service worker; otherwise some profiles collect the owner and the
@@ -300,15 +309,15 @@ async function quietScramjetRetryWarnings(response, url) {
       .replace('function d(e,t){let r=new i(e,"bare-mux-worker");return t&&s.addEventListener("message",t=>{if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=new i(e,"bare-mux-worker");o.call(t.data.port,r.port,[r.port])}}),r.port}', 'const nexusMuxWorkers=[];let nexusMuxRecoverySequence=0;function nexusCurrentMuxPath(e){try{return a["bare-mux-path"]||e}catch{return e}}function nexusNextMuxPath(e){let t=e||"/m4thx/worker.js";try{let e=new URL(t,globalThis.location?.href||"http://localhost/");return e.searchParams.set("muxRecovery",Date.now()+"-"+ ++nexusMuxRecoverySequence),e.origin===globalThis.location?.origin?e.pathname+e.search:e.href}catch{return t+(t.includes("?")?"&":"?")+"muxRecovery="+Date.now()+"-"+ ++nexusMuxRecoverySequence}}function nexusCreateMuxWorker(e){const t=new i(e,"nexus-bare-mux-v9");return nexusMuxWorkers.push(t),t}function d(e,t){let r=nexusCreateMuxWorker(e);return t&&s.addEventListener("message",t=>{if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=nexusCreateMuxWorker(nexusCurrentMuxPath(e));try{r.port.start()}catch{}o.call(t.data.port,r.port,[r.port])}}),r.port}')
       .replace('async sendMessage(e,t){', 'async sendMessage(e,t,nexusRetry=0){')
       .replace('}catch{return console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead."),this.createChannel(),await this.sendMessage(e,t)}', '}catch{if(nexusRetry>=4)throw Error("BareMux SharedWorker ping failed after 5 attempts");return console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead."),this.createChannel(nexusNextMuxPath(nexusCurrentMuxPath("/m4thx/worker.js")),!1),await this.sendMessage(e,t,nexusRetry+1)}')
-      .replace('console.warn("bare-mux: failed to get a bare-mux SharedWorker MessagePort within 1s, retrying")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("[Nexus:mux] SharedWorker port not ready after 1s; retrying")')
-      .replace('console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead.")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("[Nexus:mux] worker ping timed out; recreating the port")')
-      .replace('f.warn("Creating SingletonBox")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && f.warn("Creating SingletonBox")')
-      .replace('l.log("initializing scramjet client")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && l.log("initializing scramjet client")')
-      .replace('o.log("config loaded")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && o.log("config loaded")')
-      .replace('i.log("navigated to",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && i.log("navigated to",e)')
-      .replace('console.debug("bare-mux: setting localStorage bare-mux-path to",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: setting localStorage bare-mux-path to",e)')
-      .replace('console.debug("bare-mux: got localStorage bare-mux-path:",e)', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: got localStorage bare-mux-path:",e)')
-      .replace('console.debug("bare-mux: recieved request for port from sw")', '(typeof localStorage !== "undefined" && localStorage.getItem("nexus-scramjet-logs") === "1") && console.debug("bare-mux: received request for port from sw")')
+      .replace('console.warn("bare-mux: failed to get a bare-mux SharedWorker MessagePort within 1s, retrying")', logGate + ' && console.debug("[Nexus:mux] SharedWorker port not ready after 1s; retrying")')
+      .replace('console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead.")', logGate + ' && console.debug("[Nexus:mux] worker ping timed out; recreating the port")')
+      .replace('f.warn("Creating SingletonBox")', logGate + ' && f.warn("Creating SingletonBox")')
+      .replace('l.log("initializing scramjet client")', logGate + ' && l.log("initializing scramjet client")')
+      .replace('o.log("config loaded")', logGate + ' && o.log("config loaded")')
+      .replace('i.log("navigated to",e)', logGate + ' && i.log("navigated to",e)')
+      .replace('console.debug("bare-mux: setting localStorage bare-mux-path to",e)', logGate + ' && console.debug("bare-mux: setting localStorage bare-mux-path to",e)')
+      .replace('console.debug("bare-mux: got localStorage bare-mux-path:",e)', logGate + ' && console.debug("bare-mux: got localStorage bare-mux-path:",e)')
+      .replace('console.debug("bare-mux: recieved request for port from sw")', logGate + ' && console.debug("bare-mux: received port request from sw")')
       // This version banner carries no diagnostic state and runs in every
       // rewritten child realm, where the parent console wrapper cannot see it.
       .replace('console.debug("bare-mux: running v2.1.7 (build c56d286)")', 'void 0');
