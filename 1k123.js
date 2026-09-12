@@ -970,8 +970,43 @@ function isHyperbeamUrl(value) {
   }
 }
 
+function hyperbeamResponseTarget(event) {
+  if (!event) return '';
+
+  // Scramjet's HandleResponseEvent.url is the application-side wrapped URL
+  // (for example /math/https%3A%2F%2F...); it is not necessarily the upstream
+  // URL that produced the response. The raw Response carries the upstream
+  // finalURL after Scramjet has followed any navigation redirect.
+  var raw = event.rawResponse;
+  var candidates = [
+    raw && raw.finalURL,
+    raw && raw.url,
+    event.finalURL,
+    event.url,
+  ];
+  for (var i = 0; i < candidates.length; i++) {
+    var candidate = candidates[i];
+    if (candidate && isHyperbeamUrl(candidate)) return String(candidate);
+  }
+
+  // Keep a fallback for browser/build variants that do not expose
+  // rawResponse.finalURL. Decode only the known Scramjet prefix; do not
+  // decode arbitrary same-origin URLs into a target by accident.
+  try {
+    var wrapped = new URL(String(event.url || ''));
+    if (_engine && _engine.config && _engine.config.prefix &&
+        wrapped.pathname.indexOf(_engine.config.prefix) === 0) {
+      var encoded = wrapped.pathname.slice(_engine.config.prefix.length);
+      var decoded = decodeURIComponent(encoded);
+      if (isHyperbeamUrl(decoded)) return decoded;
+    }
+  } catch (_) {}
+  return '';
+}
+
 function installHyperbeamRealmBootstrap(event) {
-  if (!event || !isHyperbeamUrl(event.url) ||
+  var targetUrl = hyperbeamResponseTarget(event);
+  if (!event || !targetUrl ||
       (event.destination !== 'document' && event.destination !== 'iframe') ||
       typeof event.responseBody !== 'string') return;
 
@@ -994,7 +1029,8 @@ function installHyperbeamRealmBootstrap(event) {
     source: 'Scramjet compatibility',
     level: 'success',
     details: {
-      url: String(event.url),
+      url: targetUrl,
+      wrappedUrl: String(event.url || ''),
       destination: event.destination,
     },
     at: Date.now(),
