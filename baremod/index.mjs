@@ -479,8 +479,14 @@ class ClientV3 extends Client {
             : { ...(headers || {}) };
         const hasRange = Object.keys(requestHeaders)
             .some((name) => name.toLowerCase() === "range");
-        if (hasRange && !Object.keys(requestHeaders)
-            .some((name) => name.toLowerCase() === "accept-encoding")) {
+        if (hasRange) {
+            // Replace an existing gzip/br value too. Ranges are offsets in the
+            // encoded representation, while Fetch exposes a decoded body.
+            // Keeping compression enabled can make MP4/MSE clients wait for
+            // bytes that do not line up with Content-Range.
+            for (const header of Object.keys(requestHeaders)) {
+                if (header.toLowerCase() === "accept-encoding") delete requestHeaders[header];
+            }
             requestHeaders["Accept-Encoding"] = "identity";
         }
         const options = {
@@ -496,13 +502,33 @@ class ClientV3 extends Client {
             // the Bare server.
             options.duplex = "half";
         }
+        // The Bare endpoint URL is keyed by the media URL, not by its Range
+        // header. Allowing the browser cache to reuse the first 206 response
+        // for later byte ranges makes MP4/MSE players see the wrong fragment,
+        // which presents as a feed video stuck on its loading indicator.
+        if (hasRange) options.cache = "no-store";
         if ("host" in requestHeaders)
             requestHeaders.host = remote.host;
         else
             requestHeaders.Host = remote.host;
         options.headers = this.createBareHeaders(remote, requestHeaders);
-        const response = await fetch(this.http + "?cache=" + md5(remote.toString()), options);
+        // Some deployments place a cache in front of Bare and ignore the
+        // browser's cache mode. Include the requested interval in the cache
+        // token as a second line of defence so a prior 206 fragment can never
+        // satisfy a different fragment for the same TikTok media URL.
+        const rangeHeader = Object.keys(requestHeaders).find((name) => name.toLowerCase() === "range");
+        const cacheInput = hasRange
+            ? `${remote.toString()}|range:${requestHeaders[rangeHeader] || ""}`
+            : remote.toString();
+        const response = await fetch(this.http + "?cache=" + md5(cacheInput), options);
         const readResponse = await this.readBareResponse(response);
+        if (hasRange && readResponse.headers) {
+            // The returned body is a fresh byte interval. Prevent a browser
+            // or intermediary from reusing it for a subsequent interval.
+            const cacheHeader = Object.keys(readResponse.headers)
+                .find((name) => name.toLowerCase() === "cache-control") || "cache-control";
+            readResponse.headers[cacheHeader] = "no-store";
+        }
         return {
             body: response.body,
             headers: readResponse.headers,

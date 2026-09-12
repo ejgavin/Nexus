@@ -243,7 +243,7 @@ var _hydrated = false;
 var _configPromise = null;
 
 var _adblockHostPattern = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.(com|co\.[a-z]{2})|googletagservices\.com|amazon-adsystem\.com|adsrvr\.org|adnxs\.com|criteo\.com|taboola\.com|outbrain\.com|pubmatic\.com|rubiconproject\.com|openx\.net|casalemedia\.com|33across\.com|sharethrough\.com|yieldmo\.com|moatads\.com|scorecardresearch\.com|quantserve\.com|adform\.net|zedo\.com|smaato\.net|smartadserver\.com|media\.net)$/i;
-var _adblockCompatibilityHost = /(^|\.)(youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|googleusercontent\.com|accounts\.google\.com|gstatic\.com)$/i;
+var _adblockCompatibilityHost = /(^|\.)(youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|googleusercontent\.com|accounts\.google\.com|gstatic\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-us\.com|ibytedtos\.com|byteoversea\.com|muscdn\.com)$/i;
 function _isBlockedAdRequest(url) {
   try {
     var u = new URL(url);

@@ -190,8 +190,14 @@ export default class HttpBridgeTransport {
     // partial MP4 responses that stall MSE-based players such as TikTok.
     const hasRange = Object.keys(requestHeaders)
       .some((name) => name.toLowerCase() === 'range');
-    if (hasRange && !Object.keys(requestHeaders)
-      .some((name) => name.toLowerCase() === 'accept-encoding')) {
+    if (hasRange) {
+      // A browser/request wrapper may already have inserted gzip/br. That is
+      // unsafe for byte ranges: the range refers to the encoded representation
+      // while Fetch exposes a decoded body. Replace every spelling instead of
+      // only adding the header when absent.
+      for (const name of Object.keys(requestHeaders)) {
+        if (name.toLowerCase() === 'accept-encoding') delete requestHeaders[name];
+      }
       requestHeaders['accept-encoding'] = 'identity';
     }
     bridgeLog('HTTP request start', { method, url: safeUrl(remote.href), bodyBytes: bytes.length, headerCount: Object.keys(requestHeaders).length, range: hasRange });
@@ -204,6 +210,9 @@ export default class HttpBridgeTransport {
         headers: requestHeaders,
         body: bytes.length ? toBase64(bytes) : '',
       }),
+      // Keep a ranged media request from being satisfied by a stale cached
+      // bridge response when a player asks for a different byte interval.
+      cache: hasRange ? 'no-store' : 'default',
       signal,
     });
     const result = await response.json();
@@ -212,19 +221,39 @@ export default class HttpBridgeTransport {
       throw new Error(result.error || `HTTP bridge request failed (${response.status})`);
     }
     const resultBytes = fromBase64(result.body || '');
+    const resultHeaders = { ...(result.headers || {}) };
+    const headerKey = (name) => Object.keys(resultHeaders).find((key) => key.toLowerCase() === name);
+    const contentType = String(resultHeaders[headerKey('content-type') || ''] || '').toLowerCase();
+    const resultStatus = Number(result.status);
+    const isByteResponse = resultStatus === 206 || !!headerKey('content-range') || /^(video|audio)\//.test(contentType);
+    if (isByteResponse) {
+      // The bridge has already decoded the base64 envelope into the exact
+      // bytes returned by the upstream. If a gateway copied a stale length or
+      // encoding header, correct it before the browser's media loader sees it.
+      const encodingKey = headerKey('content-encoding');
+      if (encodingKey && !/^identity$/i.test(String(resultHeaders[encodingKey] || ''))) {
+        delete resultHeaders[encodingKey];
+      }
+      const lengthKey = headerKey('content-length');
+      if (lengthKey) resultHeaders[lengthKey] = String(resultBytes.length);
+      if (hasRange) {
+        const cacheKey = headerKey('cache-control') || 'cache-control';
+        resultHeaders[cacheKey] = 'no-store';
+      }
+    }
     // 204/205/304 responses are not allowed to carry a body. Twitch uses
     // 204 responses for analytics calls during startup; constructing a
     // Response with bytes here crashes the service-worker fetch handler.
-    const noBodyStatus = [204, 205, 304].includes(result.status);
+    const noBodyStatus = [204, 205, 304].includes(resultStatus);
     const resultResponse = new Response(noBodyStatus ? null : resultBytes, {
-      status: result.status,
+      status: resultStatus,
       statusText: result.statusText,
-      headers: result.headers,
+      headers: resultHeaders,
     });
     bridgeLog('HTTP request complete', { method, url: safeUrl(remote.href), status: resultResponse.status, bodyBytes: resultBytes.length });
     return {
       body: noBodyStatus ? null : resultBytes.buffer,
-      headers: result.headers || {},
+      headers: resultHeaders,
       status: resultResponse.status,
       statusText: resultResponse.statusText,
     };

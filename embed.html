@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v22-popup-hardening-1';
+    window.__nexusSwBuild = 'math-v23-tiktok-media-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -199,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v22-popup-hardening-1"></script>
+  <script src="/q9vx/sj.all.js?build=math-v23-tiktok-media-1"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -848,6 +848,12 @@
 
   function cleanProxiedDocument(doc) {
     if (!doc || !cleanEnabled) return;
+    // The default cleanup is for a small legacy badge and is unrelated to
+    // TikTok. Its feed is heavily virtualized; scanning every div/span/p node
+    // on each feed mutation can starve the media element that is buffering.
+    // A caller-supplied selector still works on TikTok when explicitly asked
+    // for, while the default badge cleanup stays out of the feed.
+    if (isTikTokDocument(doc) && !cleanSelector) return;
     activeCleanSelectors().forEach(function (selector) {
       try {
         doc.querySelectorAll(selector).forEach(function (el) { el.remove(); });
@@ -865,7 +871,7 @@
   }
 
   var adblockHostPattern = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.(com|co\.[a-z]{2})|googletagservices\.com|amazon-adsystem\.com|adsrvr\.org|adnxs\.com|criteo\.com|taboola\.com|outbrain\.com|pubmatic\.com|rubiconproject\.com|openx\.net|casalemedia\.com|33across\.com|sharethrough\.com|yieldmo\.com|moatads\.com|scorecardresearch\.com|quantserve\.com|adform\.net|zedo\.com|smaato\.net|smartadserver\.com|media\.net)$/i;
-  var adblockCompatibilityHost = /(^|\.)(youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|googleusercontent\.com|accounts\.google\.com|gstatic\.com)$/i;
+  var adblockCompatibilityHost = /(^|\.)(youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|googleusercontent\.com|accounts\.google\.com|gstatic\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-us\.com|ibytedtos\.com|byteoversea\.com|muscdn\.com)$/i;
   var adblockPathPattern = /(^|[\/_-])(ads?|adserver|advert|advertising|banner|doubleclick|gpt|prebid|taboola|outbrain|sponsor)([\/_\-.]|$)/i;
   var adblockSelector = '[id*="ad-container" i],[id*="advert" i],[id*="ad-slot" i],[class*="ad-container" i],[class*="advertisement" i],[class*="ad-banner" i],[class*="ad-slot" i],[class*="adsbygoogle" i],[class*="sponsor-message" i]';
 
@@ -902,6 +908,14 @@
     } catch (_) { return false; }
   }
 
+  function isTikTokDocument(doc, fallbackUrl) {
+    try {
+      var value = (doc && (doc.URL || (doc.location && doc.location.href))) || fallbackUrl || '';
+      value = adblockDecodedUrl(value);
+      return /(^|\.)tiktok\.com$/i.test(new URL(value, location.href).hostname);
+    } catch (_) { return false; }
+  }
+
   var adblockSequence = 0;
 
   function reportAdBlocked(kind, value) {
@@ -922,7 +936,13 @@
 
   function blockAdsInDocument(doc, pageUrl) {
     if (!adblockEnabled || !doc) return;
-    if (isYouTubeDocument(doc, pageUrl)) return;
+    // TikTok's feed uses generated class names and resource paths containing
+    // words such as "ad" for ordinary feed/player internals. A generic DOM
+    // remover can therefore delete a live video or its <source> node. Keep
+    // network-level known-ad blocking active in the service worker, but leave
+    // TikTok's document tree untouched so feed videos remain owned by TikTok's
+    // player.
+    if (isYouTubeDocument(doc, pageUrl) || isTikTokDocument(doc, pageUrl)) return;
     try { doc.querySelectorAll(adblockSelector).forEach(function (el) { blockAdElement(el, 'element', pageUrl); }); } catch (_) {}
     try {
       doc.querySelectorAll('script[src],iframe[src],img[src],video[src],audio[src],source[src],link[href]').forEach(function (el) {
@@ -1007,9 +1027,22 @@
     link.removeAttribute('href');
   }
 
-  function hideLinkDestinations(doc) {
+  function scanLinkDestinationRoot(root, doc) {
+    if (!root) return;
+    try {
+      if (root.nodeType === 1 && root.tagName === 'A') hideLinkDestination(root, doc);
+      var links = root.getElementsByTagName ? root.getElementsByTagName('a') : [];
+      for (var li = 0; li < links.length; li++) hideLinkDestination(links[li], doc);
+    } catch (e) { warn('destination hider could not scan added links', e); }
+  }
+
+  function hideLinkDestinations(doc, roots) {
     if (!doc) return;
     installDestinationHiderStyle(doc);
+    if (roots && roots.length) {
+      for (var ri = 0; ri < roots.length; ri++) scanLinkDestinationRoot(roots[ri], doc);
+      return;
+    }
     // Use the live HTMLCollection rather than querySelectorAll(). Apart from
     // avoiding TikTok's guarded selector hook, this also includes anchors
     // whose href was removed on an earlier pass (they still carry the saved
@@ -1241,7 +1274,35 @@
     cleanFrameDocument = doc;
     hideLinkDestinations(doc);
     try {
-      destinationHiderObserver = new MutationObserver(function () { hideLinkDestinations(doc); });
+      var destinationScanQueued = false;
+      var destinationScanRoots = [];
+      function queueDestinationScan(roots) {
+        for (var ri = 0; ri < roots.length; ri++) {
+          var root = roots[ri];
+          if (root && destinationScanRoots.indexOf(root) === -1) destinationScanRoots.push(root);
+        }
+        if (destinationScanQueued) return;
+        destinationScanQueued = true;
+        var run = function () {
+          destinationScanQueued = false;
+          var rootsToScan = destinationScanRoots.splice(0, destinationScanRoots.length);
+          if (!rootsToScan.length) return;
+          hideLinkDestinations(doc, rootsToScan);
+        };
+        var view = doc.defaultView;
+        if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
+        else setTimeout(run, 16);
+      }
+      destinationHiderObserver = new MutationObserver(function (records) {
+        var roots = [];
+        records.forEach(function (record) {
+          if (record.type === 'attributes' && record.target) roots.push(record.target);
+          else if (record.type === 'childList') {
+            for (var ai = 0; ai < record.addedNodes.length; ai++) roots.push(record.addedNodes[ai]);
+          }
+        });
+        if (roots.length) queueDestinationScan(roots);
+      });
       if (doc.documentElement) destinationHiderObserver.observe(doc.documentElement, {
         childList: true, subtree: true, attributes: true, attributeFilter: ['href'],
       });
@@ -1257,19 +1318,37 @@
       var muted = audioMedia.length > 0 && audioMedia.every(function (el) { return el.muted; });
       window.parent.postMessage({ type: 'nexus-audio', playing: playing, muted: muted }, '*');
     }
+    var audioScanQueued = false;
     function attachAudio() {
-      doc.querySelectorAll('audio,video').forEach(function (el) {
-        if (audioMedia.indexOf(el) !== -1) return;
-        audioMedia.push(el);
-        ['play', 'pause', 'ended', 'volumechange'].forEach(function (eventName) {
-          el.addEventListener(eventName, reportAudio);
+      audioScanQueued = false;
+      // getElementsByTagName avoids page-level querySelector hooks used by
+      // TikTok's anti-bot runtime and is substantially cheaper during feed
+      // virtualization than running a compound selector on every mutation.
+      var elements = [];
+      try {
+        var audios = doc.getElementsByTagName('audio');
+        var videos = doc.getElementsByTagName('video');
+        for (var ai = 0; ai < audios.length; ai++) elements.push(audios[ai]);
+        for (var vi = 0; vi < videos.length; vi++) elements.push(videos[vi]);
+      } catch (_) { return; }
+      elements.forEach(function (el) {
+          if (audioMedia.indexOf(el) !== -1) return;
+          audioMedia.push(el);
+          ['play', 'pause', 'ended', 'volumechange'].forEach(function (eventName) {
+            el.addEventListener(eventName, reportAudio);
+          });
         });
-      });
       reportAudio();
     }
     attachAudio();
     try {
-      audioObserver = new MutationObserver(attachAudio);
+      audioObserver = new MutationObserver(function () {
+        if (audioScanQueued) return;
+        audioScanQueued = true;
+        var view = doc.defaultView;
+        if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(attachAudio);
+        else setTimeout(attachAudio, 16);
+      });
       if (doc.documentElement) audioObserver.observe(doc.documentElement, { childList: true, subtree: true });
     } catch (e) { warn('audio observer unavailable', e); }
     // Keep all popup behavior inside the current browsing tab. This is always
@@ -1282,7 +1361,19 @@
     } catch (e) { warn('popup guard could not be installed', e); }
     try {
       if (cleanEnabled && doc.documentElement) {
-        cleanObserver = new MutationObserver(function () { cleanProxiedDocument(doc); });
+        var cleanScanQueued = false;
+        var scheduleCleanScan = function () {
+          if (cleanScanQueued) return;
+          cleanScanQueued = true;
+          var run = function () {
+            cleanScanQueued = false;
+            cleanProxiedDocument(doc);
+          };
+          var view = doc.defaultView;
+          if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
+          else setTimeout(run, 16);
+        };
+        cleanObserver = new MutationObserver(scheduleCleanScan);
         cleanObserver.observe(doc.documentElement, { childList: true, subtree: true });
       }
     } catch (e) { warn('page cleanup observer unavailable', e); }
@@ -1396,7 +1487,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v22-popup-hardening-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=math-v23-tiktok-media-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -1535,10 +1626,10 @@
       location.protocol + '//' + location.host + '/api/pollbridge/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v5-longpoll-2';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v6-tiktok-media-1';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v5-clean-3';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v6-tiktok-media-1';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
