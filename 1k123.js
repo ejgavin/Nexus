@@ -1006,9 +1006,22 @@ function hyperbeamResponseTarget(event) {
 
 function installHyperbeamRealmBootstrap(event) {
   var targetUrl = hyperbeamResponseTarget(event);
-  if (!event || !targetUrl ||
-      (event.destination !== 'document' && event.destination !== 'iframe') ||
-      typeof event.responseBody !== 'string') return;
+  if (!event || typeof event.responseBody !== 'string') return;
+
+  // A navigation response is normally marked document/iframe. Some browser
+  // versions leave destination empty after a navigation redirect, so use the
+  // rewritten response's content type as the second signal. The initializer
+  // is harmless on ordinary proxied HTML and makes every fresh document safe
+  // if its first script runs before Scramjet's normal realm hook.
+  var responseHeaders = event.responseHeaders || {};
+  var contentType = '';
+  Object.keys(responseHeaders).some(function (name) {
+    if (String(name).toLowerCase() !== 'content-type') return false;
+    contentType = String(responseHeaders[name] || '');
+    return true;
+  });
+  var documentResponse = event.destination === 'document' || event.destination === 'iframe';
+  if (!documentResponse && !/text\/html/i.test(contentType)) return;
 
   var marker = 'data-nexus-hyperbeam-realm-bootstrap';
   if (event.responseBody.indexOf(marker) !== -1) return;
@@ -1025,13 +1038,15 @@ function installHyperbeamRealmBootstrap(event) {
   }
   postWorkspaceEvent({
     type: 'nexus-diagnostic',
-    event: 'hyperbeam-realm-bootstrap',
+    event: targetUrl ? 'hyperbeam-realm-bootstrap' : 'scramjet-realm-bootstrap',
     source: 'Scramjet compatibility',
     level: 'success',
     details: {
-      url: targetUrl,
+      url: targetUrl || String(event.url || ''),
       wrappedUrl: String(event.url || ''),
       destination: event.destination,
+      contentType: contentType || null,
+      hyperbeam: !!targetUrl,
     },
     at: Date.now(),
   });
