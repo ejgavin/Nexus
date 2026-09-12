@@ -3,8 +3,8 @@
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
 import WispTransport from '../e7px/index.mjs';
-import BareTransport from '../baremod/index.mjs?build=math-v6-tiktok-media-1';
-import HttpBridgeTransport from '../httpbridge/index.mjs?build=math-v6-tiktok-media-1';
+import BareTransport from '../baremod/index.mjs?build=math-v7-tiktok-recovery-1';
+import HttpBridgeTransport from '../httpbridge/index.mjs?build=math-v7-tiktok-recovery-1';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;

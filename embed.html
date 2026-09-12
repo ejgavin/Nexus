@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v24-aether-overlay-1';
+    window.__nexusSwBuild = 'math-v25-tiktok-recovery-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -199,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v24-aether-overlay-1"></script>
+  <script src="/q9vx/sj.all.js?build=math-v25-tiktok-recovery-1"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -1542,6 +1542,63 @@
       window.parent.postMessage({ type: 'nexus-audio', playing: playing, muted: muted }, '*');
     }
     var audioScanQueued = false;
+    function installTikTokMediaRecovery(el) {
+      if (!isTikTokDocument(doc, pageUrl) || !el || String(el.tagName || '').toLowerCase() !== 'video') return;
+      try { if (el.__nexusTikTokMediaRecovery) return; } catch (_) {}
+      var state = { source: '', attempts: 0, retryTimer: 0 };
+      try { Object.defineProperty(el, '__nexusTikTokMediaRecovery', { value: state, configurable: true }); } catch (_) { return; }
+      function sourceFor() {
+        try { return String(el.currentSrc || el.getAttribute('src') || ''); } catch (_) { return ''; }
+      }
+      function resetForSource() {
+        var source = sourceFor();
+        if (source && source !== state.source) {
+          state.source = source;
+          state.attempts = 0;
+        }
+      }
+      function retryAfterMediaError() {
+        resetForSource();
+        var source = state.source;
+        if (!source || /^blob:/i.test(source) || state.retryTimer || state.attempts >= 2) return;
+        var mediaError = null;
+        try { mediaError = el.error; } catch (_) {}
+        var errorCode = mediaError && Number(mediaError.code) || 0;
+        // Do not reset a healthy MSE/video session just because it briefly
+        // stalled. Retry only an actual media error while the element has not
+        // produced usable data yet (or when the decoder reports a fatal error).
+        if (errorCode !== 2 && errorCode !== 3 && Number(el.readyState || 0) > 1) return;
+        state.attempts += 1;
+        var attempt = state.attempts;
+        try {
+          window.__nexusDiagnostic('tiktok-media-retry', {
+            source: source,
+            attempt: attempt,
+            errorCode: errorCode,
+            networkState: Number(el.networkState || 0),
+            readyState: Number(el.readyState || 0),
+            reason: errorCode === 2 ? 'network error' : (errorCode === 3 ? 'decode error' : 'media error'),
+          }, 'warn');
+        } catch (_) {}
+        state.retryTimer = setTimeout(function () {
+          state.retryTimer = 0;
+          if (!el.parentNode || sourceFor() !== source) return;
+          try {
+            // Re-run the element's own source selection so Scramjet receives
+            // a fresh range request. Do not call play(): that would bypass
+            // the site's autoplay/user-gesture policy.
+            el.load();
+          } catch (_) {}
+        }, 280 * attempt);
+      }
+      ['loadeddata', 'canplay', 'playing'].forEach(function (eventName) {
+        el.addEventListener(eventName, function () {
+          resetForSource();
+          state.attempts = 0;
+        });
+      });
+      el.addEventListener('error', retryAfterMediaError);
+    }
     function attachAudio() {
       audioScanQueued = false;
       // getElementsByTagName avoids page-level querySelector hooks used by
@@ -1555,6 +1612,7 @@
         for (var vi = 0; vi < videos.length; vi++) elements.push(videos[vi]);
       } catch (_) { return; }
       elements.forEach(function (el) {
+          installTikTokMediaRecovery(el);
           if (audioMedia.indexOf(el) !== -1) return;
           audioMedia.push(el);
           ['play', 'pause', 'ended', 'volumechange'].forEach(function (eventName) {
@@ -1710,7 +1768,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v24-aether-overlay-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=math-v25-tiktok-recovery-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -1849,10 +1907,10 @@
       location.protocol + '//' + location.host + '/api/pollbridge/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v6-tiktok-media-1';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v7-tiktok-recovery-1';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v6-tiktok-media-1';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v7-tiktok-recovery-1';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,

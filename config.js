@@ -47,7 +47,7 @@ self.__scramjet$config = {
   prefix: '/math/',
   files: {
     wasm: '/q9vx/sj.wasm.wasm',
-    all:  '/q9vx/sj.all.js?build=math-v24-aether-overlay-1',
+    all:  '/q9vx/sj.all.js?build=math-v25-tiktok-recovery-1',
     sync: '/q9vx/sj.sync.js',
   }
 };

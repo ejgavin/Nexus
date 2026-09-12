@@ -523,6 +523,22 @@ class ClientV3 extends Client {
         const response = await fetch(this.http + "?cache=" + md5(cacheInput), options);
         const readResponse = await this.readBareResponse(response);
         if (hasRange && readResponse.headers) {
+            // Bare places upstream headers in x-bare-headers while the body
+            // remains on the outer response. If an upstream/CDN ignores the
+            // identity request and still reports gzip/br, carrying that
+            // encoding label into Scramjet makes the media element interpret
+            // compressed bytes as an MP4 fragment. Remove the stale encoding
+            // metadata in the same situation as the HTTP bridge; normal
+            // non-ranged documents keep their original headers untouched.
+            const encodingHeader = Object.keys(readResponse.headers)
+                .find((name) => name.toLowerCase() === "content-encoding");
+            if (encodingHeader && !/^identity$/i.test(String(readResponse.headers[encodingHeader] || ""))) {
+                delete readResponse.headers[encodingHeader];
+                for (const header of Object.keys(readResponse.headers)) {
+                    const lower = header.toLowerCase();
+                    if (lower === "content-length" || lower === "etag") delete readResponse.headers[header];
+                }
+            }
             // The returned body is a fresh byte interval. Prevent a browser
             // or intermediary from reusing it for a subsequent interval.
             const cacheHeader = Object.keys(readResponse.headers)
