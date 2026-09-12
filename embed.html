@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v12-scramjet-log-gate-1';
+    window.__nexusSwBuild = 'math-v13-scramjet-log-gate-2';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -199,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v12-scramjet-log-gate-1"></script>
+  <script src="/q9vx/sj.all.js?build=math-v13-scramjet-log-gate-2"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -1199,9 +1199,15 @@
       (scramjetLogsParam !== '0' && localStorage.getItem('nexus-scramjet-logs') === '1');
   } catch (_) {}
 
-  var scramjetErrorCapture = true;
+  // Scramjet's captured-error hook prints messages such as "CAUGHT ERROR"
+  // from inside the proxied page. It is part of the verbose diagnostics
+  // path, so keep it disabled with the default quiet setting. An explicit
+  // scramjeterrors=1 remains available for troubleshooting.
+  var scramjetErrorCapture = scramjetLogs;
   try {
-    if (new URLSearchParams(location.search).get('scramjeterrors') === '0' ||
+    var scramjetErrorsParam = new URLSearchParams(location.search).get('scramjeterrors');
+    if (scramjetErrorsParam === '1') scramjetErrorCapture = true;
+    if (scramjetErrorsParam === '0' ||
         localStorage.getItem('nexus-scramjet-errors') === '0') {
       scramjetErrorCapture = false;
     }
@@ -1211,7 +1217,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v12-scramjet-log-gate-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=math-v13-scramjet-log-gate-2&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.

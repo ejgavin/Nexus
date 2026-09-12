@@ -47,7 +47,7 @@ self.__scramjet$config = {
   prefix: '/math/',
   files: {
     wasm: '/q9vx/sj.wasm.wasm',
-    all:  '/q9vx/sj.all.js?build=math-v12-scramjet-log-gate-1',
+    all:  '/q9vx/sj.all.js?build=math-v13-scramjet-log-gate-2',
     sync: '/q9vx/sj.sync.js',
   }
 };

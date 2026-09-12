@@ -299,6 +299,12 @@ async function quietScramjetRetryWarnings(response, url) {
     var quiet = source;
     if (!bundleLogsEnabled) {
       quiet = '(function(){var c=globalThis.console;if(!c)return;["log","warn","debug","error"].forEach(function(m){var n=c[m];if(typeof n!=="function")return;c[m]=function(){var s=Array.prototype.slice.call(arguments,0,3).map(function(v){return v&&v.stack?String(v)+" "+String(v.stack):String(v||"")}).join(" ");if(/bare-mux:|ERROR FROM SERVICE WORKER FETCH|CAUGHT ERROR|failed rewriting|creating new rewriter|using cached rewriter/i.test(s))return;return n.apply(this,arguments)}})})();\n' + quiet;
+      // The captured-error helper keeps a reference to console.warn during
+      // bundle initialization, so filtering console alone is not enough.
+      // Disable that helper directly while retaining all normal runtime
+      // behavior and the opt-in diagnostics path.
+      quiet = quiet.replace('t.$scramerr=function(e){r("CAUGHT ERROR",e)}', 't.$scramerr=function(e){}');
+      quiet = quiet.replace('I.$scramerr=function(A){g("CAUGHT ERROR",A)}', 'I.$scramerr=function(A){}');
     }
     quiet = quiet
       // Scramjet bundles its own BareMux implementation inside sj.all.js.
@@ -326,7 +332,7 @@ async function quietScramjetRetryWarnings(response, url) {
     headers.delete('content-length');
     headers.delete('content-encoding');
     headers.delete('etag');
-    L.log('quieted transient Scramjet/BareMux retry warnings in page bundle');
+    L.log('quieted Scramjet/BareMux console diagnostics in page bundle');
     return new Response(quiet, { status: response.status, statusText: response.statusText, headers: headers });
   } catch (error) {
     L.warn('could not quiet Scramjet/BareMux retry warnings; serving original bundle', error);
