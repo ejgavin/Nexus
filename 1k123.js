@@ -956,9 +956,55 @@ function handleEngineRequest(e) {
   }
 }
 
+// Hyperbeam can execute a rewritten child bundle in a fresh document realm
+// before that realm has received Scramjet's normal Object.prototype helper.
+// Its startup code then calls `$scramjet$setrealm` and aborts with a TypeError.
+// Inject only into Hyperbeam HTML responses; ordinary proxied sites keep the
+// upstream Scramjet initialization path unchanged.
+function isHyperbeamUrl(value) {
+  try {
+    var hostname = new URL(String(value || '')).hostname.toLowerCase();
+    return hostname === 'hyperbeam.com' || hostname.endsWith('.hyperbeam.com');
+  } catch (_) {
+    return false;
+  }
+}
+
+function installHyperbeamRealmBootstrap(event) {
+  if (!event || !isHyperbeamUrl(event.url) ||
+      (event.destination !== 'document' && event.destination !== 'iframe') ||
+      typeof event.responseBody !== 'string') return;
+
+  var marker = 'data-nexus-hyperbeam-realm-bootstrap';
+  if (event.responseBody.indexOf(marker) !== -1) return;
+
+  var bootstrap = '<script ' + marker + '="1">(function(){try{var p=Object.prototype,k="$scramjet$setrealm",s=Symbol.for("scramjet realm pollutant");if(typeof p[k]!=="function"){Object.defineProperty(p,k,{value:function(r){try{Object.defineProperty(this,s,{value:r,writable:false,configurable:true,enumerable:false})}catch(_){ }return this},writable:true,configurable:true,enumerable:false})}}catch(_){}})();<\/script>';
+  event.responseBody = bootstrap + event.responseBody;
+
+  // The body is now longer than the upstream response. Remove a stale
+  // content-length header so the browser does not treat the HTML as truncated.
+  if (event.responseHeaders && typeof event.responseHeaders === 'object') {
+    Object.keys(event.responseHeaders).forEach(function (name) {
+      if (String(name).toLowerCase() === 'content-length') delete event.responseHeaders[name];
+    });
+  }
+  postWorkspaceEvent({
+    type: 'nexus-diagnostic',
+    event: 'hyperbeam-realm-bootstrap',
+    source: 'Scramjet compatibility',
+    level: 'success',
+    details: {
+      url: String(event.url),
+      destination: event.destination,
+    },
+    at: Date.now(),
+  });
+}
+
 _engineReady.catch(function (error) {
   L.err('Scramjet engine startup failed after IDB schema repair', error && (error.message || error));
 });
 _engineReady.then(function (engine) {
   engine.addEventListener('request', handleEngineRequest);
+  engine.addEventListener('handleResponse', installHyperbeamRealmBootstrap);
 }).catch(function () {});
