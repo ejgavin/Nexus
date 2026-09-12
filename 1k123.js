@@ -321,7 +321,8 @@ async function quietScramjetRetryWarnings(response, url) {
     // loadAndHook statements. This stays inside the generated page realm and
     // runs before the first proxied application script.
     var realmPreamble =
-      '(function(){try{var o=globalThis.Object,p=o&&o.prototype,k="$scramjet$setrealm",s=Symbol.for("scramjet realm pollutant");if(p&&typeof p[k]!=="function"){Object.defineProperty(p,k,{value:function(r){try{Object.defineProperty(this,s,{value:r,writable:false,configurable:true,enumerable:false})}catch(_){ }return this},writable:true,configurable:true,enumerable:false})}}catch(_){}})();';
+      '(function(){try{var o=globalThis.Object,p=o&&o.prototype,k="$scramjet$setrealm",s=Symbol.for("scramjet realm pollutant");if(p&&typeof p[k]!=="function"){Object.defineProperty(p,k,{value:function(r){try{Object.defineProperty(this,s,{value:r,writable:false,configurable:true,enumerable:false})}catch(_){ }return this},writable:true,configurable:true,enumerable:false})}}catch(_){}})();' +
+      '(function(){try{var w=globalThis;if(w&&!w.__nexusPopupPreamble){var b=function(v,t){try{w.parent&&w.parent.postMessage({type:"nexus-popup-blocked",url:String(v||""),target:String(t||""),source:"scramjet-early-window.open"},"*")}catch(_){ }return null};Object.defineProperty(w,"__nexusPopupPreamble",{value:1,configurable:false});Object.defineProperty(w,"open",{configurable:true,enumerable:true,get:function(){return b},set:function(){}})}}catch(_){}})();';
     var loaderMarker = 'self.COOKIE = ${r};';
     var realmPreambleAdded = quiet.indexOf(loaderMarker) !== -1;
     if (realmPreambleAdded) {
@@ -337,11 +338,24 @@ async function quietScramjetRetryWarnings(response, url) {
     // the same null value browsers use for a blocked popup and report the
     // attempt to the parent for diagnostics. Ordinary same-tab navigation is
     // unaffected; only the creation of a new browsing context is blocked.
-    var popupOpenNeedle = 'function s(e){e.Proxy("window.open",{apply(t){let nxRaw=t.args[0];';
-    var popupOpenBlock = 'function s(e){e.Proxy("window.open",{apply(t){var nxPopupValue=t.args&&t.args.length?t.args[0]:"";try{self.parent.postMessage({type:"nexus-popup-blocked",url:String(nxPopupValue||""),source:"scramjet-window.open"},"*")}catch(nxPopupError){}return t.return(null);let nxRaw=t.args[0];';
-    if (quiet.indexOf(popupOpenNeedle) !== -1) {
-      quiet = quiet.replace(popupOpenNeedle, popupOpenBlock);
-      if (bundleLogsEnabled) L.log('installed hard popup-blocker in Scramjet window.open module');
+    // Do not rely on the exact local variable that the minifier happened to
+    // choose for the open-module. Earlier builds used `let nxRaw`, while
+    // later Scramjet builds can rename it. Match the Proxy registration point
+    // instead and put the hard stop at the beginning of its apply handler.
+    // This catches window.open() from page scripts before Scramjet can create
+    // a wrapped window or a new browsing context.
+    var popupHardMarker = 'nxPopupHardBlock';
+    if (quiet.indexOf(popupHardMarker) === -1) {
+      var popupOpenFunctionNeedle = 'function s(e){e.Proxy("window.open",{apply(t){';
+      var popupOpenRegistrationNeedle = 'e.Proxy("window.open",{apply(t){';
+      var popupHardPrefix = 'var nxPopupHardBlock=1;var nxPopupValue=t.args&&t.args.length?t.args[0]:"";try{self.parent.postMessage({type:"nexus-popup-blocked",url:String(nxPopupValue||""),source:"scramjet-window.open"},"*")}catch(nxPopupError){}return t.return(null);';
+      if (quiet.indexOf(popupOpenFunctionNeedle) !== -1) {
+        quiet = quiet.replace(popupOpenFunctionNeedle, popupOpenFunctionNeedle + popupHardPrefix);
+        if (bundleLogsEnabled) L.log('installed hard popup-blocker in Scramjet window.open module');
+      } else if (quiet.indexOf(popupOpenRegistrationNeedle) !== -1) {
+        quiet = quiet.replace(popupOpenRegistrationNeedle, popupOpenRegistrationNeedle + popupHardPrefix);
+        if (bundleLogsEnabled) L.log('installed fallback popup-blocker in Scramjet window.open module');
+      }
     }
     if (!bundleLogsEnabled) {
       quiet = '(function(){var c=globalThis.console;if(!c)return;["log","warn","debug","error"].forEach(function(m){var n=c[m];if(typeof n!=="function")return;c[m]=function(){var s=Array.prototype.slice.call(arguments,0,3).map(function(v){return v&&v.stack?String(v)+" "+String(v.stack):String(v||"")}).join(" ");if(/bare-mux:|ERROR FROM SERVICE WORKER FETCH|CAUGHT ERROR|failed rewriting|creating new rewriter|using cached rewriter/i.test(s))return;return n.apply(this,arguments)}})})();\n' + quiet;
@@ -507,6 +521,81 @@ function persistConfigToIdb(config) {
       };
     };
   });
+}
+
+// Persist a Scramjet-owned store value without touching Nexus's own storage.
+// Site-data clearing uses this for the in-memory cookie jar after removing
+// only cookies visible to the selected real hostname.
+function persistScramjetStoreValue(storeName, value) {
+  return new Promise(function (resolve, reject) {
+    var request;
+    try { request = indexedDB.open('$scramjet', 1); }
+    catch (error) { reject(error); return; }
+    request.onerror = function () {
+      reject(request.error || new Error('opening Scramjet database failed'));
+    };
+    request.onupgradeneeded = function (event) {
+      var db = event.target.result;
+      _scramjetStores.forEach(function (name) {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+      });
+    };
+    request.onsuccess = function () {
+      var db = request.result;
+      var transaction;
+      try {
+        transaction = db.transaction(storeName, 'readwrite');
+        transaction.objectStore(storeName).put(value, storeName);
+      } catch (error) {
+        try { db.close(); } catch (_) {}
+        reject(error);
+        return;
+      }
+      transaction.oncomplete = function () {
+        try { db.close(); } catch (_) {}
+        resolve(true);
+      };
+      transaction.onerror = function () {
+        try { db.close(); } catch (_) {}
+        reject(transaction.error || new Error('writing Scramjet ' + storeName + ' failed'));
+      };
+      transaction.onabort = function () {
+        try { db.close(); } catch (_) {}
+        reject(transaction.error || new Error('writing Scramjet ' + storeName + ' was aborted'));
+      };
+    };
+  });
+}
+
+var _siteDataClearQueue = Promise.resolve();
+
+function clearCookiesForSite(siteUrl) {
+  _siteDataClearQueue = _siteDataClearQueue.catch(function () {}).then(async function () {
+    await _engineReady;
+    var target = new URL(siteUrl);
+    if (!/^https?:$/.test(target.protocol)) throw new Error('site data can only be cleared for HTTP(S) sites');
+    var hostname = target.hostname.toLowerCase().replace(/\.$/, '');
+    var jar = _engine && _engine.cookieStore;
+    if (!jar || !jar.cookies) throw new Error('Scramjet cookie store is not ready');
+
+    var removed = 0;
+    Object.keys(jar.cookies).forEach(function (key) {
+      var cookie = jar.cookies[key] || {};
+      var domain = String(cookie.domain || '').toLowerCase().replace(/^\./, '').replace(/\.$/, '');
+      // Remove cookies that the selected site can actually receive: its own
+      // host cookies and parent-domain cookies. Unrelated sites remain intact.
+      if (!domain || (hostname !== domain && hostname.indexOf('.' + domain) === -1)) return;
+      delete jar.cookies[key];
+      removed++;
+    });
+
+    // The bundled cookie handler stores the dumped jar as an object in IDB;
+    // keep that same representation so a later Scramjet load sees exactly the
+    // format it expects.
+    await persistScramjetStoreValue('cookies', JSON.parse(jar.dump()));
+    return { cookies: removed, hostname: hostname };
+  });
+  return _siteDataClearQueue;
 }
 
 async function ensureConfig() {
@@ -978,6 +1067,29 @@ self.addEventListener('message', function (msg) {
   if (!data) return;
   if (data.type === 'playgroundData') {
     playgroundData = data;
+  }
+  if (data.type === 'nexus-clear-site-data') {
+    var clearPromise = clearCookiesForSite(data.siteUrl).then(function (result) {
+      return { type: 'nexus-clear-site-data-result', id: data.id || '', ok: true, result: result };
+    }).catch(function (error) {
+      return {
+        type: 'nexus-clear-site-data-result', id: data.id || '', ok: false,
+        error: error && error.message ? error.message : String(error),
+      };
+    });
+    if (typeof msg.waitUntil === 'function') {
+      try { msg.waitUntil(clearPromise); } catch (_) {}
+    }
+    clearPromise.then(function (reply) {
+      var port = msg.ports && msg.ports[0];
+      if (port) {
+        try { port.postMessage(reply); return; } catch (_) {}
+      }
+      if (msg.source) {
+        try { msg.source.postMessage(reply); } catch (_) {}
+      }
+    });
+    return;
   }
   if (data.scramjet$type === 'loadConfig') {
     L.log('received loadConfig postMessage from a client', {

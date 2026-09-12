@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v20-popup-block-1';
+    window.__nexusSwBuild = 'math-v22-popup-hardening-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -199,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v20-popup-block-1"></script>
+  <script src="/q9vx/sj.all.js?build=math-v22-popup-hardening-1"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -302,7 +302,6 @@
   var audioMedia = [];
   var adblockObserver = null;
   var cleanFrameDocument = null;
-  var newTabGuardDocument = null;
   var destinationHiderObserver = null;
 
   // Install an observational WebRTC probe before the proxied page's own
@@ -1030,7 +1029,49 @@
 
   function popupTargetIsNewContext(value) {
     var target = String(value || '').trim().toLowerCase();
-    return !!target && target !== '_self' && target !== '_top' && target !== '_parent';
+    return !!target && target !== '_self' && target !== '_top' && target !== '_parent' && target !== '_unfencedtop';
+  }
+
+  function effectivePopupTarget(element, doc) {
+    if (!element) return '';
+    var target = String(element.getAttribute('target') || '').trim();
+    if (target || !doc) return target;
+    // A page can put target="_blank" on <base>, which means an anchor with
+    // no target attribute is still a popup. The old guard only inspected the
+    // anchor itself, so ad pages using a base target could escape it.
+    try {
+      var bases = doc.getElementsByTagName ? doc.getElementsByTagName('base') : [];
+      for (var bi = 0; bi < bases.length; bi++) {
+        var baseTarget = String(bases[bi].getAttribute('target') || '').trim();
+        if (baseTarget) return baseTarget;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  function popupEventWasHandled(link, event) {
+    if (!link) return false;
+    var until = 0;
+    try { until = Number(link.__nexusPopupHandledUntil || 0); } catch (_) {}
+    if (!until || until < Date.now()) return false;
+    // A pointerdown/mousedown is followed by a click in most browsers. Keep
+    // the follow-up event from running the page's original new-tab action a
+    // second time, while allowing the marker to disappear quickly.
+    if (event && (event.type === 'click' || event.type === 'auxclick' || event.type === 'mouseup')) {
+      try { link.__nexusPopupHandledUntil = 0; } catch (_) {}
+    }
+    return true;
+  }
+
+  function markPopupEventHandled(link) {
+    try { link.__nexusPopupHandledUntil = Date.now() + 900; } catch (_) {}
+  }
+
+  function isEarlyPopupActivation(event) {
+    return !!event && (
+      event.type === 'pointerdown' || event.type === 'mousedown' ||
+      event.type === 'touchstart' || event.type === 'keydown'
+    );
   }
 
   function reportPopupBlocked(kind, value, target) {
@@ -1055,6 +1096,43 @@
   // catches late-created/nested contexts and pages that retain a reference to
   // the global open function. A browser-blocked popup returns null, so callers
   // see the same result they would get from a normal popup-blocking policy.
+  function installPopupFormMethods(contextWindow) {
+    try {
+      var formCtor = contextWindow && contextWindow.HTMLFormElement;
+      var proto = formCtor && formCtor.prototype;
+      if (!proto || proto.__nexusPopupMethodsInstalled) return;
+      Object.defineProperty(proto, '__nexusPopupMethodsInstalled', { value: true, configurable: true });
+      ['submit', 'requestSubmit'].forEach(function (methodName) {
+        var nativeMethod;
+        try { nativeMethod = proto[methodName]; } catch (_) { return; }
+        if (typeof nativeMethod !== 'function') return;
+        var guardedMethod = function () {
+          var form = this;
+          var target = effectivePopupTarget(form, form && form.ownerDocument);
+          if (!popupTargetIsNewContext(target)) return nativeMethod.apply(form, arguments);
+          var action = form.getAttribute('action') || (frame && frame.url ? frame.url.href : '');
+          reportPopupBlocked('form.' + methodName + '-new-context', action, target);
+          // Preserve the form method/body while moving the submission into
+          // the current proxied tab. requestSubmit() still dispatches the
+          // normal submit event, but the capture guard now sees _self.
+          var oldTarget = form.getAttribute('target');
+          try { form.setAttribute('target', '_self'); } catch (_) {}
+          try { return nativeMethod.apply(form, arguments); }
+          finally {
+            try {
+              if (oldTarget === null) form.removeAttribute('target');
+              else form.setAttribute('target', oldTarget);
+            } catch (_) {}
+          }
+        };
+        try {
+          Object.defineProperty(guardedMethod, '__nexusPopupGuarded', { value: true });
+          Object.defineProperty(proto, methodName, { configurable: true, writable: true, value: guardedMethod });
+        } catch (_) {}
+      });
+    } catch (_) {}
+  }
+
   function installPopupBlocker(contextWindow) {
     if (!contextWindow) return;
     try { if (contextWindow.__nexusPopupBlockerInstalled) return; } catch (_) {}
@@ -1062,27 +1140,48 @@
       reportPopupBlocked('window.open', value, target);
       return null;
     };
-    try { Object.defineProperty(contextWindow, '__nexusPopupBlockerInstalled', { value: true, configurable: true }); } catch (_) {}
-    try {
-      Object.defineProperty(contextWindow, 'open', {
-        configurable: true,
-        enumerable: true,
-        get: function () { return blocker; },
-        set: function (value) { reportPopupBlocked('window.open-assignment', '', ''); },
-      });
-    } catch (_) {
-      try { contextWindow.open = blocker; } catch (__) {}
-    }
+    var popupGlobals = [contextWindow];
+    // Scramjet normally virtualizes these, but installing on the reachable
+    // aliases closes a gap in pages that explicitly call parent.open() or
+    // top.open() instead of the current realm's open().
+    try { if (contextWindow.parent && popupGlobals.indexOf(contextWindow.parent) === -1) popupGlobals.push(contextWindow.parent); } catch (_) {}
+    try { if (contextWindow.top && popupGlobals.indexOf(contextWindow.top) === -1) popupGlobals.push(contextWindow.top); } catch (_) {}
+    popupGlobals.forEach(function (popupGlobal) {
+      try {
+        // Never modify the actual Nexus shell or its parent. A proxied
+        // context can expose those through parent/top, and changing the
+        // shell's open() would interfere with Nexus-owned controls.
+        if (popupGlobal === window || popupGlobal === window.parent || popupGlobal === window.top) return;
+        if (popupGlobal.__nexusPopupBlockerInstalled) return;
+        Object.defineProperty(popupGlobal, '__nexusPopupBlockerInstalled', { value: true, configurable: true });
+        Object.defineProperty(popupGlobal, 'open', {
+          configurable: true,
+          enumerable: true,
+          get: function () { return blocker; },
+          set: function (value) { reportPopupBlocked('window.open-assignment', '', ''); },
+        });
+      } catch (_) {
+        try { popupGlobal.open = blocker; } catch (__) {}
+      }
+    });
+    installPopupFormMethods(contextWindow);
   }
 
-  function popupLinkFromTarget(target) {
-    var node = target;
-    while (node && node.nodeType === 1 && node.tagName !== 'A' && node.tagName !== 'AREA') node = node.parentElement;
-    return node && (node.tagName === 'A' || node.tagName === 'AREA') ? node : null;
+  function popupLinkFromTarget(target, event) {
+    var candidates = [target];
+    try {
+      if (event && typeof event.composedPath === 'function') candidates = event.composedPath();
+    } catch (_) {}
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var node = candidates[ci];
+      while (node && node.nodeType === 1 && node.tagName !== 'A' && node.tagName !== 'AREA') node = node.parentElement;
+      if (node && (node.tagName === 'A' || node.tagName === 'AREA')) return node;
+    }
+    return null;
   }
 
   function hiddenLinkContextMenuHandler(event) {
-    var link = popupLinkFromTarget(event.target);
+    var link = popupLinkFromTarget(event.target, event);
     if (!link) return;
     var destination = hiddenLinkDestination(link) || resolveLinkDestination(link, event.currentTarget);
     if (!destination) return;
@@ -1091,7 +1190,7 @@
   }
 
   function hiddenLinkAuxClickHandler(event) {
-    var link = popupLinkFromTarget(event.target);
+    var link = popupLinkFromTarget(event.target, event);
     var targetUrl = hiddenLinkDestination(link) || (link && resolveLinkDestination(link, event.currentTarget));
     if (!targetUrl) return;
     event.preventDefault();
@@ -1102,7 +1201,7 @@
   }
 
   function hiddenLinkDragHandler(event) {
-    var link = popupLinkFromTarget(event.target);
+    var link = popupLinkFromTarget(event.target, event);
     if (!link || !(hiddenLinkDestination(link) || resolveLinkDestination(link, event.currentTarget))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -1114,8 +1213,17 @@
     try { doc.__nexusPopupDocumentGuardInstalled = true; } catch (_) {}
     doc.addEventListener('click', newTabGuardHandler, true);
     doc.addEventListener('submit', popupSubmitHandler, true);
+    // Some ad scripts open a named/blank context from a pointer or keyboard
+    // handler before the browser reaches the anchor's click default action.
+    // Capture these activation paths in every proxied document, including
+    // nested ad iframes. Ordinary same-tab links are ignored by the handler.
+    doc.addEventListener('pointerdown', newTabGuardHandler, true);
+    doc.addEventListener('mousedown', newTabGuardHandler, true);
+    doc.addEventListener('touchstart', newTabGuardHandler, true);
+    doc.addEventListener('keydown', newTabGuardHandler, true);
     doc.addEventListener('contextmenu', hiddenLinkContextMenuHandler, true);
     doc.addEventListener('auxclick', hiddenLinkAuxClickHandler, true);
+    doc.addEventListener('auxclick', newTabGuardHandler, true);
     doc.addEventListener('dragstart', hiddenLinkDragHandler, true);
   }
 
@@ -1125,15 +1233,6 @@
     if (adblockObserver) { try { adblockObserver.disconnect(); } catch (e) {} adblockObserver = null; }
     if (destinationHiderObserver) { try { destinationHiderObserver.disconnect(); } catch (e) {} destinationHiderObserver = null; }
     audioMedia = [];
-    if (newTabGuardDocument) {
-      try { newTabGuardDocument.removeEventListener('click', newTabGuardHandler, true); } catch (e) {}
-      try { newTabGuardDocument.removeEventListener('submit', popupSubmitHandler, true); } catch (e) {}
-      try { newTabGuardDocument.removeEventListener('contextmenu', hiddenLinkContextMenuHandler, true); } catch (e) {}
-      try { newTabGuardDocument.removeEventListener('auxclick', hiddenLinkAuxClickHandler, true); } catch (e) {}
-      try { newTabGuardDocument.removeEventListener('dragstart', hiddenLinkDragHandler, true); } catch (e) {}
-      try { newTabGuardDocument.__nexusPopupDocumentGuardInstalled = false; } catch (e) {}
-      newTabGuardDocument = null;
-    }
     cleanFrameDocument = null;
     if (!frameEl) return;
     var doc = null;
@@ -1177,7 +1276,6 @@
     // enabled, not just when a domain restriction is active. The document
     // guard routes intentional target links into the current tab; scripted
     // window.open calls are hard-blocked and never create another context.
-    newTabGuardDocument = doc;
     installPopupDocumentGuards(doc);
     try {
       installPopupBlocker(frameEl.contentWindow);
@@ -1191,8 +1289,13 @@
   }
 
   function newTabGuardHandler(event) {
-    var node = popupLinkFromTarget(event.target);
+    var node = popupLinkFromTarget(event.target, event);
     if (!node) return;
+    if (popupEventWasHandled(node, event)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     var hiddenDestination = hiddenLinkDestination(node);
     var rawHref = hiddenDestination || node.getAttribute('href');
     if (!rawHref || /^(#|javascript:|mailto:|tel:|data:)/i.test(rawHref)) return;
@@ -1215,17 +1318,28 @@
     if (hiddenDestination) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (isEarlyPopupActivation(event)) markPopupEventHandled(node);
       log('hidden destination link forced into current tab', targetUrl);
       if (frame && targetUrl) {
         try { frame.go(targetUrl); } catch (e) { err('hidden-link navigation failed', e); }
       }
       return;
     }
-    var target = (node.getAttribute('target') || '').toLowerCase();
-    if (popupTargetIsNewContext(target)) {
+    var target = effectivePopupTarget(node, event.currentTarget).toLowerCase();
+    var modifierOpensNewContext = !!(
+      event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey
+    );
+    if (popupTargetIsNewContext(target) || modifierOpensNewContext) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      log('prevented popup link from opening a new context', { url: targetUrl, target: target || '_blank' });
+      if (isEarlyPopupActivation(event)) {
+        markPopupEventHandled(node);
+      }
+      var popupKind = modifierOpensNewContext && !popupTargetIsNewContext(target)
+        ? 'link-modifier-new-context'
+        : 'link-new-context';
+      reportPopupBlocked(popupKind, targetUrl, target || 'modifier');
+      log('prevented popup link from opening a new context', { url: targetUrl, target: target || 'modifier' });
       if (frame && targetUrl) {
         try { frame.go(targetUrl); } catch (e) { err('current-tab link navigation failed', e); }
       }
@@ -1234,13 +1348,14 @@
 
   function popupSubmitHandler(event) {
     var form = event.target;
-    if (!form || !popupTargetIsNewContext(form.getAttribute('target') || '')) return;
+    if (!form || !popupTargetIsNewContext(effectivePopupTarget(form, event.currentTarget))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     var targetUrl = form.getAttribute('action') || (frame && frame.url ? frame.url.href : '');
     try {
       targetUrl = new URL(targetUrl, frame && frame.url ? frame.url.href : location.href).href;
     } catch (_) {}
+    reportPopupBlocked('form-new-context', targetUrl, effectivePopupTarget(form, event.currentTarget));
     log('prevented popup form from opening a new context', targetUrl);
     if (frame && targetUrl) {
       try { frame.go(targetUrl); } catch (e) { err('form popup navigation failed', e); }
@@ -1281,7 +1396,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v20-popup-block-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=math-v22-popup-hardening-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -1440,6 +1555,165 @@
   var readyPromise = null;
   var transportReady = false;
   var frame = null;
+
+  function requestServiceWorkerSiteDataClear(siteUrl, requestId) {
+    return new Promise(function (resolve, reject) {
+      var controller = navigator.serviceWorker.controller;
+      if (!controller) {
+        reject(new Error('service worker is not controlling this embed'));
+        return;
+      }
+      if (typeof MessageChannel === 'undefined') {
+        reject(new Error('MessageChannel is unavailable')); return;
+      }
+      var channel = new MessageChannel();
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        try { channel.port1.close(); } catch (_) {}
+        reject(new Error('service worker site-data clear timed out'));
+      }, 10000);
+      channel.port1.onmessage = function (event) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { channel.port1.close(); } catch (_) {}
+        var data = event.data || {};
+        if (data.ok) resolve(data.result || {});
+        else reject(new Error(data.error || 'service worker site-data clear failed'));
+      };
+      try {
+        controller.postMessage({
+          type: 'nexus-clear-site-data',
+          id: requestId,
+          siteUrl: siteUrl,
+        }, [channel.port2]);
+      } catch (error) {
+        clearTimeout(timer);
+        try { channel.port1.close(); } catch (_) {}
+        reject(error);
+      }
+    });
+  }
+
+  function clearStorageArea(storage) {
+    var removed = 0;
+    if (!storage) return removed;
+    // Scramjet namespaces these keys by real host. Remove keys individually
+    // instead of calling its clear() wrapper, whose older implementation does
+    // not reliably iterate the Storage key list in every browser.
+    var keys = [];
+    try { keys = Object.keys(storage); } catch (_) {}
+    // Native Storage.key() is the fallback for browsers that do not expose
+    // enumerable storage keys. The Scramjet storage wrapper exposes the
+    // virtual keys through ownKeys(), so Object.keys() is preferred here.
+    if (!keys.length) {
+      for (var i = 0; i < storage.length; i++) {
+        var key = storage.key(i);
+        if (typeof key === 'string' && key) keys.push(key);
+      }
+    }
+    keys.forEach(function (key) {
+      try { storage.removeItem(key); removed++; } catch (_) {}
+    });
+    return removed;
+  }
+
+  function deleteIndexedDatabase(idb, name) {
+    return new Promise(function (resolve) {
+      var request;
+      try { request = idb.deleteDatabase(name); }
+      catch (_) { resolve(false); return; }
+      request.onsuccess = function () { resolve(true); };
+      request.onerror = function () { resolve(false); };
+      request.onblocked = function () { resolve(false); };
+    });
+  }
+
+  async function clearPageSiteData(siteUrl) {
+    var result = { cookies: 0, localStorage: 0, sessionStorage: 0, caches: 0, indexedDB: 0 };
+    var pageWindow = frame && frame.frame && frame.frame.contentWindow;
+    var pageDocument = frame && frame.frame && frame.frame.contentDocument;
+    if (!pageWindow) return result;
+
+    try {
+      result.localStorage = clearStorageArea(pageWindow.localStorage);
+    } catch (_) {}
+    try {
+      result.sessionStorage = clearStorageArea(pageWindow.sessionStorage);
+    } catch (_) {}
+
+    // The service worker owns HttpOnly and persistent cookies. Expire the
+    // page-visible cookies too so the current Scramjet client cannot restore a
+    // stale in-memory value before the reload below.
+    try {
+      var cookieText = pageDocument && pageDocument.cookie || '';
+      cookieText.split(';').forEach(function (part) {
+        var name = part.split('=')[0].trim();
+        if (!name) return;
+        try {
+          pageDocument.cookie = name + '=; Max-Age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+          result.cookies++;
+        } catch (_) {}
+      });
+    } catch (_) {}
+
+    // Scramjet prefixes Cache Storage and IndexedDB names with the real site
+    // origin. Delete only that prefix; never touch the $scramjet control DB or
+    // caches belonging to Nexus itself.
+    var originPrefix = new URL(siteUrl).origin + '@';
+    try {
+      if (pageWindow.caches && typeof pageWindow.caches.keys === 'function') {
+        var cacheNames = await pageWindow.caches.keys();
+        for (var i = 0; i < cacheNames.length; i++) {
+          if (String(cacheNames[i]).indexOf(originPrefix) !== 0) continue;
+          try {
+            if (await pageWindow.caches.delete(cacheNames[i])) result.caches++;
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    try {
+      var idb = pageWindow.indexedDB;
+      if (idb && typeof idb.databases === 'function') {
+        var databases = await idb.databases();
+        for (var j = 0; j < databases.length; j++) {
+          var name = databases[j] && databases[j].name;
+          if (!name || String(name).indexOf(originPrefix) !== 0) continue;
+          if (await deleteIndexedDatabase(idb, name)) result.indexedDB++;
+        }
+      }
+    } catch (_) {}
+    return result;
+  }
+
+  async function clearCurrentSiteData(requestId) {
+    var siteUrl = lastAllowedUrl;
+    if (!siteUrl && frame && frame.frame) {
+      try { siteUrl = engine.decodeUrl(frame.frame.contentWindow.location.href); } catch (_) {}
+    }
+    if (!siteUrl) throw new Error('no proxied site is open');
+    var target = new URL(siteUrl);
+    if (!/^https?:$/.test(target.protocol)) throw new Error('site data can only be cleared for HTTP(S) sites');
+    target.hash = '';
+    __nexusDiagnostic('site-data-clear-start', { hostname: target.hostname }, 'info');
+    var workerResult = await requestServiceWorkerSiteDataClear(target.href, requestId);
+    var pageResult = await clearPageSiteData(target.href);
+    var result = {
+      hostname: target.hostname,
+      cookies: (workerResult.cookies || 0) + (pageResult.cookies || 0),
+      localStorage: pageResult.localStorage || 0,
+      sessionStorage: pageResult.sessionStorage || 0,
+      caches: pageResult.caches || 0,
+      indexedDB: pageResult.indexedDB || 0,
+    };
+    __nexusDiagnostic('site-data-cleared', result, 'success');
+    setTimeout(function () {
+      try { if (frame) frame.go(target.href); } catch (error) { warn('site data reload failed', error); }
+    }, 80);
+    return result;
+  }
 
   async function applyAdblockSetting(enabled) {
     adblockEnabled = enabled !== false;
@@ -2640,6 +2914,19 @@
       log('page cleanup updated', { enabled: cleanEnabled, selector: cleanSelector });
     } else if (e.data.cmd === 'setAdblock') {
       applyAdblockSetting(e.data.enabled !== false);
+    } else if (e.data.cmd === 'clearSiteData') {
+      var clearRequestId = String(e.data.requestId || ('site-data-' + Date.now()));
+      clearCurrentSiteData(clearRequestId).then(function (result) {
+        try {
+          window.parent.postMessage({ type: 'nexus-site-data-cleared', requestId: clearRequestId, ok: true, result: result }, '*');
+        } catch (_) {}
+      }).catch(function (error) {
+        err('site data clear failed', error);
+        __nexusDiagnostic('site-data-clear-failed', { message: error && error.message ? error.message : String(error) }, 'error');
+        try {
+          window.parent.postMessage({ type: 'nexus-site-data-cleared', requestId: clearRequestId, ok: false, error: error && error.message ? error.message : String(error) }, '*');
+        } catch (_) {}
+      });
     }
   });
 

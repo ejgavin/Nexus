@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v11-diagnostics-scroll-1"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v12-site-data-1"/>
   <script src="/config.js"></script>
   <script>
     // Keep this migration hook non-destructive. Unregistering a scoped worker
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v20-popup-block-1';
+    window.__nexusSwBuild = 'math-v22-popup-hardening-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -371,7 +371,7 @@
     #fw{inset:10px 14px;border-color:var(--b);border-radius:5px;box-shadow:none}
     #sb{height:24px;padding:0 14px;background:#1d2023;border-top-color:var(--b)}#smsg,#ssec{font-size:10px}.sdot{background:var(--teal)}
     #lock-panel,#settings-panel{background:#25292d;border-color:var(--b);border-radius:6px;box-shadow:0 10px 24px rgba(0,0,0,.35)}#lock-panel{width:300px}#lock-panel h4,#settings-panel h4{font-size:12px}#lock-panel p,#settings-panel p{color:#a4abb0;line-height:1.5}
-    #settings-panel{width:320px}.settings-input,#lock-input{background:#1d2023;border-color:var(--b);border-radius:4px}.settings-action{border-radius:4px}.settings-action.primary,#lock-apply{background:#6e9fc7;color:#101820}.settings-action.primary:hover,#lock-apply:hover{background:#a9c8df}
+    #settings-panel{width:320px;max-height:calc(100vh - 70px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b5359 transparent}.settings-input,#lock-input{background:#1d2023;border-color:var(--b);border-radius:4px}.settings-action{border-radius:4px}.settings-action.primary,#lock-apply{background:#6e9fc7;color:#101820}.settings-action.primary:hover,#lock-apply:hover{background:#a9c8df}
 
     /* browser-style tabs */
     #tabs{height:34px;margin-left:62px;display:flex;align-items:flex-end;gap:4px;padding:0 10px;background:#181b1e;border-bottom:1px solid var(--b);overflow:hidden;flex-shrink:0}
@@ -485,6 +485,13 @@
           <div class="setting-row">
             <input id="use-adblock" type="checkbox"/>
             <div class="setting-label"><label for="use-adblock">Built-in ad blocker</label><small>Block common ad, tracker, popup, and ad-container requests.</small></div>
+          </div>
+          <div class="site-data-control">
+            <div class="site-data-heading">Site data</div>
+            <div id="site-data-host" class="site-data-host">Choose an open site</div>
+            <button id="clear-site-data" class="settings-action site-data-button" type="button" disabled>Clear cookies &amp; site data</button>
+            <small class="site-data-note">Clears the selected tab’s proxied cookies, local storage, session storage, caches, and IndexedDB. Nexus data is not affected.</small>
+            <div id="site-data-status" class="site-data-status" role="status" aria-live="polite"></div>
           </div>
           <div class="setting-row">
             <input id="use-socks" type="checkbox"/>
@@ -627,6 +634,13 @@
   var useSocksInput = document.getElementById('use-socks');
   var useWispFirstInput = document.getElementById('use-wisp-first');
   var useScramjetLogsInput = document.getElementById('use-scramjet-logs');
+  var clearSiteDataButton = document.getElementById('clear-site-data');
+  var siteDataHost = document.getElementById('site-data-host');
+  var siteDataStatus = document.getElementById('site-data-status');
+  var siteDataRequestId = '';
+  var siteDataRequestTab = null;
+  var siteDataTimer = 0;
+  var siteDataStatusHost = '';
   var tabList = document.getElementById('tab-list');
   var tabs = [];
   var activeTab = null;
@@ -713,6 +727,30 @@
     catch (_) { return 'New tab'; }
   }
 
+  function siteDataLabel(tab) {
+    if (!tab || tab.home || !tab.url) return '';
+    try {
+      var url = new URL(tab.url);
+      return url.hostname + (url.port ? ':' + url.port : '');
+    } catch (_) { return ''; }
+  }
+
+  function updateSiteDataControl() {
+    var label = siteDataLabel(activeTab);
+    var available = !!label && !!activeTab && !!activeTab.embedReady;
+    if (siteDataStatus && siteDataStatusHost !== label && !siteDataRequestId) {
+      siteDataStatus.textContent = '';
+      siteDataStatus.classList.remove('error');
+    }
+    siteDataStatusHost = label;
+    if (siteDataHost) siteDataHost.textContent = label || 'Choose an open site';
+    if (clearSiteDataButton) {
+      clearSiteDataButton.disabled = !available || !!siteDataRequestId;
+      clearSiteDataButton.title = available ? 'Clear data for ' + label : 'Open a site first';
+    }
+    if (!label && siteDataStatus && !siteDataRequestId) siteDataStatus.textContent = '';
+  }
+
   function updateTabLabel(tab) {
     if (!tab || !tab.titleEl) return;
     tab.titleEl.textContent = tab.title || tabLabel(tab);
@@ -786,6 +824,7 @@
       smsg.textContent = tab.title || tabLabel(tab); document.title = 'IXL';
     }
     updateBookmarkButton();
+    updateSiteDataControl();
     try { window.dispatchEvent(new CustomEvent('nexus-tab-change', { detail: { tabId: tab.id } })); } catch (_) {}
   }
 
@@ -811,6 +850,7 @@
   activeTab = registerTab(fr);
   fr.classList.add('active');
   activeTab.button.classList.add('active');
+  updateSiteDataControl();
   document.getElementById('new-tab').addEventListener('click', createTab);
 
   // ── Address-bar parser ────────────────────────────────────────────────────
@@ -898,6 +938,7 @@
           sourceTab.favicon = typeof d.favicon === 'string' ? d.favicon : sourceTab.favicon;
           sourceTab.home = false;
           updateTabLabel(sourceTab);
+          if (sourceTab === activeTab) updateSiteDataControl();
         }
         if (sourceTab && sourceTab !== activeTab) return;
         embedReady = true;
@@ -938,6 +979,23 @@
       warn('nexus-error from embed.html', d.message);
       smsg.textContent = d.message || 'Error';
       sdot.classList.remove('spin');
+    }
+
+    if (d.type === 'nexus-site-data-cleared' && sourceTab === siteDataRequestTab) {
+      if (siteDataRequestId && d.requestId === siteDataRequestId) {
+        var completedSiteDataTab = siteDataRequestTab;
+        clearTimeout(siteDataTimer);
+        siteDataRequestId = '';
+        siteDataRequestTab = null;
+        if (completedSiteDataTab === activeTab && siteDataStatus) {
+          siteDataStatus.textContent = d.ok === false
+            ? 'Could not clear all site data.'
+            : 'Site data cleared. The page was reloaded.';
+          siteDataStatus.classList.toggle('error', d.ok === false);
+        }
+        if (clearSiteDataButton) clearSiteDataButton.disabled = false;
+        updateSiteDataControl();
+      }
     }
 
   });
@@ -1108,7 +1166,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v20-popup-block-1');
+      params.push('build=math-v22-popup-hardening-1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
@@ -1137,6 +1195,7 @@
     smsg.textContent = 'Ready';
     sdot.classList.remove('spin');
     document.title = 'IXL';
+    updateSiteDataControl();
   }
 
   // ── event wiring ───────────────────────────────────────────────────────────
@@ -1163,6 +1222,29 @@
     else document.exitFullscreen && document.exitFullscreen();
   };
   document.getElementById('bmark').onclick = toggleBookmark;
+  clearSiteDataButton.addEventListener('click', function () {
+    var label = siteDataLabel(activeTab);
+    if (!label || !activeTab || !activeTab.embedReady || siteDataRequestId) return;
+    if (!window.confirm('Clear cookies and site data for ' + label + '?')) return;
+    siteDataRequestId = 'site-data-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    siteDataRequestTab = activeTab;
+    clearSiteDataButton.disabled = true;
+    siteDataStatus.classList.remove('error');
+    siteDataStatus.textContent = 'Clearing site data…';
+    siteDataTimer = setTimeout(function () {
+      if (!siteDataRequestId) return;
+      var timedOutSiteDataTab = siteDataRequestTab;
+      siteDataRequestId = '';
+      siteDataRequestTab = null;
+      clearSiteDataButton.disabled = false;
+      if (timedOutSiteDataTab === activeTab) {
+        siteDataStatus.classList.add('error');
+        siteDataStatus.textContent = 'The clear request timed out.';
+      }
+      updateSiteDataControl();
+    }, 15000);
+    cmd('clearSiteData', { requestId: siteDataRequestId });
+  });
   document.getElementById('nav-home').onclick = goHome;
   document.getElementById('nav-history').onclick = function () { openLibrary('history'); };
   document.getElementById('nav-bookmarks').onclick = function () { openLibrary('bookmarks'); };
