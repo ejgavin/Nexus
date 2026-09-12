@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v19-tiktok-media-1';
+    window.__nexusSwBuild = 'math-v20-popup-block-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -199,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v19-tiktok-media-1"></script>
+  <script src="/q9vx/sj.all.js?build=math-v20-popup-block-1"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -266,8 +266,8 @@
   // A hostname matches itself and every subdomain below it. Multiple hosts
   // may still be comma-separated for compatibility.
   // Restriction applies to top-level navigation inside the proxied frame AND
-  // to window.open()/target=_blank popups (enforced inside the proxied page's
-  // own runtime via restrictPatterns baked into the Scramjet config below) —
+  // to window.open()/target=_blank popups (enforced unconditionally inside
+  // the proxied page's own runtime) —
   // subresources (images, scripts, embedded cross-origin content the page
   // itself loads) are untouched, so the page still renders normally.
   var qs = new URLSearchParams(location.search);
@@ -1026,27 +1026,97 @@
     return link.getAttribute('data-nexus-destination') || '';
   }
 
+  var popupBlockSequence = 0;
+
+  function popupTargetIsNewContext(value) {
+    var target = String(value || '').trim().toLowerCase();
+    return !!target && target !== '_self' && target !== '_top' && target !== '_parent';
+  }
+
+  function reportPopupBlocked(kind, value, target) {
+    var attempted = String(value || '');
+    try {
+      var base = frame && frame.url ? frame.url.href : location.href;
+      attempted = new URL(attempted || 'about:blank', base).href;
+    } catch (_) {}
+    var details = {
+      kind: kind || 'popup',
+      target: String(target || ''),
+      url: attempted,
+      policy: 'new browsing contexts are blocked',
+      sequence: ++popupBlockSequence,
+    };
+    log('blocked popup', details);
+    try { window.__nexusDiagnostic('popup-blocked', details, 'success'); } catch (_) {}
+  }
+
+  // Install the hard stop in the proxied page realm as well as on the embed
+  // document. The service-worker rewrite below is the earliest hook, but this
+  // catches late-created/nested contexts and pages that retain a reference to
+  // the global open function. A browser-blocked popup returns null, so callers
+  // see the same result they would get from a normal popup-blocking policy.
+  function installPopupBlocker(contextWindow) {
+    if (!contextWindow) return;
+    try { if (contextWindow.__nexusPopupBlockerInstalled) return; } catch (_) {}
+    var blocker = function (value, target) {
+      reportPopupBlocked('window.open', value, target);
+      return null;
+    };
+    try { Object.defineProperty(contextWindow, '__nexusPopupBlockerInstalled', { value: true, configurable: true }); } catch (_) {}
+    try {
+      Object.defineProperty(contextWindow, 'open', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return blocker; },
+        set: function (value) { reportPopupBlocked('window.open-assignment', '', ''); },
+      });
+    } catch (_) {
+      try { contextWindow.open = blocker; } catch (__) {}
+    }
+  }
+
+  function popupLinkFromTarget(target) {
+    var node = target;
+    while (node && node.nodeType === 1 && node.tagName !== 'A' && node.tagName !== 'AREA') node = node.parentElement;
+    return node && (node.tagName === 'A' || node.tagName === 'AREA') ? node : null;
+  }
+
   function hiddenLinkContextMenuHandler(event) {
-    if (!hiddenLinkDestination(linkFromTarget(event.target))) return;
+    var link = popupLinkFromTarget(event.target);
+    if (!link) return;
+    var destination = hiddenLinkDestination(link) || resolveLinkDestination(link, event.currentTarget);
+    if (!destination) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }
 
   function hiddenLinkAuxClickHandler(event) {
-    var link = linkFromTarget(event.target);
-    var targetUrl = hiddenLinkDestination(link);
+    var link = popupLinkFromTarget(event.target);
+    var targetUrl = hiddenLinkDestination(link) || (link && resolveLinkDestination(link, event.currentTarget));
     if (!targetUrl) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.button === 1 && frame) {
+    if (frame) {
       try { frame.go(targetUrl); } catch (e) { err('middle-click link navigation failed', e); }
     }
   }
 
   function hiddenLinkDragHandler(event) {
-    if (!hiddenLinkDestination(linkFromTarget(event.target))) return;
+    var link = popupLinkFromTarget(event.target);
+    if (!link || !(hiddenLinkDestination(link) || resolveLinkDestination(link, event.currentTarget))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+  }
+
+  function installPopupDocumentGuards(doc) {
+    if (!doc) return;
+    try { if (doc.__nexusPopupDocumentGuardInstalled) return; } catch (_) {}
+    try { doc.__nexusPopupDocumentGuardInstalled = true; } catch (_) {}
+    doc.addEventListener('click', newTabGuardHandler, true);
+    doc.addEventListener('submit', popupSubmitHandler, true);
+    doc.addEventListener('contextmenu', hiddenLinkContextMenuHandler, true);
+    doc.addEventListener('auxclick', hiddenLinkAuxClickHandler, true);
+    doc.addEventListener('dragstart', hiddenLinkDragHandler, true);
   }
 
   function watchProxiedDocument(frameEl, pageUrl) {
@@ -1061,6 +1131,7 @@
       try { newTabGuardDocument.removeEventListener('contextmenu', hiddenLinkContextMenuHandler, true); } catch (e) {}
       try { newTabGuardDocument.removeEventListener('auxclick', hiddenLinkAuxClickHandler, true); } catch (e) {}
       try { newTabGuardDocument.removeEventListener('dragstart', hiddenLinkDragHandler, true); } catch (e) {}
+      try { newTabGuardDocument.__nexusPopupDocumentGuardInstalled = false; } catch (e) {}
       newTabGuardDocument = null;
     }
     cleanFrameDocument = null;
@@ -1103,29 +1174,13 @@
       if (doc.documentElement) audioObserver.observe(doc.documentElement, { childList: true, subtree: true });
     } catch (e) { warn('audio observer unavailable', e); }
     // Keep all popup behavior inside the current browsing tab. This is always
-    // enabled, not just when a domain restriction is active.
+    // enabled, not just when a domain restriction is active. The document
+    // guard routes intentional target links into the current tab; scripted
+    // window.open calls are hard-blocked and never create another context.
     newTabGuardDocument = doc;
-    doc.addEventListener('click', newTabGuardHandler, true);
-    doc.addEventListener('submit', popupSubmitHandler, true);
-    doc.addEventListener('contextmenu', hiddenLinkContextMenuHandler, true);
-    doc.addEventListener('auxclick', hiddenLinkAuxClickHandler, true);
-    doc.addEventListener('dragstart', hiddenLinkDragHandler, true);
+    installPopupDocumentGuards(doc);
     try {
-      var proxiedWindow = frameEl.contentWindow;
-      proxiedWindow.open = function (value) {
-        if (!value || !frame) return null;
-        var targetUrl = String(value);
-        try {
-          var pageBase = frame && frame.url ? frame.url.href : '';
-          targetUrl = new URL(targetUrl, pageBase || targetUrl).href;
-        } catch (_) {}
-        try {
-          var appPrefix = location.origin + SJ_CONFIG.prefix;
-          if (targetUrl.indexOf(appPrefix) === 0) targetUrl = engine.decodeUrl(targetUrl);
-        } catch (_) {}
-        try { frame.go(targetUrl); } catch (e) { err('popup-to-current-tab navigation failed', e); }
-        return null;
-      };
+      installPopupBlocker(frameEl.contentWindow);
     } catch (e) { warn('popup guard could not be installed', e); }
     try {
       if (cleanEnabled && doc.documentElement) {
@@ -1136,12 +1191,12 @@
   }
 
   function newTabGuardHandler(event) {
-    var node = event.target;
-    while (node && node.tagName !== 'A') node = node.parentElement;
+    var node = popupLinkFromTarget(event.target);
+    if (!node) return;
     var hiddenDestination = hiddenLinkDestination(node);
-    var rawHref = hiddenDestination || (node && node.getAttribute('href'));
+    var rawHref = hiddenDestination || node.getAttribute('href');
     if (!rawHref || /^(#|javascript:|mailto:|tel:|data:)/i.test(rawHref)) return;
-    var targetUrl = node.href || rawHref;
+    var targetUrl = hiddenDestination || resolveLinkDestination(node, event.currentTarget) || rawHref;
     try {
       var pageBase = frame && frame.url ? frame.url.href : '';
       targetUrl = new URL(rawHref, pageBase || targetUrl).href;
@@ -1167,10 +1222,10 @@
       return;
     }
     var target = (node.getAttribute('target') || '').toLowerCase();
-    if (target === '_blank' || target === '_new') {
+    if (popupTargetIsNewContext(target)) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      log('forced new-tab link into current tab', targetUrl);
+      log('prevented popup link from opening a new context', { url: targetUrl, target: target || '_blank' });
       if (frame && targetUrl) {
         try { frame.go(targetUrl); } catch (e) { err('current-tab link navigation failed', e); }
       }
@@ -1179,14 +1234,14 @@
 
   function popupSubmitHandler(event) {
     var form = event.target;
-    if (!form || !/^_(blank|new)$/i.test(String(form.getAttribute('target') || ''))) return;
+    if (!form || !popupTargetIsNewContext(form.getAttribute('target') || '')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     var targetUrl = form.getAttribute('action') || (frame && frame.url ? frame.url.href : '');
     try {
       targetUrl = new URL(targetUrl, frame && frame.url ? frame.url.href : location.href).href;
     } catch (_) {}
-    log('forced new-tab form into current tab', targetUrl);
+    log('prevented popup form from opening a new context', targetUrl);
     if (frame && targetUrl) {
       try { frame.go(targetUrl); } catch (e) { err('form popup navigation failed', e); }
     }
@@ -1196,9 +1251,9 @@
   // restrictPatterns rides along inside this object: it propagates through
   // the browser-side controller into IndexedDB, into the SW's own config
   // copy, and gets baked into every proxied page via the injected
-  // loadAndHook(JSON.stringify(config)) bootstrap — making it readable from
-  // inside the proxied page's own runtime, which is what the patched
-  // window.open hook (in sj.all.js) checks against for popup blocking.
+  // loadAndHook(JSON.stringify(config)) bootstrap. The patched window.open
+  // hook in sj.all.js independently blocks every scripted popup; the
+  // restriction data remains available for domain-lock handling.
   // Scramjet's verbose rewriter diagnostics are opt-in. The parent settings
   // page stores this preference and also passes it explicitly on fresh loads.
   var scramjetLogs = false;
@@ -1226,7 +1281,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v19-tiktok-media-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=math-v20-popup-block-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2218,6 +2273,16 @@
     if (data.type === 'nexus-diagnostic' && data.source === 'WebRTC monitor') {
       try { window.parent.postMessage(data, '*'); } catch (_) {}
     }
+    if (data.type === 'nexus-popup-blocked') {
+      try {
+        window.__nexusDiagnostic('popup-blocked', {
+          kind: data.kind || data.source || 'window.open',
+          target: data.target || '',
+          url: data.url || '',
+          policy: 'new browsing contexts are blocked',
+        }, 'success');
+      } catch (_) {}
+    }
   });
 
   async function sendConfigAndWait() {
@@ -2459,6 +2524,8 @@
       // sign-in, APIs, and media. They are not top-level URL navigation and
       // must not trigger the embed restriction or replace the address bar.
       installWebRtcMonitor(e && e.window ? e.window : thisFrame.frame.contentWindow, e);
+      installPopupBlocker(e && e.window ? e.window : thisFrame.frame.contentWindow);
+      try { installPopupDocumentGuards((e && e.window && e.window.document) || thisFrame.frame.contentDocument); } catch (_) {}
       log('contextInit instrumentation installed');
     });
 

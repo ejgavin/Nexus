@@ -328,6 +328,21 @@ async function quietScramjetRetryWarnings(response, url) {
       quiet = quiet.replace(loaderMarker, realmPreamble + '\n\t\t' + loaderMarker);
       if (bundleLogsEnabled) L.log('added early Scramjet realm preamble to generated HTML loader');
     }
+
+    // Scramjet's DOM/open module normally turns window.open() into another
+    // browsing context. That still escapes the workspace even when the outer
+    // embed has capture-phase click handlers, because scripts can call it
+    // directly and can do so before the embed's load observer runs. Make the
+    // popup policy unconditional inside the generated page runtime: return
+    // the same null value browsers use for a blocked popup and report the
+    // attempt to the parent for diagnostics. Ordinary same-tab navigation is
+    // unaffected; only the creation of a new browsing context is blocked.
+    var popupOpenNeedle = 'function s(e){e.Proxy("window.open",{apply(t){let nxRaw=t.args[0];';
+    var popupOpenBlock = 'function s(e){e.Proxy("window.open",{apply(t){var nxPopupValue=t.args&&t.args.length?t.args[0]:"";try{self.parent.postMessage({type:"nexus-popup-blocked",url:String(nxPopupValue||""),source:"scramjet-window.open"},"*")}catch(nxPopupError){}return t.return(null);let nxRaw=t.args[0];';
+    if (quiet.indexOf(popupOpenNeedle) !== -1) {
+      quiet = quiet.replace(popupOpenNeedle, popupOpenBlock);
+      if (bundleLogsEnabled) L.log('installed hard popup-blocker in Scramjet window.open module');
+    }
     if (!bundleLogsEnabled) {
       quiet = '(function(){var c=globalThis.console;if(!c)return;["log","warn","debug","error"].forEach(function(m){var n=c[m];if(typeof n!=="function")return;c[m]=function(){var s=Array.prototype.slice.call(arguments,0,3).map(function(v){return v&&v.stack?String(v)+" "+String(v.stack):String(v||"")}).join(" ");if(/bare-mux:|ERROR FROM SERVICE WORKER FETCH|CAUGHT ERROR|failed rewriting|creating new rewriter|using cached rewriter/i.test(s))return;return n.apply(this,arguments)}})})();\n' + quiet;
       // The captured-error helper keeps a reference to console.warn during
