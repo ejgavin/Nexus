@@ -12,7 +12,7 @@
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v16-hyperbeam-realm-3';
+    window.__nexusSwBuild = 'math-v17-hyperbeam-realm-4';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -1108,7 +1108,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v16-hyperbeam-realm-3');
+      params.push('build=math-v17-hyperbeam-realm-4');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));

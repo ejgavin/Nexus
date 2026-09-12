@@ -47,7 +47,7 @@ self.__scramjet$config = {
   prefix: '/math/',
   files: {
     wasm: '/q9vx/sj.wasm.wasm',
-    all:  '/q9vx/sj.all.js?build=math-v16-hyperbeam-realm-3',
+    all:  '/q9vx/sj.all.js?build=math-v17-hyperbeam-realm-4',
     sync: '/q9vx/sj.sync.js',
   }
 };

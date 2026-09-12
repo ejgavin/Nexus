@@ -297,6 +297,22 @@ async function quietScramjetRetryWarnings(response, url) {
     var bundleLogsEnabled = url.searchParams.get('scramjetlogs') === '1';
     var logGate = bundleLogsEnabled ? 'true' : 'false';
     var quiet = source;
+
+    // Scramjet's generated HTML loader calls loadAndHook() before the
+    // Hyperbeam document's own scripts execute. Some Hyperbeam pages ask the
+    // loader to set the realm on an object during that gap, so installing the
+    // helper only from the later handleResponse event is too late. Put the
+    // same small compatibility helper directly before the loader's cookie and
+    // loadAndHook statements. This stays inside the generated page realm and
+    // runs before the first proxied application script.
+    var realmPreamble =
+      '(function(){try{var o=globalThis.Object,p=o&&o.prototype,k="$scramjet$setrealm",s=Symbol.for("scramjet realm pollutant");if(p&&typeof p[k]!=="function"){Object.defineProperty(p,k,{value:function(r){try{Object.defineProperty(this,s,{value:r,writable:false,configurable:true,enumerable:false})}catch(_){ }return this},writable:true,configurable:true,enumerable:false})}}catch(_){}})();';
+    var loaderMarker = 'self.COOKIE = ${r};';
+    var realmPreambleAdded = quiet.indexOf(loaderMarker) !== -1;
+    if (realmPreambleAdded) {
+      quiet = quiet.replace(loaderMarker, realmPreamble + '\n\t\t' + loaderMarker);
+      if (bundleLogsEnabled) L.log('added early Scramjet realm preamble to generated HTML loader');
+    }
     if (!bundleLogsEnabled) {
       quiet = '(function(){var c=globalThis.console;if(!c)return;["log","warn","debug","error"].forEach(function(m){var n=c[m];if(typeof n!=="function")return;c[m]=function(){var s=Array.prototype.slice.call(arguments,0,3).map(function(v){return v&&v.stack?String(v)+" "+String(v.stack):String(v||"")}).join(" ");if(/bare-mux:|ERROR FROM SERVICE WORKER FETCH|CAUGHT ERROR|failed rewriting|creating new rewriter|using cached rewriter/i.test(s))return;return n.apply(this,arguments)}})})();\n' + quiet;
       // The captured-error helper keeps a reference to console.warn during
