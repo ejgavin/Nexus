@@ -298,6 +298,21 @@ async function quietScramjetRetryWarnings(response, url) {
     var logGate = bundleLogsEnabled ? 'true' : 'false';
     var quiet = source;
 
+    // TikTok sometimes emits JSON-LD in a script element without a reliable
+    // type attribute after its HTML has passed through an upstream renderer.
+    // Scramjet treats an untyped script as JavaScript, so a perfectly valid
+    // JSON document then reaches the JS parser and produces a rewrite error.
+    // Keep structured-data blocks byte-for-byte intact; they are metadata, not
+    // executable code. The guard is deliberately content-based as well as
+    // type-based because the missing type is what triggered the observed
+    // failure in TikTok's document.
+    var structuredDataNeedle = 'if("script"===t.name&&/(application|text)\\/javascript|module|undefined/.test(t.attribs.type)&&void 0!==t.children[0]){';
+    var structuredDataSafe = 'if("script"===t.name&&/(application|text)\\/javascript|module|undefined/.test(t.attribs.type)&&void 0!==t.children[0]&&!/^\\s*(?:\\uFEFF)?\\{[\\s\\S]{0,512}"(?:@context|@type)"\\s*:/.test(t.children[0].data||"")){';
+    if (quiet.indexOf(structuredDataNeedle) !== -1) {
+      quiet = quiet.replace(structuredDataNeedle, structuredDataSafe);
+      if (bundleLogsEnabled) L.log('preserving untyped structured-data script blocks');
+    }
+
     // Scramjet's generated HTML loader calls loadAndHook() before the
     // Hyperbeam document's own scripts execute. Some Hyperbeam pages ask the
     // loader to set the realm on an object during that gap, so installing the
@@ -646,6 +661,62 @@ async function preserveRequestBody(event) {
   }
 }
 
+// Scramjet reconstructs the browser-facing Response after rewriting or
+// streaming an upstream response. Fetch has already decoded compressed bytes
+// by this point, and rewritten text no longer has the upstream byte length.
+// Leaving those transport headers in place makes some browsers treat valid
+// JSON/JS as truncated and can make MSE/MP4 loaders reuse an incomplete
+// response. Remove only headers that are invalid after reconstruction; keep
+// Content-Range, Accept-Ranges, status 206, and every other media header
+// untouched so range-based video playback keeps working.
+function repairReconstructedResponse(response) {
+  if (!response || !response.headers || typeof Response === 'undefined') return response;
+  var headers = new Headers(response.headers);
+  var contentType = String(headers.get('content-type') || '').toLowerCase();
+  var changed = false;
+
+  if (headers.has('content-encoding')) {
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+    headers.delete('etag');
+    changed = true;
+  }
+
+  // Scramjet may rewrite HTML, JavaScript, JSON, CSS, XML, or SVG bodies.
+  // Their original byte length/validator cannot describe the rewritten body.
+  if (/^(text\/|application\/(?:javascript|x-javascript|json|[^;]+\+json|xml|[^;]+\+xml))/.test(contentType)) {
+    if (headers.has('content-length')) {
+      headers.delete('content-length');
+      changed = true;
+    }
+    if (headers.has('etag')) {
+      headers.delete('etag');
+      changed = true;
+    }
+  }
+
+  if (!changed) return response;
+  try {
+    var repaired = new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: headers,
+    });
+    // Keep the Scramjet metadata used by diagnostics and redirect handling.
+    if ('rawHeaders' in response) repaired.rawHeaders = response.rawHeaders;
+    if ('rawResponse' in response) repaired.rawResponse = response.rawResponse;
+    if ('finalURL' in response) repaired.finalURL = response.finalURL;
+    return repaired;
+  } catch (error) {
+    L.warn('could not repair reconstructed response headers; preserving original response', {
+      message: error && error.message ? error.message : String(error),
+      contentType: contentType,
+      status: response.status,
+    });
+    return response;
+  }
+}
+
 async function handleRequest(event) {
   var url;
   try {
@@ -805,7 +876,7 @@ async function handleRequest(event) {
 
   try {
     if (_engine.route(event)) {
-      return await _engine.fetch(event);
+      return repairReconstructedResponse(await _engine.fetch(event));
     }
   } catch (e) {
     L.err('_engine.fetch() threw', url.pathname, e);

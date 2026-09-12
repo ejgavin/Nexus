@@ -183,14 +183,25 @@ export default class HttpBridgeTransport {
 
   async request(remote, method, body, headers, signal) {
     const bytes = await toBytes(body);
-    bridgeLog('HTTP request start', { method, url: safeUrl(remote.href), bodyBytes: bytes.length, headerCount: Object.keys(headerObject(headers)).length });
+    const requestHeaders = headerObject(headers);
+    // Keep byte ranges aligned with the representation returned by the
+    // upstream. Fetch decodes compressed bodies, while a Range/Content-Range
+    // pair refers to the encoded byte stream; asking for identity avoids
+    // partial MP4 responses that stall MSE-based players such as TikTok.
+    const hasRange = Object.keys(requestHeaders)
+      .some((name) => name.toLowerCase() === 'range');
+    if (hasRange && !Object.keys(requestHeaders)
+      .some((name) => name.toLowerCase() === 'accept-encoding')) {
+      requestHeaders['accept-encoding'] = 'identity';
+    }
+    bridgeLog('HTTP request start', { method, url: safeUrl(remote.href), bodyBytes: bytes.length, headerCount: Object.keys(requestHeaders).length, range: hasRange });
     const response = await fetch(`${this.base}/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         url: remote.href,
         method,
-        headers: headerObject(headers),
+        headers: requestHeaders,
         body: bytes.length ? toBase64(bytes) : '',
       }),
       signal,

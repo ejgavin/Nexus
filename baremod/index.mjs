@@ -467,6 +467,22 @@ class ClientV3 extends Client {
         return [ws.send.bind(ws), ws.close.bind(ws)];
     }
     async request(remote, method, body, headers, signal) {
+        // A compressed representation is not safely range-addressable for
+        // media loaders: the byte offsets describe the encoded stream while
+        // Fetch exposes a decoded body. TikTok's player uses repeated 206
+        // requests, and that mismatch can leave its MP4 parser waiting on a
+        // fragment that never completes. Ask the upstream for identity only
+        // when the page actually sent a range request; normal documents keep
+        // their usual compression behavior.
+        const requestHeaders = headers instanceof Headers
+            ? Object.fromEntries(headers.entries())
+            : { ...(headers || {}) };
+        const hasRange = Object.keys(requestHeaders)
+            .some((name) => name.toLowerCase() === "range");
+        if (hasRange && !Object.keys(requestHeaders)
+            .some((name) => name.toLowerCase() === "accept-encoding")) {
+            requestHeaders["Accept-Encoding"] = "identity";
+        }
         const options = {
             credentials: "omit",
             method: method,
@@ -480,11 +496,11 @@ class ClientV3 extends Client {
             // the Bare server.
             options.duplex = "half";
         }
-        if ("host" in headers)
-            headers.host = remote.host;
+        if ("host" in requestHeaders)
+            requestHeaders.host = remote.host;
         else
-            headers.Host = remote.host;
-        options.headers = this.createBareHeaders(remote, headers);
+            requestHeaders.Host = remote.host;
+        options.headers = this.createBareHeaders(remote, requestHeaders);
         const response = await fetch(this.http + "?cache=" + md5(remote.toString()), options);
         const readResponse = await this.readBareResponse(response);
         return {

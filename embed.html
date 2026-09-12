@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v18-hyperbeam-realm-5';
+    window.__nexusSwBuild = 'math-v19-tiktok-media-1';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -199,7 +199,7 @@
     });
   </script>
   <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v18-hyperbeam-realm-5"></script>
+  <script src="/q9vx/sj.all.js?build=math-v19-tiktok-media-1"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -982,7 +982,13 @@
 
   function installDestinationHiderStyle(doc) {
     try {
-      if (doc.querySelector('style[data-nexus-destination-hider]')) return;
+      // TikTok's anti-bot runtime can intentionally throw from
+      // document.querySelector(). Do not let that page-level hook turn the
+      // destination hider's mutation pass into a captured Scramjet error.
+      var styles = doc.getElementsByTagName ? doc.getElementsByTagName('style') : [];
+      for (var si = 0; si < styles.length; si++) {
+        if (styles[si].getAttribute('data-nexus-destination-hider') === '1') return;
+      }
       var style = doc.createElement('style');
       style.setAttribute('data-nexus-destination-hider', '1');
       style.textContent = 'a[data-nexus-destination-hidden="1"]{cursor:pointer!important;}';
@@ -1005,10 +1011,13 @@
   function hideLinkDestinations(doc) {
     if (!doc) return;
     installDestinationHiderStyle(doc);
+    // Use the live HTMLCollection rather than querySelectorAll(). Apart from
+    // avoiding TikTok's guarded selector hook, this also includes anchors
+    // whose href was removed on an earlier pass (they still carry the saved
+    // data-nexus-destination attribute).
     try {
-      doc.querySelectorAll('a[href],a[data-nexus-destination]').forEach(function (link) {
-        hideLinkDestination(link, doc);
-      });
+      var links = doc.getElementsByTagName ? doc.getElementsByTagName('a') : [];
+      for (var li = 0; li < links.length; li++) hideLinkDestination(links[li], doc);
     } catch (e) { warn('destination hider could not scan links', e); }
   }
 
@@ -1217,7 +1226,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v18-hyperbeam-realm-5&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=math-v19-tiktok-media-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
