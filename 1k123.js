@@ -695,6 +695,127 @@ function decodedApplicationTarget(candidateUrl) {
   }
 }
 
+// A few module loaders (notably SvelteKit's client bootstrap) can hand the
+// browser a bare module filename after Scramjet has rewritten the document.
+// The browser then resolves it against Nexus itself and the request arrives
+// as `/math/nx1.<hash>.js` instead of the normal `/math/<encoded-origin>`
+// form. Scramjet expects the latter and throws "Invalid URL" for the former.
+// This is only a routing repair: the original target stays untouched and the
+// repaired request still goes through the normal Scramjet/Bare path.
+function relativeApplicationTarget(event, url) {
+  if (!event || !url || url.origin !== self.location.origin || url.pathname.indexOf(_pref) !== 0) return null;
+
+  var encodedPath = url.pathname.slice(_pref.length);
+  var relativePath;
+  try {
+    relativePath = decodeURIComponent(encodedPath);
+  } catch (_) {
+    return null;
+  }
+
+  // Absolute encoded targets are already in the format Scramjet wants.
+  if (!relativePath || /^(?:https?|wss?):\/\//i.test(relativePath)) return null;
+  if (/^(?:data|blob|javascript):/i.test(relativePath)) return null;
+
+  function resolveAgainst(baseTarget) {
+    if (!baseTarget || !/^https?:$/.test(baseTarget.protocol)) return null;
+    try {
+      var resolved;
+      // A bare filename is the form produced by the broken module-loader
+      // path. Treat it as root-relative to the proxied document's origin.
+      // Explicit ./, ../, and / paths retain normal URL resolution rules.
+      if (/^(?:\.\.?(?:\/|$)|\/)/.test(relativePath)) {
+        resolved = new URL(relativePath, baseTarget.href);
+      } else {
+        resolved = new URL('/' + relativePath, baseTarget.origin + '/');
+      }
+      if (url.search) resolved.search = url.search;
+      return resolved;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  var bases = [];
+  function addBase(candidate) {
+    if (!candidate || !/^https?:$/.test(candidate.protocol)) return;
+    var key = candidate.href;
+    for (var i = 0; i < bases.length; i++) if (bases[i].href === key) return;
+    bases.push(candidate);
+  }
+
+  // The request referrer is the cheapest and most precise source when the
+  // browser includes it. Decode the live window clients as a fallback for
+  // strict Referrer-Policy settings that omit it from module requests.
+  addBase(decodedApplicationTarget(event.request && event.request.referrer));
+  if (!bases.length) {
+    // This function is async only at its call site; the current client list is
+    // filled by the companion asynchronous repair below when needed.
+    return { relativePath: relativePath, bases: bases };
+  }
+  var resolved = resolveAgainst(bases[0]);
+  return resolved ? { target: resolved, relativePath: relativePath, base: bases[0] } : null;
+}
+
+async function repairRelativeApplicationRequest(event, url) {
+  var initial = relativeApplicationTarget(event, url);
+  if (!initial) return null;
+
+  var target = initial.target || null;
+  var base = initial.base || null;
+  if (!target) {
+    try {
+      var clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (var i = 0; i < clients.length; i++) {
+        var candidate = decodedApplicationTarget(clients[i].url);
+        if (!candidate) continue;
+        var resolved = (function (baseTarget) {
+          try {
+            var value = /^(?:\.\.?(?:\/|$)|\/)/.test(initial.relativePath)
+              ? new URL(initial.relativePath, baseTarget.href)
+              : new URL('/' + initial.relativePath, baseTarget.origin + '/');
+            if (url.search) value.search = url.search;
+            return value;
+          } catch (_) { return null; }
+        })(candidate);
+        if (resolved) {
+          target = resolved;
+          base = candidate;
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+  if (!target) return null;
+
+  var fixedUrl = self.location.origin + _pref + encodeURIComponent(target.href);
+  try {
+    var fixedRequest = new Request(fixedUrl, event.request);
+    var fixedEvent = new FetchEvent('fetch', { request: fixedRequest });
+    postWorkspaceEvent({
+      type: 'nexus-diagnostic',
+      source: 'Service worker',
+      event: 'application-relative-url-repaired',
+      level: 'success',
+      details: {
+        from: url.pathname + url.search,
+        to: fixedUrl,
+        target: target.href,
+        base: base ? base.href : null,
+        relativePath: initial.relativePath,
+      },
+    }, event.clientId || event.resultingClientId);
+    L.log('repaired relative application request', url.pathname, '->', fixedUrl);
+    return { event: fixedEvent, url: new URL(fixedUrl) };
+  } catch (error) {
+    L.warn('could not repair relative application request', {
+      path: url.pathname,
+      message: error && error.message ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 function isCloudMoonSessionHost(target) {
   if (!target || !/^https?:$/.test(target.protocol) || target.port !== '8000') return false;
   // CloudMoon session services use a UUID as a private, single-label Koyeb
@@ -929,6 +1050,17 @@ async function handleRequest(event) {
     // If we get here, we couldn't safely recover — fall through and let
     // this request be handled normally (will most likely 404 cleanly,
     // which is safe; it will NOT create a redirect loop).
+  }
+
+  // Repair an unencoded module/resource path before Scramjet tries to parse
+  // it. This is intentionally before recursive-wrapper repair so normal
+  // absolute-target URLs remain the single source of truth for the engine.
+  if (url.pathname.indexOf(_pref) === 0) {
+    var relativeRepair = await repairRelativeApplicationRequest(event, url);
+    if (relativeRepair) {
+      event = relativeRepair.event;
+      url = relativeRepair.url;
+    }
   }
 
   // Fix recursively-wrapped application URLs before routing through the engine.
