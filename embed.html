@@ -8,10 +8,10 @@
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
   <script>
-    // Direct /embed.html visits use the same stable worker registration path.
+    // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v34';
+    window.__nexusSwBuild = 'nexus-v35';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -200,8 +200,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v34"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v34"></script>
+  <script src="/m4thx/index.js?build=nexus-v35"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v35"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -1810,7 +1810,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=nexus-v34&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=nexus-v35&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -1841,7 +1841,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v34';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v35';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -1959,10 +1959,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v34';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v35';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v34';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v35';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -2712,11 +2712,9 @@
       try {
         var url = new URL(controller.scriptURL);
         var workerBuild = new URLSearchParams(url.search).get('build');
-        // The stable registration intentionally uses /1k123.js without a
-        // build query. updateViaCache:'none' still makes the browser check the
-        // latest script, so an absent query is a valid current controller.
-        return url.pathname === '/1k123.js' &&
-          (!workerBuild || workerBuild === window.__nexusSwBuild);
+        // Require the explicit build query so a retired worker cannot satisfy
+        // the registration check merely because it is still active.
+        return url.pathname === '/1k123.js' && workerBuild === window.__nexusSwBuild;
       } catch (_) { return false; }
     }
     if (isCurrentController()) return Promise.resolve(true);
@@ -2767,11 +2765,9 @@
     try {
       var url = new URL(worker.scriptURL);
       var workerBuild = new URLSearchParams(url.search).get('build');
-      // The normal registration is deliberately stable (/1k123.js). A build
-      // query is used only by the recovery attempt below, so both forms are
-      // valid as long as a query, when present, names this build.
-      return url.pathname === '/1k123.js' &&
-        (!workerBuild || workerBuild === window.__nexusSwBuild);
+      // Require the explicit build query so a retired worker cannot satisfy
+      // this check merely because it is still active.
+      return url.pathname === '/1k123.js' && workerBuild === window.__nexusSwBuild;
     } catch (_) { return false; }
   }
 
@@ -2881,7 +2877,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v35', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -2902,7 +2898,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js',
+        script: '/1k123.js?build=nexus-v35',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -2936,7 +2932,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v35&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3033,7 +3029,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js',
+        script: '/1k123.js?build=nexus-v35',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3048,7 +3044,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v35',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

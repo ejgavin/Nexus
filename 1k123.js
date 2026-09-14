@@ -698,7 +698,7 @@ function decodedApplicationTarget(candidateUrl) {
 // A few module loaders (notably SvelteKit's client bootstrap) can hand the
 // browser a bare module filename after Scramjet has rewritten the document.
 // The browser then resolves it against Nexus itself and the request arrives
-// as `/math/nx1.<hash>.js` instead of the normal `/math/<encoded-origin>`
+// as `/math/<hashed-module>.js` instead of the normal `/math/<encoded-origin>`
 // form. Scramjet expects the latter and throws "Invalid URL" for the former.
 // This is only a routing repair: the original target stays untouched and the
 // repaired request still goes through the normal Scramjet/Bare path.
