@@ -610,6 +610,42 @@ function clearCookiesForSite(siteUrl) {
   return _siteDataClearQueue;
 }
 
+// Seed only the explicitly requested Aether preference cookie. This is kept
+// separate from site-data clearing and is restricted to Aether so the embed
+// cannot use this message as a general cookie writer.
+function setAetherPreferencesCookie(siteUrl, cookieString) {
+  return (async function () {
+    await _engineReady;
+    var target = new URL(siteUrl);
+    if (!/^https?:$/.test(target.protocol) || !/(^|\.)aether\.ist$/i.test(target.hostname)) {
+      throw new Error('Aether preference seeding requires an aether.ist URL');
+    }
+    if (!cookieString || String(cookieString).split('=', 1)[0].trim() !== '__MW::preferences') {
+      throw new Error('unexpected Aether preference cookie name');
+    }
+    var jar = _engine && _engine.cookieStore;
+    if (!jar || !jar.cookies || typeof jar.setCookies !== 'function') {
+      throw new Error('Scramjet cookie store is not ready');
+    }
+
+    var cookieName = '__MW::preferences';
+    var existing = false;
+    Object.keys(jar.cookies).some(function (key) {
+      var cookie = jar.cookies[key] || {};
+      var domain = String(cookie.domain || '').toLowerCase().replace(/^\./, '').replace(/\.$/, '');
+      if (String(cookie.name || '') !== cookieName) return false;
+      if (!domain || (target.hostname !== domain && target.hostname.indexOf('.' + domain) === -1)) return false;
+      existing = true;
+      return true;
+    });
+    if (existing) return { set: 0, skipped: 1, hostname: target.hostname };
+
+    jar.setCookies([String(cookieString)], target);
+    await persistScramjetStoreValue('cookies', JSON.parse(jar.dump()));
+    return { set: 1, skipped: 0, hostname: target.hostname };
+  })();
+}
+
 async function ensureConfig() {
   await _engineReady;
   if (_hydrated && configReady(_engine.config)) return true;
@@ -1235,6 +1271,29 @@ self.addEventListener('message', function (msg) {
       try { msg.waitUntil(clearPromise); } catch (_) {}
     }
     clearPromise.then(function (reply) {
+      var port = msg.ports && msg.ports[0];
+      if (port) {
+        try { port.postMessage(reply); return; } catch (_) {}
+      }
+      if (msg.source) {
+        try { msg.source.postMessage(reply); } catch (_) {}
+      }
+    });
+    return;
+  }
+  if (data.type === 'nexus-seed-aether-preferences') {
+    var seedPromise = setAetherPreferencesCookie(data.siteUrl, data.cookie).then(function (result) {
+      return { type: 'nexus-seed-aether-preferences-result', id: data.id || '', ok: true, result: result };
+    }).catch(function (error) {
+      return {
+        type: 'nexus-seed-aether-preferences-result', id: data.id || '', ok: false,
+        error: error && error.message ? error.message : String(error),
+      };
+    });
+    if (typeof msg.waitUntil === 'function') {
+      try { msg.waitUntil(seedPromise); } catch (_) {}
+    }
+    seedPromise.then(function (reply) {
       var port = msg.ports && msg.ports[0];
       if (port) {
         try { port.postMessage(reply); return; } catch (_) {}

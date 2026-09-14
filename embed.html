@@ -2022,6 +2022,125 @@
     });
   }
 
+  function requestServiceWorkerAetherPreferences(siteUrl, cookieString, requestId) {
+    return new Promise(function (resolve, reject) {
+      var controller = navigator.serviceWorker.controller;
+      if (!controller) {
+        reject(new Error('service worker is not controlling this embed'));
+        return;
+      }
+      if (typeof MessageChannel === 'undefined') {
+        reject(new Error('MessageChannel is unavailable')); return;
+      }
+      var channel = new MessageChannel();
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        try { channel.port1.close(); } catch (_) {}
+        reject(new Error('Aether preference seeding timed out'));
+      }, 5000);
+      channel.port1.onmessage = function (event) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { channel.port1.close(); } catch (_) {}
+        var data = event.data || {};
+        if (data.ok) resolve(data.result || {});
+        else reject(new Error(data.error || 'Aether preference seeding failed'));
+      };
+      try {
+        controller.postMessage({
+          type: 'nexus-seed-aether-preferences',
+          id: requestId,
+          siteUrl: siteUrl,
+          cookie: cookieString,
+        }, [channel.port2]);
+      } catch (error) {
+        clearTimeout(timer);
+        try { channel.port1.close(); } catch (_) {}
+        reject(error);
+      }
+    });
+  }
+
+  var AETHER_PREFERENCES_COOKIE = '__MW::preferences=' + encodeURIComponent(JSON.stringify({
+    state: {
+      enableThumbnails: false,
+      enableAutoplay: true,
+      enableSkipCredits: true,
+      enableIntroDB: true,
+      enableDiscover: true,
+      enableFeatured: false,
+      enableDetailsModal: false,
+      enableImageLogos: true,
+      enableCarouselView: true,
+      forceCompactEpisodeView: false,
+      sourceOrder: [],
+      enableSourceOrder: false,
+      enableLastSuccessfulSource: true,
+      lastSuccessfulSources: {},
+      disabledSources: [],
+      embedOrder: [],
+      enableEmbedOrder: false,
+      disabledEmbeds: [],
+      proxyTmdb: false,
+      febboxKey: null,
+      realDebridKey: null,
+      wyzieKey: null,
+      enableLowPerformanceMode: false,
+      enableNativeSubtitles: false,
+      enableHoldToBoost: true,
+      homeSectionOrder: ['watching', 'bookmarks'],
+      manualSourceSelection: false,
+      enableDoubleClickToSeek: false,
+      enableAds: false,
+      enableMiniPopOut: false,
+      enableAIChat: false,
+      enablePauseOverlay: false,
+      enablePrivacyPause: false,
+      videoBrightness: 100,
+      audioVolume: 1,
+    },
+    version: 0,
+  })) + '; Domain=.aether.ist; Path=/; Max-Age=31536000; Secure; SameSite=Lax';
+
+  async function seedAetherPreferences(url) {
+    var target;
+    try { target = new URL(url); } catch (_) { return; }
+    if (!/(^|\.)aether\.ist$/i.test(target.hostname)) return;
+    var cookieTarget = 'https://aether.ist/';
+    var requestId = 'aether-preferences-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    try {
+      var localCookies = engine && engine.cookieStore && typeof engine.cookieStore.getCookies === 'function'
+        ? engine.cookieStore.getCookies(new URL(cookieTarget), true) : '';
+      if (String(localCookies).split(';').some(function (part) {
+        return part.trim().indexOf('__MW::preferences=') === 0;
+      })) {
+        return;
+      }
+    } catch (_) {}
+
+    try {
+      var result = await requestServiceWorkerAetherPreferences(cookieTarget, AETHER_PREFERENCES_COOKIE, requestId);
+      // Keep the page-side virtual cookie view synchronized with the worker's
+      // cookie jar so Aether's own startup code sees the preference as well.
+      if (result && result.set && engine && engine.cookieStore && typeof engine.cookieStore.setCookies === 'function') {
+        engine.cookieStore.setCookies([AETHER_PREFERENCES_COOKIE], new URL(cookieTarget));
+      }
+      __nexusDiagnostic('aether-preferences-seeded', {
+        hostname: target.hostname,
+        set: result && result.set || 0,
+        skipped: result && result.skipped || 0,
+      }, 'success');
+    } catch (error) {
+      // Preference seeding is optional and must never prevent Aether from
+      // loading. Report it for diagnostics and continue normally.
+      warn('Aether preference seeding failed', error);
+      try { __nexusDiagnostic('aether-preferences-seed-failed', { message: error && error.message ? error.message : String(error) }, 'warn'); } catch (_) {}
+    }
+  }
+
   function clearStorageArea(storage) {
     var removed = 0;
     if (!storage) return removed;
@@ -3193,6 +3312,8 @@
       window.parent.postMessage({ type: 'nexus-error', message: e.message }, '*');
       return;
     }
+
+    await seedAetherPreferences(url);
 
     var container = document.getElementById('container');
     container.innerHTML = '';
