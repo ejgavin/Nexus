@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="/nexus-enhancements.css?build=workspace-v12-site-data-1"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=nexus-v30"/>
   <script src="/config.js"></script>
   <script>
     // Keep this migration hook non-destructive. Unregistering a scoped worker
     // while another document is updating it can leave register() pending in
     // some browser profiles. The stable registration path fetches the latest
     // worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'math-v26-aether-player-click-1';
+    window.__nexusSwBuild = 'nexus-v33';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -132,13 +132,13 @@
       });
     })();
   </script>
-  <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
+  <script src="/m4thx/index.js?build=nexus-v30"></script>
   <script>
     try {
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v9-profile-recovery-1';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v30';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       // The embed owns transport selection. The root page only needs to keep
       // one valid SharedWorker-backed responder available for the service
@@ -487,6 +487,10 @@
             <input id="use-longpoll-ws" type="checkbox"/>
             <div class="setting-label"><label for="use-longpoll-ws">Use HTTP long polling for WebSockets</label><small>Default: carry WebSocket events over ordinary HTTP polling requests.</small></div>
           </div>
+          <div class="setting-row setting-subrow">
+            <input id="use-sse-replacement" type="checkbox"/>
+            <div class="setting-label"><label for="use-sse-replacement">Replace SSE with HTTP polling</label><small>Optional: detect text/event-stream responses on the backend and deliver the same bytes through HTTP long polling.</small></div>
+          </div>
           <div class="setting-row">
             <input id="use-adblock" type="checkbox"/>
             <div class="setting-label"><label for="use-adblock">Built-in ad blocker</label><small>Block common ad, tracker, popup, and ad-container requests.</small></div>
@@ -636,6 +640,7 @@
   var useHttpBridgeWsOnlyInput = document.getElementById('use-httpbridge-ws-only');
   var useSseWsInput = document.getElementById('use-sse-ws');
   var useLongPollWsInput = document.getElementById('use-longpoll-ws');
+  var useSseReplacementInput = document.getElementById('use-sse-replacement');
   var useAdblockInput = document.getElementById('use-adblock');
   var useSocksInput = document.getElementById('use-socks');
   var useWispFirstInput = document.getElementById('use-wisp-first');
@@ -656,6 +661,7 @@
   var noTransportSelection = !query.has('httpbridge') && !query.has('httpbridgews') && !query.has('transport');
   var explicitLongPoll = query.has('longpollws') ? query.get('longpollws') : null;
   var explicitSse = query.has('ssews') ? query.get('ssews') : null;
+  var explicitSseReplacement = query.has('sseproxy') ? query.get('sseproxy') : null;
   var wsMode = localStorage.getItem('nexus-ws-mode');
   var ssePreference = explicitSse === '1' ||
     (explicitSse === null && explicitLongPoll !== '1' && wsMode === 'sse');
@@ -663,6 +669,8 @@
   // overrides it when explicitly enabled.
   var useLongPollWs = !ssePreference && (explicitLongPoll === '1' ||
     (explicitLongPoll === null && explicitSse !== '1' && (wsMode === 'longpoll' || !wsMode)));
+  var useSseReplacement = explicitSseReplacement === '1' ||
+    (explicitSseReplacement === null && localStorage.getItem('nexus-sse-replacement-setting') === '1');
   var restrictParam = query.get('restrict') || query.get('domain_restrict') || '';
   // Preserve transport flags when the parent creates a fresh embed frame.
   var useHttpBridge = query.get('httpbridge') === '1' ||
@@ -670,6 +678,7 @@
     query.get('ssews') === '1' ||
     query.get('transport') === 'httpbridge' ||
     query.get('transport') === 'hybrid' ||
+    useSseReplacement ||
     useLongPollWs ||
     (query.get('transport') !== 'wisp' && localStorage.getItem('nexus-httpbridge-setting') !== '0');
   var useHttpBridgeWsOnly = useHttpBridge && (
@@ -692,6 +701,8 @@
   useSseWsInput.disabled = !useHttpBridge || useLongPollWs;
   useLongPollWsInput.checked = useLongPollWs;
   useLongPollWsInput.disabled = false;
+  useSseReplacementInput.checked = useSseReplacement;
+  useSseReplacementInput.disabled = !useHttpBridge;
   useWispFirstInput.checked = useWispFirst;
   useWispFirstInput.disabled = !useHttpBridge || !useHttpBridgeWsOnly;
   useAdblockInput.checked = adblockEnabled;
@@ -704,6 +715,7 @@
     useHttpBridgeWsOnlyInput.disabled = !bridgeOn;
     useSseWsInput.disabled = !bridgeOn;
     useLongPollWsInput.disabled = !bridgeOn;
+    useSseReplacementInput.disabled = !bridgeOn;
     useWispFirstInput.disabled = !bridgeOn || !wsOnly;
   }
   syncTransportControls();
@@ -1172,7 +1184,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=math-v26-aether-player-click-1');
+      params.push('build=nexus-v33');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
@@ -1180,6 +1192,7 @@
       if (useHttpBridge && useHttpBridgeWsOnly) params.push('httpbridgews=1');
       if (useHttpBridge && useSseWs) params.push('ssews=1');
       if (useHttpBridge && useLongPollWs) params.push('longpollws=1');
+      if (useHttpBridge && useSseReplacement) params.push('sseproxy=1');
       if (useHttpBridgeWsOnly && useWispFirst) params.push('wispfirst=1');
       params.push('adblock=' + (adblockEnabled ? '1' : '0'));
       if (socksEnabled) params.push('socks=1');
@@ -1311,6 +1324,11 @@
     }
     useHttpBridgeWsOnly = useHttpBridge && !!useHttpBridgeWsOnlyInput.checked;
     useSseWs = useHttpBridge && !useLongPollWs && !!useSseWsInput.checked;
+    useSseReplacement = !!useSseReplacementInput.checked;
+    if (useSseReplacement) {
+      useHttpBridge = true;
+      useHttpBridgeInput.checked = true;
+    }
     useWispFirst = useHttpBridgeWsOnly && !!useWispFirstInput.checked;
     adblockEnabled = !!useAdblockInput.checked;
     socksEnabled = !!useSocksInput.checked;
@@ -1319,6 +1337,7 @@
     try { localStorage.setItem('nexus-httpbridge-ws-setting', useHttpBridgeWsOnly ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-sse-ws-setting', useSseWs ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-longpoll-ws-setting', useLongPollWs ? '1' : '0'); } catch (_) {}
+    try { localStorage.setItem('nexus-sse-replacement-setting', useSseReplacement ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-ws-mode', useSseWs ? 'sse' : (useLongPollWs ? 'longpoll' : 'http')); } catch (_) {}
     try { localStorage.setItem('nexus-wisp-first-setting', useWispFirst ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-adblock-setting', adblockEnabled ? '1' : '0'); } catch (_) {}
@@ -1335,6 +1354,7 @@
     useHttpBridgeWsOnlyInput.checked = true;
     useSseWsInput.checked = false;
     useLongPollWsInput.checked = true;
+    useSseReplacementInput.checked = false;
     useWispFirstInput.checked = false;
     useHttpBridgeWsOnlyInput.disabled = false;
     useSseWsInput.disabled = false;
@@ -1343,6 +1363,7 @@
     useHttpBridgeWsOnly = true;
     useSseWs = false;
     useLongPollWs = true;
+    useSseReplacement = false;
     useWispFirst = false;
     adblockEnabled = true;
     useAdblockInput.checked = true;
@@ -1354,6 +1375,7 @@
     try { localStorage.setItem('nexus-httpbridge-ws-setting', '1'); } catch (_) {}
     try { localStorage.setItem('nexus-sse-ws-setting', '0'); } catch (_) {}
     try { localStorage.setItem('nexus-longpoll-ws-setting', '1'); } catch (_) {}
+    try { localStorage.setItem('nexus-sse-replacement-setting', '0'); } catch (_) {}
     try { localStorage.setItem('nexus-ws-mode', 'longpoll'); } catch (_) {}
     try { localStorage.setItem('nexus-wisp-first-setting', '0'); } catch (_) {}
     try { localStorage.setItem('nexus-adblock-setting', '1'); } catch (_) {}
@@ -1367,6 +1389,7 @@
     if (!useHttpBridgeInput.checked) useHttpBridgeWsOnlyInput.checked = false;
     if (!useHttpBridgeInput.checked) useSseWsInput.checked = false;
     if (!useHttpBridgeInput.checked) useLongPollWsInput.checked = false;
+    if (!useHttpBridgeInput.checked) useSseReplacementInput.checked = false;
     if (!useHttpBridgeInput.checked) useWispFirstInput.checked = false;
     syncTransportControls();
   });
@@ -1475,6 +1498,6 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="/nexus-enhancements.js?build=workspace-v14-cloudmoon-session-1"></script>
+<script src="/nexus-enhancements.js?build=nexus-v30"></script>
 </body>
 </html>

@@ -33,6 +33,11 @@ var _CONFIG = {
   // The backend keeps the upstream WebSocket open; the browser only makes
   // normal HTTPS requests, so this can work when SSE is filtered as well.
   pollbridgeurl: _serverHttp + '/api/pollbridge/',
+  // Optional replacement for SSE resources requested by proxied websites.
+  // When enabled in the workspace, page requests use this ordinary HTTP
+  // endpoint so the backend can detect text/event-stream and expose the
+  // upstream bytes through JSON long polling instead of browser SSE.
+  ssereplacementurl: _serverHttp + '/api/ssereplacement/',
   // Optional DOM cleanup used inside proxied pages. The query-string/UI
   // setting can turn this on without changing the bundled request engine.
   elementRemoval: {
@@ -47,7 +52,7 @@ self.__scramjet$config = {
   prefix: '/math/',
   files: {
     wasm: '/q9vx/sj.wasm.wasm',
-    all:  '/q9vx/sj.all.js?build=math-v26-aether-player-click-1',
+    all:  '/q9vx/sj.all.js?build=nexus-v33',
     sync: '/q9vx/sj.sync.js',
   }
 };

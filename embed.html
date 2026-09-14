@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same stable worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'math-v26-aether-player-click-1';
+    window.__nexusSwBuild = 'nexus-v33';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <style>
@@ -198,8 +198,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=workspace-v9-profile-recovery-1"></script>
-  <script src="/q9vx/sj.all.js?build=math-v26-aether-player-click-1"></script>
+  <script src="/m4thx/index.js?build=nexus-v33"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v33"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -1808,7 +1808,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=math-v26-aether-player-click-1&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=nexus-v33&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -1839,7 +1839,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=math-v9-profile-recovery-1';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v30';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -1881,6 +1881,9 @@
   var explicitSse = transportQuery.has('ssews')
     ? transportQuery.get('ssews')
     : (referrerQuery && referrerQuery.has('ssews') ? referrerQuery.get('ssews') : null);
+  var explicitSseReplacement = transportQuery.has('sseproxy')
+    ? transportQuery.get('sseproxy')
+    : (referrerQuery && referrerQuery.has('sseproxy') ? referrerQuery.get('sseproxy') : null);
   var wsMode = localStorage.getItem('nexus-ws-mode');
   var ssePreference = explicitSse === '1' ||
     (explicitSse === null && explicitLongPoll !== '1' && wsMode === 'sse');
@@ -1888,11 +1891,14 @@
   // saved SSE choice takes precedence when the user selects it.
   var useLongPollWs = !ssePreference && (explicitLongPoll === '1' ||
     (explicitLongPoll === null && explicitSse !== '1' && (wsMode === 'longpoll' || !wsMode)));
+  var useSseReplacement = explicitSseReplacement === '1' ||
+    (explicitSseReplacement === null && localStorage.getItem('nexus-sse-replacement-setting') === '1');
   var useHttpBridge = transportQuery.get('httpbridge') === '1' ||
     transportQuery.get('httpbridgews') === '1' ||
     transportQuery.get('ssews') === '1' ||
     transportQuery.get('transport') === 'httpbridge' ||
     transportQuery.get('transport') === 'hybrid' ||
+    useSseReplacement ||
     useLongPollWs ||
     (referrerQuery && (referrerQuery.get('httpbridge') === '1' ||
       referrerQuery.get('httpbridgews') === '1' ||
@@ -1918,7 +1924,7 @@
       localStorage.getItem('nexus-wisp-first-setting') === '1')
   );
   if (useHttpBridge) {
-    if (!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('ssews') && !transportQuery.has('longpollws') && !transportQuery.has('transport')) {
+    if (!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('ssews') && !transportQuery.has('longpollws') && !transportQuery.has('sseproxy') && !transportQuery.has('transport')) {
       try {
         // Update only the transport flags. Rebuilding the query string from
         // scratch used to strip unrelated options such as restrict, clean,
@@ -1928,6 +1934,7 @@
         if (useHttpBridgeWsOnly) rewrittenEmbedUrl.searchParams.set('httpbridgews', '1');
         if (useSseWs) rewrittenEmbedUrl.searchParams.set('ssews', '1');
         if (useLongPollWs) rewrittenEmbedUrl.searchParams.set('longpollws', '1');
+        if (useSseReplacement) rewrittenEmbedUrl.searchParams.set('sseproxy', '1');
         if (useWispFirst) rewrittenEmbedUrl.searchParams.set('wispfirst', '1');
         history.replaceState(null, '', rewrittenEmbedUrl.pathname + rewrittenEmbedUrl.search + rewrittenEmbedUrl.hash);
         transportQuery = new URLSearchParams(rewrittenEmbedUrl.search);
@@ -1945,12 +1952,14 @@
       location.protocol + '//' + location.host + '/api/ssebridge/',
     pollbridgeurl: (typeof _CONFIG !== 'undefined' && _CONFIG.pollbridgeurl) ||
       location.protocol + '//' + location.host + '/api/pollbridge/',
+    ssereplacementurl: (typeof _CONFIG !== 'undefined' && _CONFIG.ssereplacementurl) ||
+      location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=math-v7-tiktok-recovery-1';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v30';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=math-v7-tiktok-recovery-1';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v30';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -1961,6 +1970,7 @@
     bridge: store.bridgeurl,
     sseBridge: useSseWs ? store.ssebridgeurl : null,
     pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null,
+    sseReplacement: useSseReplacement ? store.ssereplacementurl : null,
   });
   log('transport endpoints resolved', store);
 
@@ -2492,14 +2502,14 @@
         });
         try {
           if (useHttpBridgeWsOnly) {
-            await setTransportWithTopLevelFallback(hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto'], bridgeSetupTimeout, 'HTTP transport setup');
+            await setTransportWithTopLevelFallback(hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto', useSseReplacement ? store.ssereplacementurl : ''], bridgeSetupTimeout, 'HTTP transport setup');
             log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge for WebSockets')), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
             // This is a fallback chain, not proof that Wisp opened. The
             // diagnostics panel will switch to the transport that completes
             // the first real request.
             reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
           } else {
-            await setTransportWithTopLevelFallback(bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto'], bridgeSetupTimeout, 'HTTP bridge setup');
+            await setTransportWithTopLevelFallback(bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto', useSseReplacement ? store.ssereplacementurl : '', useSseReplacement], bridgeSetupTimeout, 'HTTP bridge setup');
             log('transport set: HTTP bridge for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'WebSockets')), { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });
             reportTransport('HTTP bridge', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
           }
@@ -2560,11 +2570,11 @@
             if (i >= 7) {
               try {
                 if (useHttpBridgeWsOnly) {
-                  await withTimeout(connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto']), 9000, 'HTTP hybrid fallback setup');
+                  await withTimeout(connection[setT](hybridTransportModule, [store.wispurl, store.bareurl, store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useWispFirst ? 'wisp-first' : 'bare-first', useLongPollWs ? 'poll-only' : 'auto', useSseReplacement ? store.ssereplacementurl : '']), 9000, 'HTTP hybrid fallback setup');
                   log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge fallback for WebSockets')), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
                   reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback'));
                 } else {
-                  await withTimeout(connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto']), 9000, 'HTTP bridge fallback setup');
+                  await withTimeout(connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto', useSseReplacement ? store.ssereplacementurl : '', useSseReplacement]), 9000, 'HTTP bridge fallback setup');
                   log('transport set: HTTP bridge' + (useLongPollWs ? ' + HTTP long polling (direct)' : (useSseWs ? ' + SSE → HTTP polling fallback' : '')) + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });
                   reportTransport('HTTP bridge fallback', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback'));
                 }

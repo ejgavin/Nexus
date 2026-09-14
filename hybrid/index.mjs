@@ -3,8 +3,8 @@
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
 import WispTransport from '../e7px/index.mjs';
-import BareTransport from '../baremod/index.mjs?build=math-v7-tiktok-recovery-1';
-import HttpBridgeTransport from '../httpbridge/index.mjs?build=math-v7-tiktok-recovery-1';
+import BareTransport from '../baremod/index.mjs?build=nexus-v30';
+import HttpBridgeTransport from '../httpbridge/index.mjs?build=nexus-v30';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -98,7 +98,7 @@ function hybridWarn(message, details) {
 }
 
 export default class HybridTransport {
-  constructor(wispurl, bareurl, bridgeurl, ssebridgeurl, pollbridgeurl, mode, websocketMode) {
+  constructor(wispurl, bareurl, bridgeurl, ssebridgeurl, pollbridgeurl, mode, websocketMode, sseReplacementUrl) {
     // Keep old five-argument deployments loadable while the parent/embedded
     // pages roll out the new polling endpoint argument.
     if (mode === undefined && (pollbridgeurl === 'bare-first' || pollbridgeurl === 'wisp-first')) {
@@ -107,12 +107,15 @@ export default class HybridTransport {
     }
     this.bareFirst = String(mode || '').toLowerCase() === 'bare-first';
     this.pollOnly = String(websocketMode || '').toLowerCase() === 'poll-only';
+    this.sseReplacement = !!String(sseReplacementUrl || '');
     this.wisp = this.bareFirst ? null : new WispTransport({ wisp: String(wispurl || '') });
     this.bare = new BareTransport(String(bareurl || ''));
     this.bridge = new HttpBridgeTransport({
       base: String(bridgeurl || ''),
       websocketBase: String(ssebridgeurl || bridgeurl || ''),
       pollBase: String(pollbridgeurl || ''),
+      sseReplacementBase: String(sseReplacementUrl || ''),
+      sseReplacement: this.sseReplacement,
       websocketMode: this.pollOnly ? 'poll-only' : 'auto',
     });
     this.websocket = this.bridge;
@@ -132,6 +135,7 @@ export default class HybridTransport {
       bridge: endpoint(bridgeurl),
       sseBridge: endpoint(ssebridgeurl || bridgeurl),
       pollBridge: endpoint(pollbridgeurl),
+      sseReplacement: this.sseReplacement ? endpoint(sseReplacementUrl) : 'disabled',
     });
   }
 
@@ -217,6 +221,11 @@ export default class HybridTransport {
       try {
         hybridLog('request.httpbridge.start', { requestId, reason, url: endpoint(remote.href) });
         const response = await this.bridge.request(remote, method, requestBody, requestHeaders, controller.signal);
+        // An SSE replacement returns a stream whose lifetime is the upstream
+        // request, not the short bridge-open timeout used for normal replies.
+        // Leave the caller's abort signal connected, but stop the setup timer
+        // once the replacement stream has been handed to Scramjet.
+        if (this.sseReplacement && response?.body instanceof ReadableStream) clearTimeout(timeoutId);
         hybridLog('request.httpbridge.complete', { requestId, status: response.status });
         this.markPageTransport('HTTP bridge', { requestId, status: response.status, reason });
         return response;
@@ -264,6 +273,16 @@ export default class HybridTransport {
         return bridgeFallback('Bare HTTP request failed');
       }
     };
+
+    if (this.sseReplacement) {
+      try {
+        return await bridgeRequest('SSE replacement mode; page requests use HTTP polling');
+      } catch (error) {
+        hybridWarn('request.sse-replacement.failed; using normal page fallback', { requestId, error: errorDetails(error) });
+        // Keep the opt-in feature non-fatal if the replacement endpoint is
+        // unavailable; ordinary Bare/bridge loading remains available.
+      }
+    }
 
     if (this.bareFirst) return bareRequest('Bare-first mode; Wisp disabled');
     if (this.wispUnavailable) return bareRequest('Wisp previously failed');

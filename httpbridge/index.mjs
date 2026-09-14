@@ -41,6 +41,31 @@ const BRIDGE_OPEN_TIMEOUT_MS = 10000;
 const BRIDGE_SSE_PROBE_TIMEOUT_MS = 6500;
 const BRIDGE_POLL_FETCH_TIMEOUT_MS = 32000;
 const BRIDGE_POLL_WAIT_MS = 25000;
+const SSE_REPLACEMENT_POLL_FETCH_TIMEOUT_MS = 35000;
+const SSE_REPLACEMENT_POLL_WAIT_MS = 25000;
+
+async function replacementFetch(input, init, timeoutMs, phase, signal) {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) {
+      const timeoutError = new Error(`${phase} timed out after ${timeoutMs}ms`);
+      timeoutError.name = 'TimeoutError';
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
+}
 
 function safeUrl(value) {
   try {
@@ -163,6 +188,8 @@ export default class HttpBridgeTransport {
     this.base = String(config?.base || '').replace(/\/+$/, '');
     this.websocketBase = String(config?.websocketBase || this.base).replace(/\/+$/, '');
     this.pollBase = String(config?.pollBase || '').replace(/\/+$/, '');
+    this.sseReplacementBase = String(config?.sseReplacementBase || '').replace(/\/+$/, '');
+    this.sseReplacement = config?.sseReplacement === true || String(config?.sseReplacement || '').toLowerCase() === '1' || String(config?.sseReplacement || '').toLowerCase() === 'true';
     this.pollOnly = config?.pollOnly === true || String(config?.websocketMode || '').toLowerCase() === 'poll-only';
     this.ready = false;
   }
@@ -175,11 +202,107 @@ export default class HttpBridgeTransport {
       websocketEndpoint: safeUrl(this.websocketBase),
       pollEndpoint: this.pollBase ? safeUrl(this.pollBase) : '',
       websocketMode: this.pollOnly ? 'HTTP long polling (direct)' : (this.pollBase ? 'SSE → HTTP long-poll fallback' : (this.websocketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream')),
+      sseReplacement: this.sseReplacement ? safeUrl(this.sseReplacementBase) : 'disabled',
       transport: 'HTTP bridge; no browser WebSocket opened',
     });
   }
 
   async meta() {}
+
+  createSseReplacementStream(opened, signal, remoteUrl) {
+    const endpoint = this.sseReplacementBase;
+    const id = String(opened?.id || '');
+    let cursor = 0;
+    let stopped = false;
+    let abortHandler = null;
+
+    const closeRemote = () => {
+      if (!id || !endpoint) return;
+      fetch(`${endpoint}/close/${encodeURIComponent(id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+        cache: 'no-store',
+      }).catch(() => {});
+    };
+
+    return new ReadableStream({
+      start: (controller) => {
+        abortHandler = () => {
+          stopped = true;
+          closeRemote();
+          try { controller.error(signal?.reason || new Error('SSE replacement request aborted')); } catch (_) {}
+        };
+        if (signal) {
+          if (signal.aborted) {
+            abortHandler();
+            return;
+          }
+          signal.addEventListener('abort', abortHandler, { once: true });
+        }
+
+        (async () => {
+          bridgeLog('SSE replacement stream started', { id, url: safeUrl(remoteUrl), endpoint: safeUrl(endpoint) });
+          try {
+            while (!stopped && !signal?.aborted) {
+              const pollUrl = `${endpoint}/poll/${encodeURIComponent(id)}?after=${encodeURIComponent(cursor)}&timeout=${SSE_REPLACEMENT_POLL_WAIT_MS}`;
+              const response = await replacementFetch(
+                pollUrl,
+                { cache: 'no-store', headers: { Accept: 'application/json' } },
+                SSE_REPLACEMENT_POLL_FETCH_TIMEOUT_MS,
+                'SSE replacement poll',
+                signal,
+              );
+              let payload;
+              try {
+                payload = await response.json();
+              } catch (error) {
+                throw new Error(`SSE replacement poll returned invalid JSON: ${error?.message || error}`);
+              }
+              if (!response.ok) throw new Error(payload?.error || `SSE replacement poll failed (${response.status})`);
+              if (!payload || !Array.isArray(payload.chunks)) throw new Error('SSE replacement poll returned an invalid chunk batch');
+
+              let bytes = 0;
+              for (const chunk of payload.chunks) {
+                const sequence = Number(chunk?.seq);
+                if (Number.isFinite(sequence)) cursor = Math.max(cursor, sequence);
+                const data = fromBase64(chunk?.data || '');
+                bytes += data.byteLength;
+                if (data.byteLength) controller.enqueue(data);
+              }
+              bridgeLog('SSE replacement poll completed', {
+                id,
+                url: safeUrl(remoteUrl),
+                state: payload.state || (payload.done ? 'done' : 'wait'),
+                chunks: payload.chunks.length,
+                bytes,
+                cursor,
+                done: !!payload.done,
+              });
+              if (payload.state === 'error' || payload.error) throw new Error(payload.error || 'upstream SSE request failed');
+              if (payload.done || payload.closed) {
+                stopped = true;
+                controller.close();
+                break;
+              }
+            }
+          } catch (error) {
+            if (!stopped && !signal?.aborted) {
+              bridgeWarn('SSE replacement stream failed', { id, url: safeUrl(remoteUrl), error: errorDetails(error), cursor });
+              try { controller.error(error); } catch (_) {}
+            }
+          } finally {
+            if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
+          }
+        })();
+      },
+      cancel: () => {
+        stopped = true;
+        closeRemote();
+        if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
+      },
+    });
+  }
 
   async request(remote, method, body, headers, signal) {
     const bytes = await toBytes(body);
@@ -201,7 +324,8 @@ export default class HttpBridgeTransport {
       requestHeaders['accept-encoding'] = 'identity';
     }
     bridgeLog('HTTP request start', { method, url: safeUrl(remote.href), bodyBytes: bytes.length, headerCount: Object.keys(requestHeaders).length, range: hasRange });
-    const response = await fetch(`${this.base}/request`, {
+    const requestBase = this.sseReplacement ? this.sseReplacementBase : this.base;
+    const response = await fetch(`${requestBase}/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -209,6 +333,7 @@ export default class HttpBridgeTransport {
         method,
         headers: requestHeaders,
         body: bytes.length ? toBase64(bytes) : '',
+        sseReplacement: this.sseReplacement,
       }),
       // Keep a ranged media request from being satisfied by a stale cached
       // bridge response when a player asks for a different byte interval.
@@ -216,6 +341,25 @@ export default class HttpBridgeTransport {
       signal,
     });
     const result = await response.json();
+    if (this.sseReplacement && result?.kind === 'sse-replacement') {
+      const replacementHeaders = { ...(result.headers || {}) };
+      const contentTypeKey = Object.keys(replacementHeaders).find((name) => name.toLowerCase() === 'content-type');
+      if (!contentTypeKey) replacementHeaders['content-type'] = result.contentType || 'text/event-stream; charset=utf-8';
+      bridgeLog('HTTP request selected SSE replacement', {
+        method,
+        url: safeUrl(remote.href),
+        id: result.id,
+        status: result.status,
+        contentType: result.contentType || replacementHeaders[contentTypeKey || 'content-type'],
+        poll: result.poll ? safeUrl(new URL(result.poll, this.sseReplacementBase + '/').href) : '',
+      });
+      return {
+        body: this.createSseReplacementStream(result, signal, remote.href),
+        headers: replacementHeaders,
+        status: Number(result.status) || 200,
+        statusText: result.statusText || '',
+      };
+    }
     if (!response.ok) {
       bridgeWarn('HTTP request failed', { method, url: safeUrl(remote.href), status: response.status, error: result.error || '' });
       throw new Error(result.error || `HTTP bridge request failed (${response.status})`);
