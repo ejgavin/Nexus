@@ -2105,6 +2105,48 @@
     version: 0,
   })) + '; Domain=.aether.ist; Path=/; Max-Age=31536000; Secure; SameSite=Lax';
 
+  // The cookie store's normal index includes the path. Keep a stable Nexus
+  // alias too, so the preference is visible as exactly
+  // "aether.ist@__MW::preferences" wherever the virtual jar is inspected.
+  function pinAetherPreferenceKey(cookieStore) {
+    var requestedKey = 'aether.ist@__MW::preferences';
+    if (!cookieStore || !cookieStore.cookies) return false;
+    var foundKey = cookieStore.cookies[requestedKey] ? requestedKey : null;
+    if (!foundKey) {
+      Object.keys(cookieStore.cookies).some(function (key) {
+        var cookie = cookieStore.cookies[key] || {};
+        if (String(cookie.name || '') !== '__MW::preferences') return false;
+        var domain = String(cookie.domain || '').toLowerCase().replace(/^\./, '').replace(/\.$/, '');
+        if (domain !== 'aether.ist') return false;
+        foundKey = key;
+        return true;
+      });
+    }
+    if (!foundKey) return false;
+    if (foundKey !== requestedKey) {
+      cookieStore.cookies[requestedKey] = cookieStore.cookies[foundKey];
+      delete cookieStore.cookies[foundKey];
+    }
+    return true;
+  }
+
+  function syncAetherContextCookie(contextWindow, contextClient, pageUrl) {
+    if (!contextClient || !contextClient.cookieStore) return false;
+    try {
+      var target = new URL(pageUrl || 'https://aether.ist/');
+      if (!/(^|\.)aether\.ist$/i.test(target.hostname)) return false;
+      contextClient.cookieStore.setCookies([AETHER_PREFERENCES_COOKIE], new URL('https://aether.ist/'));
+      var pinned = pinAetherPreferenceKey(contextClient.cookieStore);
+      // The virtual cookie hook reads from the client jar. Setting document
+      // cookie as well covers contexts whose app code runs immediately after
+      // contextInit and does not re-read the injected COOKIE snapshot.
+      if (contextWindow && contextWindow.document) {
+        try { contextWindow.document.cookie = AETHER_PREFERENCES_COOKIE; } catch (_) {}
+      }
+      return pinned;
+    } catch (_) { return false; }
+  }
+
   async function seedAetherPreferences(url) {
     var target;
     try { target = new URL(url); } catch (_) { return; }
@@ -2112,26 +2154,19 @@
     var cookieTarget = 'https://aether.ist/';
     var requestId = 'aether-preferences-' + Date.now() + '-' + Math.random().toString(36).slice(2);
     try {
-      var localCookies = engine && engine.cookieStore && typeof engine.cookieStore.getCookies === 'function'
-        ? engine.cookieStore.getCookies(new URL(cookieTarget), true) : '';
-      if (String(localCookies).split(';').some(function (part) {
-        return part.trim().indexOf('__MW::preferences=') === 0;
-      })) {
-        return;
-      }
-    } catch (_) {}
-
-    try {
       var result = await requestServiceWorkerAetherPreferences(cookieTarget, AETHER_PREFERENCES_COOKIE, requestId);
       // Keep the page-side virtual cookie view synchronized with the worker's
       // cookie jar so Aether's own startup code sees the preference as well.
-      if (result && result.set && engine && engine.cookieStore && typeof engine.cookieStore.setCookies === 'function') {
+      if (result && (result.set || result.migrated) && engine && engine.cookieStore && typeof engine.cookieStore.setCookies === 'function') {
         engine.cookieStore.setCookies([AETHER_PREFERENCES_COOKIE], new URL(cookieTarget));
+        pinAetherPreferenceKey(engine.cookieStore);
       }
       __nexusDiagnostic('aether-preferences-seeded', {
         hostname: target.hostname,
         set: result && result.set || 0,
         skipped: result && result.skipped || 0,
+        migrated: result && result.migrated || 0,
+        storageKey: result && result.key || 'aether.ist@__MW::preferences',
       }, 'success');
     } catch (error) {
       // Preference seeding is optional and must never prevent Aether from
@@ -3341,7 +3376,9 @@
       // contextInit also fires for nested documents used by sites for
       // sign-in, APIs, and media. They are not top-level URL navigation and
       // must not trigger the embed restriction or replace the address bar.
-      installWebRtcMonitor(e && e.window ? e.window : thisFrame.frame.contentWindow, e);
+      var contextWindow = e && e.window ? e.window : thisFrame.frame.contentWindow;
+      syncAetherContextCookie(contextWindow, e && e.client, lastAllowedUrl || url);
+      installWebRtcMonitor(contextWindow, e);
       installPopupBlocker(e && e.window ? e.window : thisFrame.frame.contentWindow);
       try { installPopupDocumentGuards((e && e.window && e.window.document) || thisFrame.frame.contentDocument); } catch (_) {}
       log('contextInit instrumentation installed');

@@ -629,20 +629,43 @@ function setAetherPreferencesCookie(siteUrl, cookieString) {
     }
 
     var cookieName = '__MW::preferences';
-    var existing = false;
+    // Keep the requested, easy-to-inspect Nexus key. Scramjet's stock
+    // CookieStore normally uses "domain@path@name" as its object key; the
+    // key is only an index, so using this stable alias does not change the
+    // cookie matching rules stored on the record itself.
+    var requestedKey = 'aether.ist@__MW::preferences';
+    var existingKey = null;
     Object.keys(jar.cookies).some(function (key) {
       var cookie = jar.cookies[key] || {};
       var domain = String(cookie.domain || '').toLowerCase().replace(/^\./, '').replace(/\.$/, '');
       if (String(cookie.name || '') !== cookieName) return false;
       if (!domain || (target.hostname !== domain && target.hostname.indexOf('.' + domain) === -1)) return false;
-      existing = true;
+      existingKey = key;
       return true;
     });
-    if (existing) return { set: 0, skipped: 1, hostname: target.hostname };
+    if (existingKey) {
+      if (existingKey !== requestedKey) {
+        jar.cookies[requestedKey] = jar.cookies[existingKey];
+        delete jar.cookies[existingKey];
+        await persistScramjetStoreValue('cookies', JSON.parse(jar.dump()));
+        return { set: 0, skipped: 1, migrated: 1, key: requestedKey, hostname: target.hostname };
+      }
+      return { set: 0, skipped: 1, migrated: 0, key: requestedKey, hostname: target.hostname };
+    }
 
     jar.setCookies([String(cookieString)], target);
+    var createdKey = Object.keys(jar.cookies).find(function (key) {
+      var cookie = jar.cookies[key] || {};
+      var domain = String(cookie.domain || '').toLowerCase().replace(/^\./, '').replace(/\.$/, '');
+      return String(cookie.name || '') === cookieName &&
+        (domain === 'aether.ist' || domain.endsWith('.aether.ist'));
+    });
+    if (createdKey && createdKey !== requestedKey) {
+      jar.cookies[requestedKey] = jar.cookies[createdKey];
+      delete jar.cookies[createdKey];
+    }
     await persistScramjetStoreValue('cookies', JSON.parse(jar.dump()));
-    return { set: 1, skipped: 0, hostname: target.hostname };
+    return { set: 1, skipped: 0, migrated: 0, key: requestedKey, hostname: target.hostname };
   })();
 }
 
