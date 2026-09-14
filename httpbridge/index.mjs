@@ -33,6 +33,23 @@ function headerObject(headers) {
   return headers instanceof Headers ? Object.fromEntries(headers.entries()) : { ...(headers || {}) };
 }
 
+function headerValue(headers, name) {
+  const wanted = String(name || '').toLowerCase();
+  const key = Object.keys(headers || {}).find((entry) => entry.toLowerCase() === wanted);
+  return key ? String(headers[key] || '') : '';
+}
+
+function requestLooksLikeSse(remote, headers) {
+  if (/text\/event-stream/i.test(headerValue(headers, 'accept'))) return true;
+  try {
+    const url = remote instanceof URL ? remote : new URL(String(remote || ''));
+    const pathAndQuery = `${url.pathname} ${url.search}`;
+    return /(?:^|[\/_-])(?:sse|events?|event-stream|subscribe|subscriptions)(?:[\/_?&=-]|$)/i.test(pathAndQuery);
+  } catch (_) {
+    return false;
+  }
+}
+
 let bridgeSocketSequence = 0;
 // A network that silently drops SSE can leave fetch() pending indefinitely.
 // Keep the probe short enough to fail over, while allowing a normal Koyeb
@@ -181,10 +198,10 @@ async function readEvents(response, onEvent, signal, state) {
 }
 
 export default class HttpBridgeTransport {
-  constructor(options, websocketBase, pollBase, websocketMode) {
+  constructor(options, websocketBase, pollBase, websocketMode, sseReplacementBase, sseReplacement) {
     const config = options && typeof options === 'object'
       ? options
-      : { base: options, websocketBase, pollBase, websocketMode };
+      : { base: options, websocketBase, pollBase, websocketMode, sseReplacementBase, sseReplacement };
     this.base = String(config?.base || '').replace(/\/+$/, '');
     this.websocketBase = String(config?.websocketBase || this.base).replace(/\/+$/, '');
     this.pollBase = String(config?.pollBase || '').replace(/\/+$/, '');
@@ -304,7 +321,7 @@ export default class HttpBridgeTransport {
     });
   }
 
-  async request(remote, method, body, headers, signal) {
+  async request(remote, method, body, headers, signal, requestOptions = {}) {
     const bytes = await toBytes(body);
     const requestHeaders = headerObject(headers);
     // Keep byte ranges aligned with the representation returned by the
@@ -323,8 +340,19 @@ export default class HttpBridgeTransport {
       }
       requestHeaders['accept-encoding'] = 'identity';
     }
-    bridgeLog('HTTP request start', { method, url: safeUrl(remote.href), bodyBytes: bytes.length, headerCount: Object.keys(requestHeaders).length, range: hasRange });
-    const requestBase = this.sseReplacement ? this.sseReplacementBase : this.base;
+    const useSseReplacement = requestOptions.sseReplacement == null
+      ? this.sseReplacement && requestLooksLikeSse(remote, requestHeaders)
+      : requestOptions.sseReplacement === true;
+    const requestBase = useSseReplacement && this.sseReplacementBase ? this.sseReplacementBase : this.base;
+    bridgeLog('HTTP request start', {
+      method,
+      url: safeUrl(remote.href),
+      bodyBytes: bytes.length,
+      headerCount: Object.keys(requestHeaders).length,
+      range: hasRange,
+      sseReplacement: useSseReplacement,
+      requestBase: safeUrl(requestBase),
+    });
     const response = await fetch(`${requestBase}/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -333,7 +361,7 @@ export default class HttpBridgeTransport {
         method,
         headers: requestHeaders,
         body: bytes.length ? toBase64(bytes) : '',
-        sseReplacement: this.sseReplacement,
+        sseReplacement: useSseReplacement,
       }),
       // Keep a ranged media request from being satisfied by a stale cached
       // bridge response when a player asks for a different byte interval.
@@ -341,7 +369,7 @@ export default class HttpBridgeTransport {
       signal,
     });
     const result = await response.json();
-    if (this.sseReplacement && result?.kind === 'sse-replacement') {
+    if (useSseReplacement && result?.kind === 'sse-replacement') {
       const replacementHeaders = { ...(result.headers || {}) };
       const contentTypeKey = Object.keys(replacementHeaders).find((name) => name.toLowerCase() === 'content-type');
       if (!contentTypeKey) replacementHeaders['content-type'] = result.contentType || 'text/event-stream; charset=utf-8';

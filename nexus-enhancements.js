@@ -183,6 +183,7 @@
       '<div class="nexus-health" id="nexus-health"><span></span><div><b>Ready</b><small>Waiting for page activity</small></div></div>' +
       '<div class="nexus-diagnostic-grid">' +
         '<article><span>Page transport</span><strong id="nexus-diag-http">—</strong></article>' +
+        '<article><span>SSE resources</span><strong id="nexus-diag-sse">Disabled</strong></article>' +
         '<article><span>WebSockets</span><strong id="nexus-diag-ws">Idle</strong></article>' +
         '<article><span>WebRTC media</span><strong id="nexus-diag-webrtc">Not used</strong></article>' +
         '<article><span>ICE path</span><strong id="nexus-diag-ice">—</strong></article>' +
@@ -200,6 +201,11 @@
           '<summary><span>Transport</span><b id="nexus-diag-transport-count">0</b></summary>' +
           '<div class="nexus-timeline-head"><span>Route and connection changes</span></div>' +
           '<div id="nexus-transport-timeline" class="nexus-timeline"><div class="nexus-empty">No transport changes yet.</div></div>' +
+        '</details>' +
+        '<details class="nexus-diagnostics-section nexus-websocket-traffic-section">' +
+          '<summary><span>WebSocket traffic</span><b id="nexus-diag-ws-traffic-count">0</b></summary>' +
+          '<div class="nexus-timeline-head"><span>Payloads · opt-in capture</span><button id="nexus-clear-websocket-traffic">Clear</button></div>' +
+          '<div id="nexus-websocket-traffic-timeline" class="nexus-timeline nexus-websocket-traffic-timeline"><div class="nexus-empty">Enable WebSocket payload diagnostics in Advanced settings.</div></div>' +
         '</details>' +
         '<details class="nexus-diagnostics-section nexus-webrtc-section" open>' +
           '<summary><span>WebRTC detail</span><b id="nexus-diag-webrtc-count">0</b></summary>' +
@@ -288,6 +294,12 @@
       emitStatus(event.target.checked ? 'Shield enabled' : 'Shield disabled');
     });
     document.getElementById('nexus-copy-diagnostics').onclick = copyDiagnosticReport;
+    var clearWebSocketTraffic = document.getElementById('nexus-clear-websocket-traffic');
+    if (clearWebSocketTraffic) clearWebSocketTraffic.onclick = function () {
+      diagnosticStateFor(api.getActiveTab()).websocketTraffic.length = 0;
+      renderDiagnostics();
+      emitStatus('WebSocket traffic cleared');
+    };
     menu.addEventListener('click', handleMenuAction);
     document.addEventListener('click', function (event) {
       if (!event.target.closest('#nexus-ad-popover') && !event.target.closest('#nexus-ad-button')) adPopover.classList.remove('open');
@@ -653,7 +665,8 @@
     return {
       diagnostics: [],
       webrtcEvents: [],
-      stats: { completed: 0, failed: 0, latencyTotal: 0, lastStatus: '—', websocket: 'Idle', pageTransport: '', websocketTransport: '', pageTransportAt: 0, websocketTransportAt: 0 },
+      websocketTraffic: [],
+      stats: { completed: 0, failed: 0, latencyTotal: 0, lastStatus: '—', websocket: 'Idle', pageTransport: '', websocketTransport: '', pageTransportAt: 0, websocketTransportAt: 0, sseReplacement: 'Disabled', sseReplacementAt: 0, sseReplacementRequests: 0, sseReplacementPolls: 0, sseReplacementBytes: 0 },
       requestStarts: Object.create(null),
       webrtc: createWebRtcState(),
     };
@@ -1218,6 +1231,10 @@
       diagnosticState.webrtcEvents.unshift(item);
       if (diagnosticState.webrtcEvents.length > 120) diagnosticState.webrtcEvents.length = 120;
     }
+    if (/websocket\.frame\.(?:inbound|outbound)/i.test(item.event) || /websocket payload/i.test(item.source)) {
+      diagnosticState.websocketTraffic.unshift(item);
+      if (diagnosticState.websocketTraffic.length > 120) diagnosticState.websocketTraffic.length = 120;
+    }
     var details = item.details || {};
     updateWebRtcState(diagnosticState, item);
     var eventName = item.event.toLowerCase();
@@ -1232,6 +1249,19 @@
       if (!value || item.at < requestStats.websocketTransportAt) return;
       requestStats.websocketTransport = value;
       requestStats.websocketTransportAt = item.at;
+    }
+    if (/sse replacement/.test(canonicalEvent)) {
+      requestStats.sseReplacementAt = Math.max(Number(requestStats.sseReplacementAt) || 0, item.at);
+      if (/request selected|stream started/.test(canonicalEvent)) {
+        requestStats.sseReplacement = 'Active · HTTP polling';
+        if (/request selected/.test(canonicalEvent)) requestStats.sseReplacementRequests += 1;
+      } else if (/poll completed/.test(canonicalEvent)) {
+        requestStats.sseReplacement = details.done ? 'Complete · HTTP polling' : 'Active · HTTP polling';
+        requestStats.sseReplacementPolls += 1;
+        requestStats.sseReplacementBytes += Number(details.bytes) || 0;
+      } else if (/failed|error|aborted|timeout/.test(canonicalEvent)) {
+        requestStats.sseReplacement = 'Failed';
+      }
     }
     if (canonicalEvent.indexOf('request start') >= 0) requestStarts[requestKey] = item.at;
     if (canonicalEvent.indexOf('transport ready') >= 0) {
@@ -1305,7 +1335,11 @@
   function isTransportDiagnostic(item) {
     var event = String(item && item.event || '').toLowerCase().replace(/[._-]+/g, ' ');
     var source = String(item && item.source || '').toLowerCase();
+    // Payload frames have their own high-volume timeline. Keep them out of
+    // the compact transport-change list so connection changes remain useful.
+    if (/websocket frame/.test(event) || /websocket payload/.test(source)) return false;
     if (/transport changed|transport ready|transport route|transport active|transport negotiation|transport unavailable|startup phase|service worker (?:registration|active|control)/.test(event)) return true;
+    if (/sse replacement|sse proxy/.test(event)) return true;
     if (/websocket|socket|event stream/.test(event)) return true;
     if (/webrtc|ice candidate|peer connection/.test(event) || /webrtc/.test(source)) return true;
     if (/^(?:constructed|init|meta)\b/.test(event)) return true;
@@ -1323,7 +1357,13 @@
       var details = item.details || {};
       var event = String(item.event || '').toLowerCase();
       var supporting;
-      if (/webrtc|ice candidate|peer connection/.test(event)) {
+      if (/sse replacement|sse proxy/.test(event)) {
+        if (/request selected/.test(event)) supporting = 'SSE response selected · delivered through HTTP long polling';
+        else if (/poll completed/.test(event)) supporting = [details.state || (details.done ? 'done' : 'waiting'), details.chunks == null ? '' : details.chunks + ' chunks', details.bytes == null ? '' : details.bytes + ' B'].filter(Boolean).join(' · ');
+        else if (/stream started/.test(event)) supporting = 'HTTP polling stream started' + (details.endpoint ? ' · ' + shortUrl(details.endpoint) : '');
+        else if (/failed|error|timeout/.test(event)) supporting = details.error || details.message || 'SSE replacement failed';
+        else supporting = details.reason || item.source;
+      } else if (/webrtc|ice candidate|peer connection/.test(event)) {
         var candidate = details.candidate || {};
         var pair = details.selectedPair || {};
         var local = pair.localCandidate || {};
@@ -1343,6 +1383,31 @@
     }).join('');
   }
 
+  function renderWebSocketTraffic(element, items, emptyText) {
+    if (!element) return;
+    if (!items.length) {
+      element.innerHTML = '<div class="nexus-empty">' + escapeHtml(emptyText) + '</div>';
+      return;
+    }
+    element.innerHTML = items.slice(0, 120).map(function (item) {
+      var details = item.details || {};
+      var direction = String(details.direction || 'lifecycle').toLowerCase();
+      var frameClass = direction === 'outbound' ? 'websocket-frame-outbound' : (direction === 'inbound' ? 'websocket-frame-inbound' : 'websocket-frame-lifecycle');
+      var label = direction === 'outbound' ? '→ outbound' : (direction === 'inbound' ? '← inbound' : 'lifecycle');
+      var content = '';
+      if (item.event === 'websocket.open') content = 'opened' + (details.protocol ? '\nprotocol: ' + details.protocol : '');
+      else if (item.event === 'websocket.close') content = 'closed ' + (details.code == null ? '—' : details.code) + (details.reason ? '\n' + details.reason : '');
+      else if (item.event === 'websocket.error') content = 'transport error';
+      else if (details.encoding === 'text') content = details.payload == null ? '' : String(details.payload);
+      else if (details.encoding === 'base64') content = details.payloadBase64 ? '[base64]\n' + details.payloadBase64 : '[binary payload not captured]';
+      else if (details.payloadAvailable === false) content = '[payload unavailable]';
+      else content = '[no frame payload]';
+      if (details.truncated) content += '\n… truncated after ' + (details.capturedBytes || 0) + ' of ' + (details.bytes || 0) + ' bytes';
+      var metadata = [shortUrl(details.url || ''), (details.bytes == null ? '—' : details.bytes + ' B'), details.socketId || ''].filter(Boolean).join(' · ');
+      return '<article class="' + escapeHtml(item.level) + ' ' + frameClass + '"><i></i><div><strong>' + escapeHtml(label + ' · ' + (details.type || readableEvent(item.event))) + '</strong><small>' + escapeHtml(metadata) + '</small><pre>' + escapeHtml(content) + '</pre></div><time>' + new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '</time></article>';
+    }).join('');
+  }
+
   function renderDiagnostics() {
     var activeTab = api.getActiveTab();
     var diagnosticState = diagnosticStateFor(activeTab);
@@ -1351,9 +1416,12 @@
     var rtc = diagnosticState.webrtc;
     var requestDiagnostics = diagnostics.filter(function (item) { return !isTransportDiagnostic(item); });
     var transportDiagnostics = diagnostics.filter(isTransportDiagnostic);
+    var websocketTraffic = diagnosticState.websocketTraffic || [];
     var state = api.getTransportState();
     var pageTransport = requestStats.pageTransport || (state.httpBridge ? (state.webSocketsOnly ? (state.wispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)') : 'HTTP bridge') : 'Wisp');
     var wsTransport = requestStats.websocketTransport || (state.longPollWebSockets ? 'HTTP long polling' : (state.httpBridge ? (state.sseWebSockets ? 'SSE bridge' : 'HTTP bridge') : 'Wisp'));
+    var sseReplacement = requestStats.sseReplacement;
+    if (state.sseReplacement && sseReplacement === 'Disabled') sseReplacement = 'Enabled · waiting';
     var compactTransport = compactTransportLabel(pageTransport, wsTransport);
     var tabLabelEl = document.getElementById('nexus-diag-tab');
     if (tabLabelEl) tabLabelEl.textContent = activeTab ? (activeTab.title || shortUrl(activeTab.url) || 'New tab') : 'Current tab';
@@ -1367,6 +1435,7 @@
     var settingsTransport = document.getElementById('nexus-settings-transport');
     if (settingsTransport) settingsTransport.textContent = 'Pages: ' + pageTransport + ' · WebSockets: ' + wsTransport;
     var http = document.getElementById('nexus-diag-http'); if (http) http.textContent = pageTransport;
+    var sse = document.getElementById('nexus-diag-sse'); if (sse) sse.textContent = sseReplacement;
     var ws = document.getElementById('nexus-diag-ws'); if (ws) ws.textContent = requestStats.websocket === 'Idle' ? wsTransport : wsTransport + ' · ' + requestStats.websocket;
     var rtcStateLabel = webRtcStatusLabel(rtc);
     var rtcStatus = 'Monitor starting';
@@ -1394,6 +1463,7 @@
     var failed = document.getElementById('nexus-diag-failed'); if (failed) failed.textContent = String(requestStats.failed);
     var requestCount = document.getElementById('nexus-diag-request-count'); if (requestCount) requestCount.textContent = String(requestDiagnostics.length);
     var transportCount = document.getElementById('nexus-diag-transport-count'); if (transportCount) transportCount.textContent = String(transportDiagnostics.length);
+    var websocketTrafficCount = document.getElementById('nexus-diag-ws-traffic-count'); if (websocketTrafficCount) websocketTrafficCount.textContent = String(websocketTraffic.length);
     var rtcCount = document.getElementById('nexus-diag-webrtc-count'); if (rtcCount) rtcCount.textContent = String(transportDiagnostics.filter(function (item) { return /webrtc|ice candidate|peer connection/i.test(String(item.event || '') + ' ' + String(item.source || '')); }).length);
     var rtcSummary = document.getElementById('nexus-webrtc-summary');
     if (rtcSummary) {
@@ -1455,14 +1525,16 @@
     }
     var timeline = document.getElementById('nexus-diagnostic-timeline');
     var transportTimeline = document.getElementById('nexus-transport-timeline');
+    var websocketTrafficTimeline = document.getElementById('nexus-websocket-traffic-timeline');
     renderDiagnosticTimeline(timeline, requestDiagnostics, 'No request activity yet.');
     renderDiagnosticTimeline(transportTimeline, transportDiagnostics, 'No transport changes yet.');
+    renderWebSocketTraffic(websocketTrafficTimeline, websocketTraffic, 'Enable WebSocket payload diagnostics in Advanced settings.');
   }
 
   function copyDiagnosticReport() {
     var diagnosticState = diagnosticStateFor(api.getActiveTab());
     var report = {
-      reportVersion: 5,
+      reportVersion: 6,
       generatedAt: new Date().toISOString(),
       page: api.getActiveTab() ? api.getActiveTab().url : '',
       transport: api.getTransportState(),
@@ -1470,6 +1542,7 @@
       webrtc: webRtcReport(diagnosticState.webrtc),
       webrtcPrevention: webRtcPreventionReport(diagnosticState.webrtc),
       webrtcEvents: diagnosticState.webrtcEvents.slice(0, 120),
+      websocketTraffic: diagnosticState.websocketTraffic.slice(0, 120),
       events: diagnosticState.diagnostics.slice(0, 160),
     };
     var text = JSON.stringify(report, null, 2);

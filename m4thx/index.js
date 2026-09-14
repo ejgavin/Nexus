@@ -26,6 +26,113 @@
     try { if (a?.getItem('nexus-scramjet-logs') !== '1') return; } catch (_) { return; }
     console.debug(...args);
   }
+  // Optional WebSocket frame inspection. This is separate from the normal
+  // Scramjet logger because frames may contain private text or binary state.
+  // Capture is bounded so a busy game socket cannot exhaust the tab.
+  const NEXUS_WS_PAYLOAD_MAX_BYTES = 128 * 1024;
+  let nexusMuxPayloadChannel = null;
+  let nexusMuxSocketSequence = 0;
+  function nexusMuxPayloadLogsEnabled() {
+    try {
+      return globalThis.__nexusWebSocketPayloadLogs === true ||
+        a?.getItem('nexus-websocket-payload-logs') === '1';
+    } catch (_) { return globalThis.__nexusWebSocketPayloadLogs === true; }
+  }
+  function nexusMuxPayloadChannelFor() {
+    if (nexusMuxPayloadChannel) return nexusMuxPayloadChannel;
+    try {
+      if (!('BroadcastChannel' in globalThis)) return null;
+      nexusMuxPayloadChannel = new globalThis.BroadcastChannel('nexus-diagnostics');
+      return nexusMuxPayloadChannel;
+    } catch (_) { return null; }
+  }
+  function nexusMuxBytes(value) {
+    if (typeof value === 'string') {
+      try { return new TextEncoder().encode(value); } catch (_) { return new Uint8Array(0); }
+    }
+    if (value instanceof ArrayBuffer) return new Uint8Array(value);
+    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    return null;
+  }
+  function nexusMuxBase64(bytes) {
+    try {
+      let binary = '';
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        const part = bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length));
+        binary += String.fromCharCode.apply(null, part);
+      }
+      return globalThis.btoa(binary);
+    } catch (_) { return ''; }
+  }
+  function nexusMuxPayloadDetails(value, forcedType) {
+    if (typeof value === 'string') {
+      let bytes = null;
+      try { bytes = new TextEncoder().encode(value); } catch (_) { bytes = new Uint8Array(0); }
+      const totalBytes = bytes.byteLength;
+      const captured = totalBytes > NEXUS_WS_PAYLOAD_MAX_BYTES ? bytes.subarray(0, NEXUS_WS_PAYLOAD_MAX_BYTES) : bytes;
+      let text = value;
+      let truncated = false;
+      if (totalBytes > NEXUS_WS_PAYLOAD_MAX_BYTES) {
+        truncated = true;
+        try { text = new TextDecoder().decode(captured); } catch (_) { text = value.slice(0, NEXUS_WS_PAYLOAD_MAX_BYTES); }
+      }
+      return {
+        type: forcedType || 'string', encoding: 'text', bytes: totalBytes,
+        capturedBytes: captured.byteLength, truncated: truncated, payload: text,
+      };
+    }
+    if (typeof Blob !== 'undefined' && value instanceof Blob) {
+      return {
+        type: forcedType || 'Blob', encoding: 'binary', bytes: Number(value.size) || 0,
+        capturedBytes: 0, truncated: (Number(value.size) || 0) > NEXUS_WS_PAYLOAD_MAX_BYTES,
+        payloadAvailable: false, mimeType: value.type || '',
+        note: 'Blob bytes are being read asynchronously',
+      };
+    }
+    const bytes = nexusMuxBytes(value);
+    if (bytes) {
+      const totalBytes = bytes.byteLength;
+      const captured = totalBytes > NEXUS_WS_PAYLOAD_MAX_BYTES ? bytes.subarray(0, NEXUS_WS_PAYLOAD_MAX_BYTES) : bytes;
+      return {
+        type: forcedType || (value instanceof ArrayBuffer ? 'ArrayBuffer' : 'ArrayBufferView'),
+        encoding: 'base64', bytes: totalBytes, capturedBytes: captured.byteLength,
+        truncated: totalBytes > NEXUS_WS_PAYLOAD_MAX_BYTES, payloadBase64: nexusMuxBase64(captured),
+      };
+    }
+    return { type: forcedType || typeof value, encoding: 'unknown', bytes: 0, capturedBytes: 0, truncated: false, payloadAvailable: false };
+  }
+  function nexusMuxPayloadDiagnostic(event, details, value) {
+    if (!nexusMuxPayloadLogsEnabled()) return;
+    const channel = nexusMuxPayloadChannelFor();
+    if (!channel) return;
+    const publish = (payloadDetails) => {
+      try {
+        channel.postMessage({
+          type: 'nexus-diagnostic', source: 'WebSocket payload', event: event,
+          level: event === 'websocket.error' ? 'error' : 'info', at: Date.now(),
+          details: { ...(details || {}), ...(payloadDetails || {}) },
+        });
+      } catch (_) {}
+    };
+    if (typeof Blob !== 'undefined' && value instanceof Blob) {
+      // Reading a Blob must never affect the site's send/message path. Older
+      // contexts may not expose Blob.arrayBuffer(), and some shims can throw
+      // synchronously, so fall back to metadata without rethrowing.
+      try {
+        if (typeof value.arrayBuffer !== 'function') {
+          publish(nexusMuxPayloadDetails(value));
+          return;
+        }
+        Promise.resolve(value.arrayBuffer()).then((buffer) => publish(nexusMuxPayloadDetails(buffer, 'Blob')),
+          () => publish({ ...nexusMuxPayloadDetails(value), payloadAvailable: false, note: 'Blob bytes could not be read' }));
+        return;
+      } catch (_) {
+        publish({ ...nexusMuxPayloadDetails(value), payloadAvailable: false, note: 'Blob bytes could not be read' });
+        return;
+      }
+    }
+    publish(nexusMuxPayloadDetails(value));
+  }
   // Keep SharedWorker owners alive for as long as their transferred ports are
   // in use. Some browser profiles garbage-collect the SharedWorker object
   // after its port is handed to the service worker, leaving a perfectly valid
@@ -182,38 +289,59 @@
   class u extends EventTarget {
     constructor(e, t = [], r, a) {
       (super(), (this.protocols = t), (this.readyState = n.CONNECTING), (this.url = e.toString()), (this.protocols = t));
+      this._socketId = 'site-ws-' + Date.now() + '-' + (++nexusMuxSocketSequence);
       this._messageCount = 0;
+      this._sendCount = 0;
       nexusMuxLog('websocket request handed to selected transport', {
+        socketId: this._socketId,
         url: this.url,
         protocols: t,
         browserWebSocketOpened: false,
       });
       const o = (e) => {
           ((this.protocols = e), (this.readyState = n.OPEN));
-          nexusMuxLog('websocket transport opened', { url: this.url, protocol: e || '' });
+          nexusMuxLog('websocket transport opened', { socketId: this._socketId, url: this.url, protocol: e || '' });
+          nexusMuxPayloadDiagnostic('websocket.open', {
+            socketId: this._socketId, pageUrl: globalThis.__nexusActivePageUrl || '', url: this.url,
+            direction: 'lifecycle', protocol: e || '', transport: 'BareMux selected transport',
+          });
           const t = new Event('open');
           this.dispatchEvent(t);
         },
         s = async (e) => {
           this._messageCount += 1;
           nexusMuxLog('websocket transport message', {
+            socketId: this._socketId,
             url: this.url,
             sequence: this._messageCount,
             type: e instanceof ArrayBuffer ? 'ArrayBuffer' : typeof e,
             bytes: typeof e === 'string' ? new TextEncoder().encode(e).byteLength : e?.byteLength ?? e?.size ?? 0,
           });
+          nexusMuxPayloadDiagnostic('websocket.frame.inbound', {
+            socketId: this._socketId, pageUrl: globalThis.__nexusActivePageUrl || '', url: this.url,
+            direction: 'inbound', sequence: this._messageCount,
+            transport: 'BareMux selected transport',
+          }, e);
           const t = new MessageEvent('message', { data: e });
           this.dispatchEvent(t);
         },
         c = (e, t) => {
           this.readyState = n.CLOSED;
-          nexusMuxLog('websocket transport closed', { url: this.url, code: e, reason: t || '', messages: this._messageCount });
+          nexusMuxLog('websocket transport closed', { socketId: this._socketId, url: this.url, code: e, reason: t || '', messages: this._messageCount });
+          nexusMuxPayloadDiagnostic('websocket.close', {
+            socketId: this._socketId, pageUrl: globalThis.__nexusActivePageUrl || '', url: this.url,
+            direction: 'lifecycle', code: e, reason: t || '', messages: this._messageCount,
+          });
           const r = new CloseEvent('close', { code: e, reason: t });
           this.dispatchEvent(r);
         },
         i = () => {
           this.readyState = n.CLOSED;
-          nexusMuxLog('websocket transport error', { url: this.url });
+          nexusMuxLog('websocket transport error', { socketId: this._socketId, url: this.url });
+          nexusMuxPayloadDiagnostic('websocket.error', {
+            socketId: this._socketId, pageUrl: globalThis.__nexusActivePageUrl || '', url: this.url,
+            direction: 'lifecycle', transport: 'BareMux selected transport',
+          });
           const e = new Event('error');
           this.dispatchEvent(e);
         };
@@ -234,16 +362,22 @@
     send(...e) {
       if (this.readyState === n.CONNECTING) throw new DOMException("Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.");
       let t = e[0];
+      this._sendCount += 1;
       nexusMuxLog('websocket send handed to selected transport', {
+        socketId: this._socketId,
         url: this.url,
         type: typeof t,
         bytes: typeof t === 'string' ? new TextEncoder().encode(t).byteLength : t?.byteLength ?? t?.size ?? 0,
       });
+      nexusMuxPayloadDiagnostic('websocket.frame.outbound', {
+        socketId: this._socketId, pageUrl: globalThis.__nexusActivePageUrl || '', url: this.url,
+        direction: 'outbound', sequence: this._sendCount, transport: 'BareMux selected transport',
+      }, t);
       (t.buffer && (t = t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength)),
         s.call(this.channel.port1, { type: 'data', data: t }, t instanceof ArrayBuffer ? [t] : []));
     }
     close(e, t) {
-      nexusMuxLog('websocket close handed to selected transport', { url: this.url, code: e, reason: t || '' });
+      nexusMuxLog('websocket close handed to selected transport', { socketId: this._socketId, url: this.url, code: e, reason: t || '' });
       s.call(this.channel.port1, { type: 'close', closeCode: e, closeReason: t });
     }
   }

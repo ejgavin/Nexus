@@ -149,6 +149,11 @@
 .nexus-timeline strong{color:#a9bedc;font-size:9.5px;font-weight:650}
 .nexus-timeline small{color:#506a91;font-size:8px}
 .nexus-timeline time{color:#405a80;font-size:7.5px;margin-top:3px}
+.nexus-websocket-traffic-timeline article>div{min-width:0}
+.nexus-websocket-traffic-timeline pre{box-sizing:border-box;margin:5px 0 0;padding:7px 8px;border:1px solid rgba(90,150,255,.12);border-radius:6px;background:rgba(3,10,23,.62);color:#9db9df;font:8px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:150px;overflow:auto;scrollbar-width:thin;scrollbar-color:#233b63 transparent}
+.nexus-websocket-traffic-timeline article.websocket-frame-outbound>i{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.08)}
+.nexus-websocket-traffic-timeline article.websocket-frame-inbound>i{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.08)}
+.nexus-websocket-traffic-timeline article.websocket-frame-lifecycle>i{background:#60a5fa}
 .nexus-webrtc-summary{padding:9px 11px;border-top:1px solid rgba(90,150,255,.14);color:#7895bd;font-size:9.5px;line-height:1.45;white-space:normal}
 .nexus-webrtc-details{box-sizing:border-box;margin:0;padding:9px 11px 12px;border-top:1px solid rgba(90,150,255,.09);color:#7291bc;font:8px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow:auto;max-height:245px;scrollbar-width:thin;scrollbar-color:#233b63 transparent}
 .nexus-webrtc-prevention-status{margin:0 11px;padding:8px 9px;border:1px solid rgba(96,165,250,.2);border-radius:7px;background:rgba(59,126,246,.08);color:#a9c9f7;font-size:10px;font-weight:800;line-height:1.25}

@@ -3,8 +3,8 @@
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
 import WispTransport from '../e7px/index.mjs';
-import BareTransport from '../baremod/index.mjs?build=nexus-v30';
-import HttpBridgeTransport from '../httpbridge/index.mjs?build=nexus-v30';
+import BareTransport from '../baremod/index.mjs?build=nexus-v34';
+import HttpBridgeTransport from '../httpbridge/index.mjs?build=nexus-v34';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -36,6 +36,23 @@ function responsePreview(response) {
     return bytes ? new TextDecoder().decode(bytes.subarray(0, 512)) : '';
   } catch (_) {
     return '';
+  }
+}
+
+function headerValue(headers, name) {
+  const wanted = String(name || '').toLowerCase();
+  const key = Object.keys(headers || {}).find((entry) => entry.toLowerCase() === wanted);
+  return key ? String(headers[key] || '') : '';
+}
+
+function requestLooksLikeSse(remote, headers) {
+  if (/text\/event-stream/i.test(headerValue(headers, 'accept'))) return true;
+  try {
+    const url = remote instanceof URL ? remote : new URL(String(remote || ''));
+    const pathAndQuery = `${url.pathname} ${url.search}`;
+    return /(?:^|[\/_-])(?:sse|events?|event-stream|subscribe|subscriptions)(?:[\/_?&=-]|$)/i.test(pathAndQuery);
+  } catch (_) {
+    return false;
   }
 }
 
@@ -209,7 +226,7 @@ export default class HybridTransport {
       ? Object.fromEntries(headers.entries())
       : { ...(headers || {}) };
 
-    const bridgeRequest = async (reason) => {
+    const bridgeRequest = async (reason, useSseReplacement = false) => {
       const controller = new AbortController();
       const abortBridge = () => controller.abort();
       let timeoutId;
@@ -219,13 +236,13 @@ export default class HybridTransport {
       }
       timeoutId = setTimeout(() => controller.abort(), this.bridgeTimeoutMs);
       try {
-        hybridLog('request.httpbridge.start', { requestId, reason, url: endpoint(remote.href) });
-        const response = await this.bridge.request(remote, method, requestBody, requestHeaders, controller.signal);
+        hybridLog('request.httpbridge.start', { requestId, reason, url: endpoint(remote.href), sseReplacement: useSseReplacement });
+        const response = await this.bridge.request(remote, method, requestBody, requestHeaders, controller.signal, { sseReplacement: useSseReplacement });
         // An SSE replacement returns a stream whose lifetime is the upstream
         // request, not the short bridge-open timeout used for normal replies.
         // Leave the caller's abort signal connected, but stop the setup timer
         // once the replacement stream has been handed to Scramjet.
-        if (this.sseReplacement && response?.body instanceof ReadableStream) clearTimeout(timeoutId);
+        if (useSseReplacement && response?.body instanceof ReadableStream) clearTimeout(timeoutId);
         hybridLog('request.httpbridge.complete', { requestId, status: response.status });
         this.markPageTransport('HTTP bridge', { requestId, status: response.status, reason });
         return response;
@@ -274,9 +291,10 @@ export default class HybridTransport {
       }
     };
 
-    if (this.sseReplacement) {
+    const useSseReplacementForRequest = this.sseReplacement && requestLooksLikeSse(remote, requestHeaders);
+    if (useSseReplacementForRequest) {
       try {
-        return await bridgeRequest('SSE replacement mode; page requests use HTTP polling');
+        return await bridgeRequest('SSE response selected; delivering through HTTP polling', true);
       } catch (error) {
         hybridWarn('request.sse-replacement.failed; using normal page fallback', { requestId, error: errorDetails(error) });
         // Keep the opt-in feature non-fatal if the replacement endpoint is
