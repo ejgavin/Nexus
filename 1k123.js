@@ -298,6 +298,18 @@ async function quietScramjetRetryWarnings(response, url) {
     var logGate = bundleLogsEnabled ? 'true' : 'false';
     var quiet = source;
 
+    // Some applications populate iframe.srcdoc with HTML that contains a
+    // malformed URL-like value. Scramjet's srcdoc rewriter currently lets
+    // that URL constructor exception escape, which aborts the native setter
+    // and leaves the proxied page partially initialized. Keep the original
+    // srcdoc when that optional rewrite cannot be completed.
+    var srcdocRewriteNeedle = '{fn:(e,t,r)=>(0,i.Qs)(e,r,{origin:new URL(t.origin.origin),base:new URL(t.origin.origin)},!0),srcdoc:["iframe"]}';
+    var srcdocRewriteSafe = '{fn:(e,t,r)=>{try{return(0,i.Qs)(e,r,{origin:new URL(t.origin.origin),base:new URL(t.origin.origin)},!0)}catch{return e}},srcdoc:["iframe"]}';
+    if (quiet.indexOf(srcdocRewriteNeedle) !== -1) {
+      quiet = quiet.replace(srcdocRewriteNeedle, srcdocRewriteSafe);
+      if (bundleLogsEnabled) L.log('guarded malformed iframe srcdoc rewriting');
+    }
+
     // TikTok sometimes emits JSON-LD in a script element without a reliable
     // type attribute after its HTML has passed through an upstream renderer.
     // Scramjet treats an untyped script as JavaScript, so a perfectly valid
@@ -1008,7 +1020,17 @@ self.addEventListener('fetch', function (event) {
       // intentionally left to the browser.
       if (event.request.mode === 'navigate') return;
       event.respondWith(
-        fetch(event.request).then(function (res) {
+        fetch(event.request).catch(function (firstError) {
+          // A profile can briefly have a stale or interrupted app-shell
+          // connection while the service worker is taking control. Retry
+          // once with a revalidation request before exposing a synthetic 502.
+          L.warn('app-shell fetch failed; retrying once', url.pathname, firstError);
+          return fetch(event.request.url, {
+            cache: 'reload',
+            credentials: 'same-origin',
+            redirect: 'follow'
+          });
+        }).then(function (res) {
           // Firefox refuses to let a service worker respondWith() a
           // navigation/document fetch event using a Response whose
           // `redirected` flag is true (e.g. because the underlying fetch()
