@@ -304,7 +304,7 @@ async function quietScramjetRetryWarnings(response, url) {
     // and leaves the proxied page partially initialized. Keep the original
     // srcdoc when that optional rewrite cannot be completed.
     var srcdocRewriteNeedle = '{fn:(e,t,r)=>(0,i.Qs)(e,r,{origin:new URL(t.origin.origin),base:new URL(t.origin.origin)},!0),srcdoc:["iframe"]}';
-    var srcdocRewriteSafe = '{fn:(e,t,r)=>{try{return(0,i.Qs)(e,r,{origin:new URL(t.origin.origin),base:new URL(t.origin.origin)},!0)}catch{return e}},srcdoc:["iframe"]}';
+    var srcdocRewriteSafe = '{fn:(e,t,r)=>{try{return(0,i.Qs)(e,r,{origin:new URL(t.origin.origin),base:new URL(t.origin.origin)},!0)}catch{try{let n=new URL(self.location.href);return(0,i.Qs)(e,r,{origin:n,base:n},!0)}catch{return e}}},srcdoc:["iframe"]}';
     if (quiet.indexOf(srcdocRewriteNeedle) !== -1) {
       quiet = quiet.replace(srcdocRewriteNeedle, srcdocRewriteSafe);
       if (bundleLogsEnabled) L.log('guarded malformed iframe srcdoc rewriting');
