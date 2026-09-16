@@ -241,6 +241,8 @@ var _pref = '/math/';
 var _legacyPref = '/afsd123k2/';
 var _hydrated = false;
 var _configPromise = null;
+var _configMessageGeneration = 0;
+var _malformedConfigDiscarded = false;
 
 var _adblockHostPattern = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.(com|co\.[a-z]{2})|googletagservices\.com|amazon-adsystem\.com|adsrvr\.org|adnxs\.com|criteo\.com|taboola\.com|outbrain\.com|pubmatic\.com|rubiconproject\.com|openx\.net|casalemedia\.com|33across\.com|sharethrough\.com|yieldmo\.com|moatads\.com|scorecardresearch\.com|quantserve\.com|adform\.net|zedo\.com|smaato\.net|smartadserver\.com|media\.net)$/i;
 var _adblockCompatibilityHost = /(^|\.)(youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|googleusercontent\.com|accounts\.google\.com|gstatic\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-us\.com|ibytedtos\.com|byteoversea\.com|muscdn\.com)$/i;
@@ -421,11 +423,12 @@ function delay(ms) {
 function configReady(c) {
   return !!(
     c &&
-    c.prefix &&
+    typeof c.prefix === 'string' &&
+    c.prefix.length > 0 &&
     c.files &&
-    c.files.wasm &&
-    c.files.all &&
-    c.files.sync
+    typeof c.files.wasm === 'string' && c.files.wasm.length > 0 &&
+    typeof c.files.all === 'string' && c.files.all.length > 0 &&
+    typeof c.files.sync === 'string' && c.files.sync.length > 0
   );
 }
 
@@ -463,6 +466,7 @@ async function hydrateFromIdb() {
   // especially while an old SharedWorker is being replaced. A short retry
   // loop made the first /math request fail even though the page recovered.
   for (var i = 0; i < 160; i++) {
+    var generationAtAttempt = _configMessageGeneration;
     try {
       await _engine.loadConfig();
       if (configReady(_engine.config)) {
@@ -471,6 +475,19 @@ async function hydrateFromIdb() {
         return true;
       }
     } catch (e) {
+      var errorText = e && e.message ? String(e.message) : String(e || '');
+      var malformed = !configReady(_engine && _engine.config) &&
+        /startsWith|prefix|files|codec|undefined/i.test(errorText);
+      if (malformed && !_malformedConfigDiscarded && generationAtAttempt === _configMessageGeneration) {
+        _malformedConfigDiscarded = true;
+        _engine.config = undefined;
+        try {
+          await discardMalformedScramjetConfig();
+          L.warn('hydrateFromIdb(): discarded malformed stale config; waiting for the current embed config');
+        } catch (discardError) {
+          L.warn('hydrateFromIdb(): could not discard malformed stale config', discardError);
+        }
+      }
       if (e && (e.name === 'NotFoundError' || (e.message && e.message.indexOf('object store') !== -1))) {
         // Stale "$scramjet" schema. Can't safely self-heal from here (see
         // note above) — this should have already been fixed by embed.html's
@@ -479,7 +496,7 @@ async function hydrateFromIdb() {
         // stale db after it ran. Bump NEXUS_IDB_SCHEMA in embed.html and
         // reload.
         L.err('hydrateFromIdb(): stale-schema NotFoundError — needs the page-side proactive wipe in embed.html, cannot self-heal from the SW', e.message);
-      } else if (e) {
+      } else if (e && !malformed) {
         L.warn('hydrateFromIdb(): loadConfig() attempt ' + (i + 1) + ' threw', e.message || e);
       }
     }
@@ -574,6 +591,47 @@ function persistScramjetStoreValue(storeName, value) {
       transaction.onabort = function () {
         try { db.close(); } catch (_) {}
         reject(transaction.error || new Error('writing Scramjet ' + storeName + ' was aborted'));
+      };
+    };
+  });
+}
+
+// A previous build can leave a partially-written config object in the
+// Scramjet store. Scramjet assigns that object globally before trying to load
+// the WASM file, so one missing path becomes an opaque "undefined.startsWith"
+// exception. Remove only the bad config record; cookies and the other stores
+// are left untouched. The current embed will write a fresh config through
+// engine.init().
+function discardMalformedScramjetConfig() {
+  return new Promise(function (resolve, reject) {
+    var request;
+    try { request = indexedDB.open('$scramjet', 1); }
+    catch (error) { reject(error); return; }
+    request.onerror = function () {
+      reject(request.error || new Error('opening Scramjet database failed'));
+    };
+    request.onsuccess = function () {
+      var db = request.result;
+      var transaction;
+      try {
+        transaction = db.transaction('config', 'readwrite');
+        transaction.objectStore('config').delete('config');
+      } catch (error) {
+        try { db.close(); } catch (_) {}
+        reject(error);
+        return;
+      }
+      transaction.oncomplete = function () {
+        try { db.close(); } catch (_) {}
+        resolve(true);
+      };
+      transaction.onerror = function () {
+        try { db.close(); } catch (_) {}
+        reject(transaction.error || new Error('discarding malformed Scramjet config failed'));
+      };
+      transaction.onabort = function () {
+        try { db.close(); } catch (_) {}
+        reject(transaction.error || new Error('discarding malformed Scramjet config was aborted'));
       };
     };
   });
@@ -1328,6 +1386,7 @@ self.addEventListener('message', function (msg) {
     return;
   }
   if (data.scramjet$type === 'loadConfig') {
+    _configMessageGeneration++;
     L.log('received loadConfig postMessage from a client', {
       sourceId: msg.source && msg.source.id ? msg.source.id : null,
       sourceUrl: msg.source && msg.source.url ? msg.source.url : null,
