@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="/nexus-enhancements.css?build=nexus-v42"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=nexus-v43"/>
   <script src="/config.js"></script>
   <script>
     // Keep this migration hook non-destructive. Unregistering a scoped worker
     // while another document is updating it can leave register() pending in
     // some browser profiles. The versioned registration path selects the
     // current worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'nexus-v42';
+    window.__nexusSwBuild = 'nexus-v43';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -25,7 +25,7 @@
     window.__nexusRootSwRegisterPromise = null;
     window.__nexusRootSwState = {
       status: 'starting',
-      script: '/1k123.js?build=nexus-v42',
+      script: '/1k123.js?build=nexus-v43',
       build: window.__nexusSwBuild,
       startedAt: Date.now(),
       registeredAt: 0,
@@ -38,6 +38,68 @@
       });
       try { window.postMessage({ type: 'nexus-root-sw-state', state: window.__nexusRootSwState }, '*'); } catch (_) {}
     };
+    function nexusRootWorkerIsCurrent(worker) {
+      if (!worker || !worker.scriptURL) return false;
+      try {
+        var parsed = new URL(worker.scriptURL);
+        return parsed.pathname === '/1k123.js' &&
+          new URLSearchParams(parsed.search).get('build') === window.__nexusSwBuild;
+      } catch (_) { return false; }
+    }
+    function nexusWaitForCurrentRootWorker(registration, timeoutMs) {
+      return new Promise(function (resolve, reject) {
+        var settled = false;
+        var timer = null;
+        var poll = null;
+        var updateStarted = false;
+        function cleanup() {
+          if (timer) clearTimeout(timer);
+          if (poll) clearTimeout(poll);
+          navigator.serviceWorker.removeEventListener('controllerchange', inspect);
+        }
+        function finish(error) {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          if (error) reject(error); else resolve(registration);
+        }
+        function inspect() {
+          if (settled) return;
+          var active = registration && registration.active;
+          var controller = navigator.serviceWorker.controller;
+          if (nexusRootWorkerIsCurrent(active) && nexusRootWorkerIsCurrent(controller)) {
+            finish();
+            return;
+          }
+          if (!nexusRootWorkerIsCurrent(active)) {
+            window.__nexusRootSwReport('updating-stale-worker', {
+              active: active && active.scriptURL || null,
+              installing: registration && registration.installing ? registration.installing.scriptURL : null,
+              controller: controller && controller.scriptURL || null,
+            });
+            if (!updateStarted && registration && typeof registration.update === 'function') {
+              updateStarted = true;
+              Promise.resolve(registration.update()).catch(function () {});
+            }
+          }
+          poll = setTimeout(inspect, 100);
+        }
+        navigator.serviceWorker.addEventListener('controllerchange', inspect);
+        timer = setTimeout(function () {
+          var error = new Error('current service worker did not take control within ' + timeoutMs + 'ms');
+          error.name = 'NexusTimeoutError';
+          window.__nexusRootSwReport('stale-worker-timeout', {
+            active: registration && registration.active ? registration.active.scriptURL : null,
+            installing: registration && registration.installing ? registration.installing.scriptURL : null,
+            waiting: registration && registration.waiting ? registration.waiting.scriptURL : null,
+            controller: navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
+            message: error.message,
+          });
+          finish(error);
+        }, timeoutMs);
+        inspect();
+      });
+    }
     window.__nexusEnsureRootSwRegistration = function () {
       if (window.__nexusRootSwRegisterPromise) return window.__nexusRootSwRegisterPromise;
       if (!('serviceWorker' in navigator)) {
@@ -45,7 +107,7 @@
         return Promise.reject(new Error('service workers are unavailable'));
       }
       window.__nexusRootSwReport('starting', {
-        script: '/1k123.js?build=nexus-v42',
+        script: '/1k123.js?build=nexus-v43',
         build: window.__nexusSwBuild,
         startedAt: Date.now(),
         error: ''
@@ -53,19 +115,22 @@
       try {
         // The build query is intentional: it moves profiles off the retired
         // custom-route worker instead of accepting that worker as current.
-        window.__nexusRootSwRegisterPromise = navigator.serviceWorker.register('/1k123.js?build=nexus-v42', {
+        window.__nexusRootSwRegisterPromise = navigator.serviceWorker.register('/1k123.js?build=nexus-v43', {
           updateViaCache: 'none',
           scope: '/',
         }).then(function (registration) {
-          try { sessionStorage.removeItem('nexus-root-sw-recovery-' + window.__nexusSwBuild); } catch (_) {}
-          window.__nexusRootSwReport('registered', {
-            registeredAt: Date.now(),
-            scope: registration && registration.scope || '/',
-            active: registration && registration.active ? registration.active.scriptURL : null,
-            installing: registration && registration.installing ? registration.installing.scriptURL : null,
-            waiting: registration && registration.waiting ? registration.waiting.scriptURL : null,
+          return nexusWaitForCurrentRootWorker(registration, 15000).then(function () {
+            try { sessionStorage.removeItem('nexus-root-sw-recovery-' + window.__nexusSwBuild); } catch (_) {}
+            window.__nexusRootSwReport('ready', {
+              registeredAt: Date.now(),
+              scope: registration && registration.scope || '/',
+              active: registration && registration.active ? registration.active.scriptURL : null,
+              installing: registration && registration.installing ? registration.installing.scriptURL : null,
+              waiting: registration && registration.waiting ? registration.waiting.scriptURL : null,
+              controller: navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
+            });
+            return registration;
           });
-          return registration;
         }, function (error) {
           window.__nexusRootSwReport('failed', { error: error && error.message ? error.message : String(error) });
           window.__nexusRootSwRegisterPromise = null;
@@ -131,13 +196,13 @@
       });
     })();
   </script>
-  <script src="/m4thx/index.js?build=nexus-v42"></script>
+  <script src="/m4thx/index.js?build=nexus-v43"></script>
   <script>
     try {
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v42';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v43';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       // The embed owns transport selection. The root page only needs to keep
       // one valid SharedWorker-backed responder available for the service
@@ -1192,7 +1257,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=nexus-v42');
+      params.push('build=nexus-v43');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
@@ -1514,6 +1579,6 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="/nexus-enhancements.js?build=nexus-v42"></script>
+<script src="/nexus-enhancements.js?build=nexus-v43"></script>
 </body>
 </html>
