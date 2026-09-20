@@ -1,0 +1,30 @@
+.danger {
+  width: 100%;
+  margin-top: 16px;
+  padding: 13px;
+  border: 1px solid #713e3b;
+  border-radius: 11px;
+  background: #321b1a;
+  color: #ffb7b0;
+  font-weight: 750;
+  cursor: pointer;
+}
+.account { text-align: center; padding-top: 4px; }
+.account h2 { margin: 12px 0 7px; font-size: 20px; }
+.account p { margin: 0; color: #9dafaa; line-height: 1.5; }
+.account-actions, .dialog-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+dialog {
+  width: min(92vw, 430px);
+  padding: 28px;
+  border: 1px solid #49302d;
+  border-radius: 18px;
+  background: #111817;
+  color: #f2f6f4;
+  box-shadow: 0 30px 100px #000c;
+}
+dialog::backdrop { background: #000b; backdrop-filter: blur(5px); }
+dialog h2 { margin-top: 0; }

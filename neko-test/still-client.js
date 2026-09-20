@@ -37,6 +37,9 @@ export class StillClient {
   status() { return this.#request('session') }
   join() { return this.#request('session/join', { method: 'POST', body: {} }) }
   leave() { return this.#request('session/leave', { method: 'POST', body: {} }) }
+  deleteData(password, confirmation) {
+    return this.#request('profile/data', { method: 'POST', body: { password, confirmation } })
+  }
 
   async embed(iframe) {
     const result = await this.#request('embed-ticket', { method: 'POST', body: {} })

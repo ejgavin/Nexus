@@ -9,6 +9,7 @@ const queue = $('queue')
 const message = $('message')
 const frame = $('browser')
 const session = $('session')
+const account = $('account')
 let action = 'login'
 let cancelled = false
 let timerID = 0
@@ -28,6 +29,7 @@ function setAction(next) {
 
 function showQueue(title, detail) {
   form.hidden = true
+  account.hidden = true
   queue.hidden = false
   $('queue-title').textContent = title
   $('queue-message').textContent = detail
@@ -35,9 +37,17 @@ function showQueue(title, detail) {
 
 function showForm(error = '') {
   queue.hidden = true
+  account.hidden = true
   form.hidden = false
   message.textContent = error
   $('submit').disabled = false
+}
+
+function showAccount(note = '') {
+  form.hidden = true
+  queue.hidden = true
+  account.hidden = false
+  message.textContent = note
 }
 
 function startTimer(expiresAt) {
@@ -47,7 +57,7 @@ function startTimer(expiresAt) {
     const minutes = String(Math.floor(remaining / 60)).padStart(2, '0')
     const seconds = String(remaining % 60).padStart(2, '0')
     $('timer').textContent = `${minutes}:${seconds}`
-    if (!remaining) endSession(false)
+    if (!remaining) endSession()
   }
   tick()
   timerID = window.setInterval(tick, 1000)
@@ -76,18 +86,15 @@ async function openSession(status) {
   startTimer(status.expires_at)
 }
 
-async function endSession(logout = true) {
+async function endSession() {
   window.clearInterval(timerID)
   timerID = 0
   frame.src = 'about:blank'
   session.hidden = true
   gate.hidden = false
   try { await client.leave() } catch (_) {}
-  if (logout) {
-    try { await client.logout() } catch (_) {}
-  }
   $('password').value = ''
-  showForm('Session ended.')
+  showAccount('Session ended. You are still signed in.')
 }
 
 $('login-tab').addEventListener('click', () => setAction('login'))
@@ -97,7 +104,40 @@ $('cancel').addEventListener('click', async () => {
   try { await client.leave() } catch (_) {}
   showForm('Queue cancelled.')
 })
-$('end').addEventListener('click', () => endSession(true))
+$('end').addEventListener('click', () => endSession())
+$('start').addEventListener('click', async () => {
+  try {
+    cancelled = false
+    showQueue('Joining queue', 'Checking for an available slot…')
+    const status = await waitForSlot()
+    await openSession(status)
+  } catch (error) {
+    showAccount(error.message)
+  }
+})
+$('logout').addEventListener('click', async () => {
+  try { await client.logout() } catch (_) {}
+  showForm('Logged out.')
+})
+
+const deleteDialog = $('delete-dialog')
+$('delete-data').addEventListener('click', () => {
+  $('delete-password').value = ''
+  $('delete-confirmation').value = ''
+  $('delete-error').textContent = ''
+  deleteDialog.showModal()
+})
+$('delete-cancel').addEventListener('click', () => deleteDialog.close())
+$('delete-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  try {
+    await client.deleteData($('delete-password').value, $('delete-confirmation').value)
+    deleteDialog.close()
+    showAccount('Browser data deleted. Your next session will start with a clean profile.')
+  } catch (error) {
+    $('delete-error').textContent = error.message
+  }
+})
 
 form.addEventListener('submit', async event => {
   event.preventDefault()

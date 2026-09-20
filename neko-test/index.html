@@ -7,6 +7,7 @@
   <meta http-equiv="Permissions-Policy" content="camera=(), microphone=(), geolocation=()">
   <title>Nexus Browser Test</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./account.css">
 </head>
 <body>
   <main id="gate" class="gate">
@@ -35,6 +36,16 @@
         <button id="cancel" class="secondary" type="button">Cancel</button>
       </div>
 
+      <div id="account" class="account" hidden>
+        <h2>Ready for another session</h2>
+        <p>Your account is still signed in. Saved tabs and site data remain on disk while the browser is stopped.</p>
+        <button id="start" class="primary" type="button">Start another session</button>
+        <div class="account-actions">
+          <button id="logout" class="secondary" type="button">Log out</button>
+          <button id="delete-data" class="danger" type="button">Delete browser data</button>
+        </div>
+      </div>
+
       <p id="message" class="message" role="alert"></p>
       <p class="privacy">Credentials are sent only to your Neko server. The access token is kept in memory and disappears when this page closes.</p>
     </section>
@@ -48,6 +59,17 @@
     </header>
     <iframe id="browser" title="Private browser" allow="autoplay; fullscreen; clipboard-read; clipboard-write" sandbox="allow-scripts allow-forms allow-same-origin allow-pointer-lock allow-downloads allow-popups"></iframe>
   </section>
+
+  <dialog id="delete-dialog">
+    <form id="delete-form" method="dialog">
+      <h2>Delete browser data?</h2>
+      <p>This permanently deletes saved tabs, cookies, history, and site logins from your remote profile. Your Nexus account remains.</p>
+      <label>Password<input id="delete-password" type="password" autocomplete="current-password" minlength="14" required></label>
+      <label>Type DELETE<input id="delete-confirmation" autocomplete="off" required></label>
+      <p id="delete-error" class="message" role="alert"></p>
+      <div class="dialog-actions"><button id="delete-cancel" class="secondary" type="button">Cancel</button><button class="danger" type="submit">Delete permanently</button></div>
+    </form>
+  </dialog>
 
   <script type="module" src="./app.js"></script>
 </body>
