@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Permissions-Policy" content="camera=(), microphone=(), geolocation=()">
+  <title>Nexus Browser Test</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main id="gate" class="gate">
+    <section class="card" aria-labelledby="title">
+      <div class="brand" aria-hidden="true">N</div>
+      <p class="eyebrow">Nexus private browser</p>
+      <h1 id="title">Open a secure session</h1>
+      <p class="intro">Your browser profile stays separate. Sessions last up to 30 minutes and may wait briefly for an available slot.</p>
+
+      <div class="tabs" role="tablist" aria-label="Account action">
+        <button id="login-tab" class="tab active" type="button" role="tab" aria-selected="true">Log in</button>
+        <button id="signup-tab" class="tab" type="button" role="tab" aria-selected="false">Sign up</button>
+      </div>
+
+      <form id="auth-form" autocomplete="on">
+        <label>Username<input id="username" name="username" autocomplete="username" minlength="3" maxlength="32" required></label>
+        <label>Password<input id="password" name="password" type="password" autocomplete="current-password" minlength="14" required></label>
+        <p id="password-help" class="help" hidden>Use at least 14 characters. A unique passphrase works well.</p>
+        <button id="submit" class="primary" type="submit">Log in and join</button>
+      </form>
+
+      <div id="queue" class="queue" hidden aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <h2 id="queue-title">Preparing your browser</h2>
+        <p id="queue-message">Checking for an available slot…</p>
+        <button id="cancel" class="secondary" type="button">Cancel</button>
+      </div>
+
+      <p id="message" class="message" role="alert"></p>
+      <p class="privacy">Credentials are sent only to your Neko server. The access token is kept in memory and disappears when this page closes.</p>
+    </section>
+  </main>
+
+  <section id="session" class="session" hidden>
+    <header>
+      <span class="live"><i></i> Private session</span>
+      <span id="timer">30:00</span>
+      <button id="end" type="button">End session</button>
+    </header>
+    <iframe id="browser" title="Private browser" allow="autoplay; fullscreen; clipboard-read; clipboard-write" sandbox="allow-scripts allow-forms allow-same-origin allow-pointer-lock allow-downloads allow-popups"></iframe>
+  </section>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

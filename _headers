@@ -1,0 +1,7 @@
+/neko-test/*
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src https://neko-test.versioning.org; frame-src https://neko-test.versioning.org; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
