@@ -742,6 +742,7 @@
     (explicitSseReplacement === '1' ||
       (explicitSseReplacement === null && localStorage.getItem('nexus-sse-replacement-setting') !== '0'));
   var restrictParam = query.get('restrict') || query.get('domain_restrict') || '';
+  var restrictLabelMode = query.get('restrict_label') || '';
   // Preserve transport flags when the parent creates a fresh embed frame.
   var useHttpBridge = query.get('httpbridge') === '1' ||
     query.get('httpbridgews') === '1' ||
@@ -1260,6 +1261,7 @@
       params.push('build=nexus-v44');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
+      if (restrictLabelMode) params.push('restrict_label=' + encodeURIComponent(restrictLabelMode));
       if (cleanSelector) params.push('remove_selector=' + encodeURIComponent(cleanSelector));
       if (useHttpBridge) params.push('httpbridge=1');
       if (useHttpBridge && useHttpBridgeWsOnly) params.push('httpbridgews=1');

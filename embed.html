@@ -276,6 +276,8 @@
   // itself loads) are untouched, so the page still renders normally.
   var qs = new URLSearchParams(location.search);
   var restrictRaw = qs.get('restrict') || qs.get('domain_restrict') || '';
+  var restrictLabelMode = String(qs.get('restrict_label') || '').trim().toLowerCase();
+  var useGenericRestrictionLabel = restrictLabelMode === 'url' || restrictLabelMode === 'generic';
 
   function parseRestrictionList(raw) {
     if (!raw) return [];
@@ -2457,7 +2459,11 @@
     var el = document.getElementById('restrict-toast');
     var textEl = document.getElementById('restrict-toast-text');
     if (!el || !textEl) return;
-    textEl.innerHTML = 'Locked to <b>' + restrictPatterns.join(', ') + '</b>';
+    while (textEl.firstChild) textEl.removeChild(textEl.firstChild);
+    textEl.appendChild(document.createTextNode('Locked to '));
+    var label = document.createElement('b');
+    label.textContent = useGenericRestrictionLabel ? 'URL' : restrictPatterns.join(', ');
+    textEl.appendChild(label);
     el.classList.add('show');
     if (restrictToastTimer) clearTimeout(restrictToastTimer);
     restrictToastTimer = setTimeout(function () {
