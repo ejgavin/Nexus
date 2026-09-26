@@ -266,8 +266,9 @@
   // ── domain restriction ──────────────────────────────────────────────────────
   // ?restrict=chat.example.com allows that host and its subdomains. A full
   // URL pattern such as ?restrict=https://example.com/path?mode=play allows
-  // only that origin, pathname, and query. Fragments are ignored. Multiple
-  // patterns may be comma-separated.
+  // that origin and query, plus canonical slug suffixes/descendant routes
+  // rooted in every path segment. Fragments are ignored. Multiple patterns
+  // may be comma-separated.
   // Restriction applies to top-level navigation inside the proxied frame AND
   // to window.open()/target=_blank popups (enforced unconditionally inside
   // the proxied page's own runtime) —
@@ -2403,7 +2404,21 @@
     if (/^https?:\/\//i.test(pattern)) {
       try {
         var allowed = new URL(pattern);
-        return url.origin === allowed.origin && url.pathname === allowed.pathname && url.search === allowed.search;
+        if (url.origin !== allowed.origin || url.search !== allowed.search) return false;
+
+        // Aether may canonicalize a TMDB route by appending a title slug to
+        // any route segment, or by adding TV route segments. Keep the check
+        // anchored to every segment in the requested URL so the same title
+        // remains allowed without opening the rest of the domain.
+        var allowedParts = allowed.pathname.split('/').filter(Boolean);
+        var actualParts = url.pathname.split('/').filter(Boolean);
+        if (actualParts.length < allowedParts.length) return false;
+        for (var i = 0; i < allowedParts.length; i++) {
+          var actualPart = actualParts[i];
+          var allowedPart = allowedParts[i];
+          if (actualPart !== allowedPart && actualPart.indexOf(allowedPart + '-') !== 0) return false;
+        }
+        return true;
       } catch (e) { return false; }
     }
     return hostnameMatchesPattern(url.hostname, pattern);
