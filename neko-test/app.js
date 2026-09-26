@@ -1,6 +1,6 @@
 import { StillClient } from './still-client.js'
 
-const SERVER = 'https://neko-test.versioning.org'
+const SERVER = 'https://34.68.110.223'
 const client = new StillClient(SERVER)
 const $ = id => document.getElementById(id)
 const gate = $('gate')

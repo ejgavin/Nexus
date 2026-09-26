@@ -1133,6 +1133,58 @@
     });
   }
 
+  // Hide Aether's site-wide update banner and its redundant back label while
+  // leaving the page's own controls and the back-arrow button available.
+  function hideAetherBranding(doc, roots) {
+    if (!doc || !isAetherDocument(doc)) return;
+    var elements = [];
+    function addTree(root) {
+      if (!root || root.nodeType !== 1) return;
+      elements.push(root);
+      var descendants = root.getElementsByTagName ? root.getElementsByTagName('*') : [];
+      for (var di = 0; di < descendants.length; di++) elements.push(descendants[di]);
+    }
+    try {
+      if (roots && roots.length) roots.forEach(addTree);
+      else {
+        var all = doc.getElementsByTagName ? doc.getElementsByTagName('*') : [];
+        for (var i = 0; i < all.length; i++) elements.push(all[i]);
+      }
+      var bannerAnchors = [];
+      elements.forEach(function (el) {
+        var tag = String(el.tagName || '').toLowerCase();
+        if (tag === 'a') {
+          var destination = String(el.getAttribute('data-nexus-destination') || el.getAttribute('href') || '');
+          if (/rentry\.co\/aetherdomains/i.test(destination)) bannerAnchors.push(el);
+        }
+        if (tag === 'span' && el.classList && el.classList.contains('md:block') &&
+            String(el.textContent || '').trim().toLowerCase() === 'back to home') {
+          if (el.getAttribute('data-nexus-aether-back-label-hidden') !== '1') {
+            el.setAttribute('data-nexus-aether-back-label-hidden', '1');
+            el.style.setProperty('display', 'none', 'important');
+          }
+        }
+      });
+      bannerAnchors.forEach(function (link) {
+        var node = link;
+        var fallback = null;
+        for (var depth = 0; node && depth < 9; depth++, node = node.parentElement) {
+          var text = String(node.textContent || '').toLowerCase();
+          if (String(node.tagName || '').toLowerCase() === 'div' &&
+              text.indexOf('bookmark') !== -1 && text.indexOf('stay updated') !== -1) fallback = node;
+          if (node.classList && node.classList.contains('bg-[#126FD3]')) {
+            fallback = node;
+            break;
+          }
+        }
+        if (fallback && fallback.getAttribute('data-nexus-aether-bookmark-hidden') !== '1') {
+          fallback.setAttribute('data-nexus-aether-bookmark-hidden', '1');
+          fallback.style.setProperty('display', 'none', 'important');
+        }
+      });
+    } catch (_) {}
+  }
+
   var adblockSequence = 0;
 
   function reportAdBlocked(kind, value) {
@@ -1535,6 +1587,7 @@
     // the initial tree once, then inspect only mutation roots so this does
     // not add a full-document layout pass to ordinary pages or video feeds.
     if (isAetherDocument(doc, pageUrl)) {
+      hideAetherBranding(doc);
       guardAetherClickOverlays(doc, pageUrl);
       installAetherOverlayGuards(doc, pageUrl);
       try {
@@ -1550,7 +1603,10 @@
           var run = function () {
             aetherScanQueued = false;
             var rootsToScan = aetherScanRoots.splice(0, aetherScanRoots.length);
-            if (rootsToScan.length) guardAetherClickOverlays(doc, pageUrl, rootsToScan);
+            if (rootsToScan.length) {
+              hideAetherBranding(doc, rootsToScan);
+              guardAetherClickOverlays(doc, pageUrl, rootsToScan);
+            }
           };
           var view = doc.defaultView;
           if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);

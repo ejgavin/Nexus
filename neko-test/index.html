@@ -8,6 +8,16 @@
   <title>Nexus Browser Test</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./account.css">
+  <style>
+    .tcp-option{display:flex;align-items:center;gap:12px;margin:-8px 0 19px;padding:11px 13px;border:1px solid #30463d;border-radius:13px;background:linear-gradient(105deg,#18251f,#101816 72%);color:#edf7f1;text-decoration:none;transition:border-color .18s ease,transform .18s ease,background .18s ease}
+    .tcp-option:hover{transform:translateY(-1px);border-color:#81b66b;background:linear-gradient(105deg,#20362a,#121a17 72%)}
+    .tcp-option:focus-visible{outline:2px solid #b8f397;outline-offset:3px}
+    .tcp-option-mark{display:grid;place-items:center;flex:0 0 32px;height:32px;border:1px solid #668c5b;border-radius:10px;background:#b8f397;color:#102015;font-size:18px;font-weight:850}
+    .tcp-option-copy{display:grid;gap:2px;min-width:0}.tcp-option-copy strong{font-size:13px}.tcp-option-copy small{color:#9dafaa;font-size:11px}
+    .tcp-option-tag{margin-left:auto;padding:4px 7px;border:1px solid #52634b;border-radius:999px;color:#c6efa5;font-size:9px;font-weight:800;letter-spacing:.11em}
+    .gate{overflow-y:auto}
+    @media(prefers-reduced-motion:reduce){.tcp-option{transition:none}}
+  </style>
 </head>
 <body>
   <main id="gate" class="gate">
@@ -16,6 +26,17 @@
       <p class="eyebrow">Nexus private browser</p>
       <h1 id="title">Open a secure session</h1>
       <p class="intro">Your browser profile stays separate. Sessions last up to 30 minutes and may wait briefly for an available slot.</p>
+
+      <a class="tcp-option" href="https://34.68.110.223/tcp-lab/?noudp=all&amp;turnport=4443&amp;nowss=true" target="_blank" rel="noopener noreferrer">
+        <span class="tcp-option-mark" aria-hidden="true">↗</span>
+        <span class="tcp-option-copy"><strong>Open TCP-only experiment</strong><small>Separate shared lab · not your saved profile</small></span>
+        <span class="tcp-option-tag">TEST</span>
+      </a>
+      <a class="tcp-option" href="https://34.68.110.223/tcp-lab/?noudp=all&amp;turnport=80&amp;nowss=true" target="_blank" rel="noopener noreferrer">
+        <span class="tcp-option-mark" aria-hidden="true">80</span>
+        <span class="tcp-option-copy"><strong>Try encrypted TCP on port 80</strong><small>TURN/TLS fallback · port 443 remains available</small></span>
+        <span class="tcp-option-tag">TLS</span>
+      </a>
 
       <div class="tabs" role="tablist" aria-label="Account action">
         <button id="login-tab" class="tab active" type="button" role="tab" aria-selected="true">Log in</button>
