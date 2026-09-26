@@ -264,9 +264,10 @@
   var mkFrame = c([99,114,101,97,116,101,70,114,97,109,101]);
 
   // ── domain restriction ──────────────────────────────────────────────────────
-  // ?restrict=chat.example.com
-  // A hostname matches itself and every subdomain below it. Multiple hosts
-  // may still be comma-separated for compatibility.
+  // ?restrict=chat.example.com allows that host and its subdomains. A full
+  // URL pattern such as ?restrict=https://example.com/path?mode=play allows
+  // only that origin, pathname, and query. Fragments are ignored. Multiple
+  // patterns may be comma-separated.
   // Restriction applies to top-level navigation inside the proxied frame AND
   // to window.open()/target=_blank popups (enforced unconditionally inside
   // the proxied page's own runtime) —
@@ -1156,6 +1157,19 @@
         if (tag === 'a') {
           var destination = String(el.getAttribute('data-nexus-destination') || el.getAttribute('href') || '');
           if (/rentry\.co\/aetherdomains/i.test(destination)) bannerAnchors.push(el);
+          if (el.classList && el.classList.contains('tabbable') && /\bback\b/i.test(String(el.textContent || ''))) {
+            var homeUrl = null;
+            try { homeUrl = new URL(destination); } catch (_) {}
+            if (homeUrl && homeUrl.hostname.toLowerCase() === 'aether.ist' && homeUrl.pathname === '/') {
+              var wrapper = el.parentElement;
+              if (wrapper && String(wrapper.tagName || '').toLowerCase() === 'div' &&
+                  wrapper.classList && wrapper.classList.contains('flex') && wrapper.classList.contains('items-center') &&
+                  wrapper.getAttribute('data-nexus-aether-home-back-hidden') !== '1') {
+                wrapper.setAttribute('data-nexus-aether-home-back-hidden', '1');
+                wrapper.style.setProperty('display', 'none', 'important');
+              }
+            }
+          }
         }
         if (tag === 'span' && el.classList && el.classList.contains('md:block') &&
             String(el.textContent || '').trim().toLowerCase() === 'back to home') {
@@ -2383,23 +2397,40 @@
     return restrictPatterns.length > 0;
   }
 
-  function isAllowedHostname(hostname) {
-    if (!isRestrictionActive()) return true;
-    for (var i = 0; i < restrictPatterns.length; i++) {
-      if (hostnameMatchesPattern(hostname, restrictPatterns[i])) return true;
+  function urlMatchesRestriction(url, pattern) {
+    pattern = String(pattern || '').trim();
+    if (!pattern) return false;
+    if (/^https?:\/\//i.test(pattern)) {
+      try {
+        var allowed = new URL(pattern);
+        return url.origin === allowed.origin && url.pathname === allowed.pathname && url.search === allowed.search;
+      } catch (e) { return false; }
     }
-    return false;
+    return hostnameMatchesPattern(url.hostname, pattern);
   }
 
   function isUrlAllowed(url) {
-    try { return isAllowedHostname(new URL(url).hostname); } catch (e) { return false; }
+    try {
+      var parsed = new URL(url);
+      if (!isRestrictionActive()) return true;
+      for (var i = 0; i < restrictPatterns.length; i++) {
+        if (urlMatchesRestriction(parsed, restrictPatterns[i])) return true;
+      }
+      return false;
+    } catch (e) { return false; }
   }
 
-  // The domain root to fall back to when the very first requested URL
-  // violates the restriction and there's no "last good page" to return to
-  // yet. Derived from the first pattern, stripping any "*." wildcard prefix.
+  // The first allowed URL to fall back to when the initial request is outside
+  // a restriction and there is no last allowed page yet.
   function restrictionHomeUrl() {
     if (!isRestrictionActive()) return null;
+    if (/^https?:\/\//i.test(restrictPatterns[0])) {
+      try {
+        var exact = new URL(restrictPatterns[0]);
+        exact.hash = '';
+        return exact.href;
+      } catch (e) {}
+    }
     var base = restrictPatterns[0].replace(/^\*\./, '');
     return 'https://' + base + '/';
   }
