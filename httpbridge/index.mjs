@@ -4,6 +4,7 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
+import BareTransport from '../baremod/index.mjs?build=nexus-v45';
 
 function toBase64(bytes) {
   let text = '';
@@ -45,6 +46,27 @@ function requestLooksLikeSse(remote, headers) {
     const url = remote instanceof URL ? remote : new URL(String(remote || ''));
     const pathAndQuery = `${url.pathname} ${url.search}`;
     return /(?:^|[\/_-])(?:sse|events?|event-stream|subscribe|subscriptions)(?:[\/_?&=-]|$)/i.test(pathAndQuery);
+  } catch (_) {
+    return false;
+  }
+}
+
+function requestLooksLikeMedia(remote, headers, method = 'GET') {
+  const requestHeaders = headerObject(headers);
+  const normalizedMethod = String(method || 'GET').toUpperCase();
+  if (normalizedMethod !== 'GET' && normalizedMethod !== 'HEAD') return false;
+  if (Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'range')) return true;
+  if (/(?:video|audio|image|font)\//i.test(headerValue(requestHeaders, 'accept'))) return true;
+  if (/(?:application\/vnd\.apple\.mpegurl|application\/x-mpegurl|application\/dash\+xml|application\/ogg|application\/octet-stream|application\/wasm)/i.test(headerValue(requestHeaders, 'accept'))) return true;
+  try {
+    const url = remote instanceof URL ? remote : new URL(String(remote || ''));
+    const value = `${url.pathname} ${url.search}`;
+    let decoded = value;
+    try { decoded = decodeURIComponent(value); } catch (_) {}
+    return /\.(?:m3u8|m3u|mpd|mp4|m4v|webm|m4s|ts|mts|m2ts|mov|avi|flv|mkv|wmv|asf|mpeg|mpg|3gp|3g2|aac|ac3|flac|mp3|m4a|oga|ogg|opus|wav|weba|aiff|jpg|jpeg|png|gif|webp|avif|bmp|ico|svg|woff|woff2|ttf|otf|eot|wasm|bin)(?:$|[\s?#&])/i.test(decoded) ||
+      /(?:mime|type|format)=(?:video|audio|image|font)\//i.test(decoded) ||
+      /(?:mime|type|format)=(?:application\/vnd\.apple\.mpegurl|application\/x-mpegurl|application\/dash\+xml|application\/ogg|application\/octet-stream|application\/wasm)/i.test(decoded) ||
+      /\/(?:manifest|playlist|segments?|chunks?|media|video|audio)(?:[/?._-]|$)/i.test(decoded);
   } catch (_) {
     return false;
   }
@@ -208,6 +230,11 @@ export default class HttpBridgeTransport {
     this.sseReplacementBase = String(config?.sseReplacementBase || '').replace(/\/+$/, '');
     this.sseReplacement = config?.sseReplacement === true || String(config?.sseReplacement || '').toLowerCase() === '1' || String(config?.sseReplacement || '').toLowerCase() === 'true';
     this.pollOnly = config?.pollOnly === true || String(config?.websocketMode || '').toLowerCase() === 'poll-only';
+    // Full HTTP mode normally wraps the entire response in JSON/base64. A
+    // supplied Bare endpoint lets media use a streaming fast path while all
+    // ordinary requests continue through the selected HTTP bridge.
+    const mediaBareUrl = config?.mediaBareUrl || config?.bareurl || '';
+    this.mediaBare = mediaBareUrl ? new BareTransport(String(mediaBareUrl)) : null;
     this.ready = false;
   }
 
@@ -220,6 +247,8 @@ export default class HttpBridgeTransport {
       pollEndpoint: this.pollBase ? safeUrl(this.pollBase) : '',
       websocketMode: this.pollOnly ? 'HTTP long polling (direct)' : (this.pollBase ? 'SSE → HTTP long-poll fallback' : (this.websocketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream')),
       sseReplacement: this.sseReplacement ? safeUrl(this.sseReplacementBase) : 'disabled',
+      mediaFastPath: !!this.mediaBare,
+      mediaEndpoint: this.mediaBare?.http ? safeUrl(this.mediaBare.http) : '',
       transport: 'HTTP bridge; no browser WebSocket opened',
     });
   }
@@ -353,6 +382,34 @@ export default class HttpBridgeTransport {
       sseReplacement: useSseReplacement,
       requestBase: safeUrl(requestBase),
     });
+
+    if (this.mediaBare && requestLooksLikeMedia(remote, requestHeaders, method)) {
+      try {
+        await this.mediaBare.init();
+        const mediaResponse = await this.mediaBare.request(remote, method, body, requestHeaders, signal);
+        const mediaStatus = Number(mediaResponse?.status || 0);
+        if (mediaStatus >= 200 && mediaStatus <= 499) {
+          emitBridgeDiagnostic('media-fast-path', {
+            method,
+            url: safeUrl(remote.href),
+            status: mediaStatus,
+            range: hasRange,
+            transport: 'Bare HTTP',
+            streaming: mediaResponse?.body instanceof ReadableStream,
+          }, 'success');
+          return mediaResponse;
+        }
+        throw new Error(`Bare media fast path returned ${mediaStatus || 'an invalid response'}`);
+      } catch (error) {
+        bridgeWarn('media fast path failed; using HTTP bridge', {
+          method,
+          url: safeUrl(remote.href),
+          range: hasRange,
+          error: errorDetails(error),
+        });
+      }
+    }
+
     const response = await fetch(`${requestBase}/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -397,7 +454,7 @@ export default class HttpBridgeTransport {
     const headerKey = (name) => Object.keys(resultHeaders).find((key) => key.toLowerCase() === name);
     const contentType = String(resultHeaders[headerKey('content-type') || ''] || '').toLowerCase();
     const resultStatus = Number(result.status);
-    const isByteResponse = resultStatus === 206 || !!headerKey('content-range') || /^(video|audio)\//.test(contentType);
+    const isByteResponse = resultStatus === 206 || !!headerKey('content-range') || /^(video|audio|image|font)\//.test(contentType) || /(?:mpegurl|dash\+xml|application\/ogg|application\/octet-stream|application\/wasm)/.test(contentType);
     if (isByteResponse) {
       // The bridge has already decoded the base64 envelope into the exact
       // bytes returned by the upstream. If a gateway copied a stale length or

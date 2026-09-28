@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v44';
+    window.__nexusSwBuild = 'nexus-v45';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -200,8 +200,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v44"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v44"></script>
+  <script src="/m4thx/index.js?build=nexus-v45"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v45"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -2094,7 +2094,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=nexus-v44&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=nexus-v45&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2125,7 +2125,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v44';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v45';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2243,10 +2243,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v44';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v45';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v44';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v45';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -2987,7 +2987,7 @@
             // the first real request.
             reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
           } else {
-            await setTransportWithTopLevelFallback(bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto', useSseReplacement ? store.ssereplacementurl : '', useSseReplacement], bridgeSetupTimeout, 'HTTP bridge setup');
+            await setTransportWithTopLevelFallback(bridgeTransportModule, [{ base: store.bridgeurl, websocketBase: useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), pollBase: useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), websocketMode: useLongPollWs ? 'poll-only' : 'auto', sseReplacementBase: useSseReplacement ? store.ssereplacementurl : '', sseReplacement: useSseReplacement, mediaBareUrl: store.bareurl }], bridgeSetupTimeout, 'HTTP bridge setup');
             log('transport set: HTTP bridge for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'WebSockets')), { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });
             reportTransport('HTTP bridge', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge'));
           }
@@ -3052,7 +3052,7 @@
                   log('transport set: ' + (useWispFirst ? 'Wisp → Bare HTTP → HTTP bridge' : 'Bare HTTP → HTTP bridge') + ' for pages + ' + (useLongPollWs ? 'HTTP long polling (direct)' : (useSseWs ? 'SSE → HTTP polling fallback' : 'HTTP bridge fallback for WebSockets')), { bare: store.bareurl, bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null, wisp: useWispFirst ? store.wispurl : 'disabled' });
                   reportTransport(useWispFirst ? 'Wisp (preferred)' : 'Bare HTTP (preferred)', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback'));
                 } else {
-                  await withTimeout(connection[setT](bridgeTransportModule, [store.bridgeurl, useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), useLongPollWs ? 'poll-only' : 'auto', useSseReplacement ? store.ssereplacementurl : '', useSseReplacement]), 9000, 'HTTP bridge fallback setup');
+                  await withTimeout(connection[setT](bridgeTransportModule, [{ base: store.bridgeurl, websocketBase: useLongPollWs ? '' : (useSseWs ? store.ssebridgeurl : ''), pollBase: useLongPollWs ? store.pollbridgeurl : (useSseWs ? store.pollbridgeurl : ''), websocketMode: useLongPollWs ? 'poll-only' : 'auto', sseReplacementBase: useSseReplacement ? store.ssereplacementurl : '', sseReplacement: useSseReplacement, mediaBareUrl: store.bareurl }]), 9000, 'HTTP bridge fallback setup');
                   log('transport set: HTTP bridge' + (useLongPollWs ? ' + HTTP long polling (direct)' : (useSseWs ? ' + SSE → HTTP polling fallback' : '')) + ' fallback', { bridge: store.bridgeurl, sseBridge: useSseWs && !useLongPollWs ? store.ssebridgeurl : null, pollBridge: (useSseWs || useLongPollWs) ? store.pollbridgeurl : null });
                   reportTransport('HTTP bridge fallback', useLongPollWs ? 'HTTP long polling' : (useSseWs ? 'SSE → polling fallback' : 'HTTP bridge fallback'));
                 }
@@ -3350,7 +3350,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v44', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v45', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -3371,7 +3371,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v44',
+        script: '/1k123.js?build=nexus-v45',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3405,7 +3405,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v44&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v45&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3502,7 +3502,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v44',
+        script: '/1k123.js?build=nexus-v45',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3517,7 +3517,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v44',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v45',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
