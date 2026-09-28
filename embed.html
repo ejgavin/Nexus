@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v52';
+    window.__nexusSwBuild = 'nexus-v53';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -200,8 +200,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v52"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v52"></script>
+  <script src="/m4thx/index.js?build=nexus-v53"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v53"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -284,6 +284,7 @@
   // subresources (images, scripts, embedded cross-origin content the page
   // itself loads) are untouched, so the page still renders normally.
   var qs = new URLSearchParams(location.search);
+  var useNx1Codec = qs.get('codec') === 'nx1';
   var restrictRaw = qs.get('restrict') || qs.get('domain_restrict') || '';
   var restrictLabelMode = String(qs.get('restrict_label') || '').trim().toLowerCase();
 
@@ -2238,9 +2239,14 @@
 
   var SJ_CONFIG = {
     prefix: '/math/',
+    codec: {
+      encode: useNx1Codec ? self.__nexusNx1CodecEncode : self.__nexusLegacyCodecEncode,
+      decode: self.__nexusCodecDecode,
+    },
+    nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=nexus-v52&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=nexus-v53&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2271,7 +2277,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v52';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v53';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2389,10 +2395,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v52';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v53';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v52';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v53';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -2898,7 +2904,7 @@
     } catch (_) {}
     try {
       var target = new URL(value, realUrl).href;
-      return location.origin + SJ_CONFIG.prefix + encodeURIComponent(target);
+      return location.origin + engine.encodeUrl(target);
     } catch (_) { return ''; }
   }
 
@@ -3496,7 +3502,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v52', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v53', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -3517,7 +3523,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v52',
+        script: '/1k123.js?build=nexus-v53',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3551,7 +3557,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v52&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v53&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3648,7 +3654,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v52',
+        script: '/1k123.js?build=nexus-v53',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3663,7 +3669,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v52',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v53',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

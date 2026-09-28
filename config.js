@@ -47,11 +47,74 @@ var _CONFIG = {
 
 // Scramjet engine config — read by both browser-side ScramjetController
 // AND the service worker (via importScripts('/config.js') in 1k123.js).
+// The nx1 codec uses PeteZah's XOR + three-symbol URL-safe alphabet. Keep
+// these functions self-contained: Scramjet serializes them with toString()
+// and evaluates them again in page and worker realms.
+function nexusLegacyCodecEncode(value) {
+  return value ? encodeURIComponent(value) : value;
+}
+
+function nexusNx1CodecEncode(value) {
+  if (!value) return value;
+  var key = 'hypestudy_px_k1';
+  var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  var result = 'nx1.';
+  for (var i = 0; i < value.length; i++) {
+    var code = value.charCodeAt(i) ^ key.charCodeAt(i % key.length);
+    result += alphabet[(code >> 12) & 63] + alphabet[(code >> 6) & 63] + alphabet[code & 63];
+  }
+  return result;
+}
+
+function nexusCodecDecode(value) {
+  if (!value) return value;
+  if (value.slice(0, 4) !== 'nx1.') return decodeURIComponent(value);
+  // Browsers can append an unencoded query to an already-rewritten module
+  // path, and Scramjet can append a separately encoded hash fragment.
+  var suffixAt = value.search(/[?#]/);
+  var encoded = value.slice(4, suffixAt < 0 ? undefined : suffixAt);
+  if (!encoded || encoded.length % 3 !== 0) throw new URIError('Invalid nx1 URL length');
+  var key = 'hypestudy_px_k1';
+  var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  var result = '';
+  for (var i = 0, position = 0; i < encoded.length; i += 3, position++) {
+    var a = alphabet.indexOf(encoded[i]);
+    var b = alphabet.indexOf(encoded[i + 1]);
+    var c = alphabet.indexOf(encoded[i + 2]);
+    if (a < 0 || b < 0 || c < 0) throw new URIError('Invalid nx1 URL symbol');
+    result += String.fromCharCode(((a << 12) | (b << 6) | c) ^ key.charCodeAt(position % key.length));
+  }
+  if (suffixAt >= 0) {
+    var suffix = value.slice(suffixAt);
+    var hashAt = suffix.indexOf('#');
+    var query = hashAt < 0 ? suffix : suffix.slice(0, hashAt);
+    if (query) {
+      var existingHash = result.indexOf('#');
+      var base = existingHash < 0 ? result : result.slice(0, existingHash);
+      var originalHash = existingHash < 0 ? '' : result.slice(existingHash);
+      result = base + (base.indexOf('?') < 0 ? query : '&' + query.slice(1)) + originalHash;
+    }
+    if (hashAt >= 0) {
+      var fragment = suffix.slice(hashAt + 1);
+      result += '#' + (fragment.slice(0, 4) === 'nx1.'
+        ? nexusCodecDecode(fragment) : decodeURIComponent(fragment));
+    }
+  }
+  return result;
+}
+
+self.__nexusLegacyCodecEncode = nexusLegacyCodecEncode;
+self.__nexusNx1CodecEncode = nexusNx1CodecEncode;
+self.__nexusCodecDecode = nexusCodecDecode;
 self.__scramjet$config = {
   prefix: '/math/',
+  codec: {
+    encode: nexusLegacyCodecEncode,
+    decode: nexusCodecDecode,
+  },
   files: {
     wasm: '/q9vx/sj.wasm.wasm',
-    all:  '/q9vx/sj.all.js?build=nexus-v52',
+    all:  '/q9vx/sj.all.js?build=nexus-v53',
     sync: '/q9vx/sj.sync.js',
   }
 };

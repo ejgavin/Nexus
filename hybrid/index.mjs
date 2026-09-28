@@ -3,8 +3,8 @@
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
 import WispTransport from '../e7px/index.mjs';
-import BareTransport from '../baremod/index.mjs?build=nexus-v52';
-import HttpBridgeTransport, { requestLooksLikeMedia } from '../httpbridge/index.mjs?build=nexus-v52';
+import BareTransport from '../baremod/index.mjs?build=nexus-v53';
+import HttpBridgeTransport, { requestLooksLikeMedia } from '../httpbridge/index.mjs?build=nexus-v53';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;

@@ -239,6 +239,20 @@ var _preloadPromise = Promise.resolve();
 
 var _pref = '/math/';
 var _legacyPref = '/afsd123k2/';
+function decodeApplicationPath(pathname) {
+  return self.__nexusCodecDecode(pathname.slice(_pref.length));
+}
+
+function encodeApplicationUrl(target, sourceUrl) {
+  var sourcePath = '';
+  try { sourcePath = new URL(sourceUrl).pathname; } catch (_) {}
+  var sourceUsesNx1 = sourcePath.indexOf(_pref + 'nx1.') === 0;
+  var sourceUsesLegacy = sourcePath.indexOf(_pref) === 0 && !sourceUsesNx1;
+  var useNx1 = sourceUsesNx1 || (!sourceUsesLegacy &&
+    _engine && _engine.config && _engine.config.nexusCodecMode === 'nx1');
+  return self.location.origin + _pref +
+    (useNx1 ? self.__nexusNx1CodecEncode(target) : self.__nexusLegacyCodecEncode(target));
+}
 var _hydrated = false;
 var _configPromise = null;
 var _configMessageGeneration = 0;
@@ -773,7 +787,7 @@ function unwrapAppUrl(pathname) {
   if (pathname.indexOf(_pref) !== 0) return null;
   var decoded;
   try {
-    decoded = decodeURIComponent(pathname.slice(_pref.length));
+    decoded = decodeApplicationPath(pathname);
   } catch (e) {
     return null;
   }
@@ -787,7 +801,7 @@ function unwrapAppUrl(pathname) {
     }
     if (inner.origin === self.location.origin && inner.pathname.indexOf(_pref) === 0) {
       try {
-        current = decodeURIComponent(inner.pathname.slice(_pref.length));
+        current = decodeApplicationPath(inner.pathname);
       } catch (e) {
         break;
       }
@@ -806,7 +820,7 @@ function decodedApplicationTarget(candidateUrl) {
   try {
     var candidate = new URL(candidateUrl);
     if (candidate.origin !== self.location.origin || candidate.pathname.indexOf(_pref) !== 0) return null;
-    return new URL(decodeURIComponent(candidate.pathname.slice(_pref.length)));
+    return new URL(decodeApplicationPath(candidate.pathname));
   } catch (_) {
     return null;
   }
@@ -825,7 +839,7 @@ function relativeApplicationTarget(event, url) {
   var encodedPath = url.pathname.slice(_pref.length);
   var relativePath;
   try {
-    relativePath = decodeURIComponent(encodedPath);
+    relativePath = self.__nexusCodecDecode(encodedPath);
   } catch (_) {
     return null;
   }
@@ -905,7 +919,7 @@ async function repairRelativeApplicationRequest(event, url) {
   }
   if (!target) return null;
 
-  var fixedUrl = self.location.origin + _pref + encodeURIComponent(target.href);
+  var fixedUrl = encodeApplicationUrl(target.href, event.request.referrer);
   try {
     var fixedRequest = new Request(fixedUrl, event.request);
     var fixedEvent = new FetchEvent('fetch', { request: fixedRequest });
@@ -961,7 +975,7 @@ function rerouteCloudMoonSessionRequest(event, requestUrl) {
 
   var gatewayUrl = new URL('/proxy/' + encodeURIComponent(target.href), gateway);
   gatewayUrl.searchParams.set('_cm_mode', 'app');
-  var wrappedUrl = self.location.origin + _pref + encodeURIComponent(gatewayUrl.href);
+  var wrappedUrl = encodeApplicationUrl(gatewayUrl.href, requestUrl.href);
   try {
     var request = new Request(wrappedUrl, event.request);
     postWorkspaceEvent({
@@ -1096,7 +1110,7 @@ async function handleRequest(event) {
   if (url.origin === self.location.origin && url.pathname.indexOf(_legacyPref) === 0) {
     try {
       var legacyTarget = decodeURIComponent(url.pathname.slice(_legacyPref.length));
-      var legacyDestination = self.location.origin + _pref + encodeURIComponent(legacyTarget) + url.search;
+      var legacyDestination = encodeApplicationUrl(legacyTarget) + url.search;
       return Response.redirect(legacyDestination, 302);
     } catch (_) {}
   }
@@ -1131,7 +1145,7 @@ async function handleRequest(event) {
       if (u.origin !== self.location.origin) return null;
       if (u.pathname.indexOf(_pref) !== 0) return null;
       try {
-        var decoded = decodeURIComponent(u.pathname.slice(_pref.length));
+        var decoded = decodeApplicationPath(u.pathname);
         var realOrigin = new URL(decoded).origin;
         if (realOrigin === self.location.origin) return null; // still self-referencing — reject
         return decoded;
@@ -1165,7 +1179,7 @@ async function handleRequest(event) {
       try {
         var realOrigin2 = new URL(realPageUrl).origin;
         var recovered = realOrigin2 + url.pathname + url.search;
-        var redirectTo = self.location.origin + _pref + encodeURIComponent(recovered);
+        var redirectTo = encodeApplicationUrl(recovered, event.request.referrer);
         L.log('leaked-navigation recovered, redirecting', { from: url.pathname, to: redirectTo });
         return Response.redirect(redirectTo, 302);
       } catch (e) {
@@ -1199,7 +1213,7 @@ async function handleRequest(event) {
   if (url.pathname.indexOf(_pref) === 0) {
     var realUrl = unwrapAppUrl(url.pathname);
     if (realUrl) {
-      var fixedUrl = self.location.origin + _pref + encodeURIComponent(realUrl);
+      var fixedUrl = encodeApplicationUrl(realUrl, url.href);
       L.warn('recursively-wrapped application URL detected, unwrapping', {
         from: url.pathname,
         to: fixedUrl,
@@ -1517,7 +1531,7 @@ function hyperbeamResponseTarget(event) {
     if (_engine && _engine.config && _engine.config.prefix &&
         wrapped.pathname.indexOf(_engine.config.prefix) === 0) {
       var encoded = wrapped.pathname.slice(_engine.config.prefix.length);
-      var decoded = decodeURIComponent(encoded);
+      var decoded = self.__nexusCodecDecode(encoded);
       if (isHyperbeamUrl(decoded)) return decoded;
     }
   } catch (_) {}
