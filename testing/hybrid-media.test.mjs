@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test, { after } from 'node:test';
+import HybridTransport from '../hybrid/index.mjs';
+
+// Diagnostics are not under test; avoid keeping the Node test process alive.
+const originalBroadcastChannel = globalThis.BroadcastChannel;
+globalThis.BroadcastChannel = class { postMessage() {} };
+after(() => { globalThis.BroadcastChannel = originalBroadcastChannel; });
+
+function transport() {
+  return new HybridTransport('', 'https://bare.example/api/bare/', 'https://bare.example/api/wsbridge/', '', '', 'bare-first');
+}
+
+test('a failed bridge fallback does not retry itself or disable Bare', async () => {
+  const hybrid = transport();
+  let bridgeCalls = 0;
+  hybrid.bare.request = async () => ({ status: 500, body: null, headers: {} });
+  hybrid.bridge.request = async () => {
+    bridgeCalls++;
+    throw new Error('bridge unavailable');
+  };
+
+  await assert.rejects(
+    hybrid.request(new URL('https://api.example/metadata'), 'GET', null, {}, null),
+    /bridge unavailable/,
+  );
+  assert.equal(bridgeCalls, 1);
+  assert.equal(hybrid.bareUnavailable, false);
+});
+
+test('a media request probes Bare even during an unrelated request cooldown', async () => {
+  const hybrid = transport();
+  hybrid.bareUnavailable = true;
+  hybrid.bareRetryAt = Date.now() + 10_000;
+  let bareCalls = 0;
+  hybrid.bare.request = async () => {
+    bareCalls++;
+    return { status: 206, body: null, headers: { 'content-range': 'bytes 0-1023/26065851' } };
+  };
+  hybrid.bridge.request = async () => { throw new Error('media should stay on Bare'); };
+
+  const response = await hybrid.request(
+    new URL('https://tracks.monochrome.st/track/241493913922932736'),
+    'GET', null, {}, null,
+  );
+  assert.equal(response.status, 206);
+  assert.equal(bareCalls, 1);
+  assert.equal(hybrid.bareUnavailable, false);
+});
+
+test('non-media requests still honor the Bare cooldown', async () => {
+  const hybrid = transport();
+  hybrid.bareUnavailable = true;
+  hybrid.bareRetryAt = Date.now() + 10_000;
+  hybrid.bare.request = async () => { throw new Error('Bare should stay in cooldown'); };
+  hybrid.bridge.request = async () => ({ status: 200, body: null, headers: {} });
+
+  const response = await hybrid.request(new URL('https://api.example/metadata'), 'GET', null, {}, null);
+  assert.equal(response.status, 200);
+});
+
+test('a cancelled Bare request does not trigger a bridge retry', async () => {
+  const hybrid = transport();
+  const controller = new AbortController();
+  hybrid.bare.request = async () => {
+    controller.abort();
+    throw new DOMException('cancelled', 'AbortError');
+  };
+  hybrid.bridge.request = async () => { throw new Error('bridge should not run'); };
+
+  await assert.rejects(
+    hybrid.request(new URL('https://tracks.monochrome.st/track/1'), 'GET', null, {}, controller.signal),
+    { name: 'AbortError' },
+  );
+  assert.equal(hybrid.bareUnavailable, false);
+});

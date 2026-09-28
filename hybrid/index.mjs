@@ -3,8 +3,8 @@
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
 import WispTransport from '../e7px/index.mjs';
-import BareTransport from '../baremod/index.mjs?build=nexus-v51';
-import HttpBridgeTransport from '../httpbridge/index.mjs?build=nexus-v51';
+import BareTransport from '../baremod/index.mjs?build=nexus-v52';
+import HttpBridgeTransport, { requestLooksLikeMedia } from '../httpbridge/index.mjs?build=nexus-v52';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -225,6 +225,7 @@ export default class HybridTransport {
     const requestHeaders = headers instanceof Headers
       ? Object.fromEntries(headers.entries())
       : { ...(headers || {}) };
+    const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
 
     const bridgeRequest = async (reason, useSseReplacement = false) => {
       const controller = new AbortController();
@@ -265,30 +266,36 @@ export default class HybridTransport {
       // A browser CORS/preflight race or a single upstream failure must not
       // permanently poison Bare for the whole tab. Keep the bridge fallback
       // fast during a short cooldown, then probe Bare again automatically.
-      if (this.bareUnavailable && Date.now() < this.bareRetryAt) {
+      // A failed metadata/API request should not force audio and video through
+      // the buffering JSON bridge for the remainder of Bare's cooldown.
+      if (this.bareUnavailable && Date.now() < this.bareRetryAt && !mediaRequest) {
         return bridgeFallback('Bare HTTP retry cooldown after ' + reason);
       }
       this.bareUnavailable = false;
+      let response;
       try {
         hybridLog('request.bare.start', { requestId, reason, url: endpoint(remote.href) });
-        const response = await this.bare.request(remote, method, requestBody, requestHeaders, signal);
-        if (looksLikeBareFailure(response, method)) {
-          hybridWarn('request.bare returned transport-like failure; trying HTTP bridge', {
-            requestId,
-            status: response.status,
-            preview: responsePreview(response).slice(0, 160),
-          });
-          return bridgeFallback('Bare HTTP returned ' + response.status);
-        }
-        hybridLog('request.bare.complete', { requestId, status: response.status });
-        this.markPageTransport('Bare HTTP', { requestId, status: response.status, reason });
-        return response;
+        response = await this.bare.request(remote, method, requestBody, requestHeaders, signal);
       } catch (error) {
+        if (signal?.aborted) throw error;
         this.bareUnavailable = true;
         this.bareRetryAt = Date.now() + 5000;
         hybridWarn('request.bare.failed; using HTTP bridge fallback', { requestId, error: errorDetails(error) });
         return bridgeFallback('Bare HTTP request failed');
       }
+      if (looksLikeBareFailure(response, method)) {
+        hybridWarn('request.bare returned transport-like failure; trying HTTP bridge', {
+          requestId,
+          status: response.status,
+          preview: responsePreview(response).slice(0, 160),
+        });
+        // This fallback is outside the Bare try/catch. If the bridge fails,
+        // do not mislabel Bare as unavailable or retry the same bridge twice.
+        return bridgeFallback('Bare HTTP returned ' + response.status);
+      }
+      hybridLog('request.bare.complete', { requestId, status: response.status });
+      this.markPageTransport('Bare HTTP', { requestId, status: response.status, reason });
+      return response;
     };
 
     const useSseReplacementForRequest = this.sseReplacement && requestLooksLikeSse(remote, requestHeaders);

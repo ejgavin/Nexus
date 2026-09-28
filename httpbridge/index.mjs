@@ -4,7 +4,7 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v51';
+import BareTransport from '../baremod/index.mjs?build=nexus-v52';
 
 function toBase64(bytes) {
   let text = '';
@@ -51,7 +51,7 @@ function requestLooksLikeSse(remote, headers) {
   }
 }
 
-function requestLooksLikeMedia(remote, headers, method = 'GET') {
+export function requestLooksLikeMedia(remote, headers, method = 'GET') {
   const requestHeaders = headerObject(headers);
   const normalizedMethod = String(method || 'GET').toUpperCase();
   if (normalizedMethod !== 'GET' && normalizedMethod !== 'HEAD') return false;
@@ -66,7 +66,7 @@ function requestLooksLikeMedia(remote, headers, method = 'GET') {
     return /\.(?:m3u8|m3u|mpd|mp4|m4v|webm|m4s|ts|mts|m2ts|mov|avi|flv|mkv|wmv|asf|mpeg|mpg|3gp|3g2|aac|ac3|flac|mp3|m4a|oga|ogg|opus|wav|weba|aiff|jpg|jpeg|png|gif|webp|avif|bmp|ico|svg|woff|woff2|ttf|otf|eot|wasm|bin)(?:$|[\s?#&])/i.test(decoded) ||
       /(?:mime|type|format)=(?:video|audio|image|font)\//i.test(decoded) ||
       /(?:mime|type|format)=(?:application\/vnd\.apple\.mpegurl|application\/x-mpegurl|application\/dash\+xml|application\/ogg|application\/octet-stream|application\/wasm)/i.test(decoded) ||
-      /\/(?:manifest|playlist|segments?|chunks?|media|video|audio)(?:[/?._-]|$)/i.test(decoded);
+      /\/(?:manifest|playlist|segments?|chunks?|media|video|audio|track)(?:[/?._-]|$)/i.test(decoded);
   } catch (_) {
     return false;
   }
