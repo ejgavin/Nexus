@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v46';
+    window.__nexusSwBuild = 'nexus-v48';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -200,8 +200,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v46"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v46"></script>
+  <script src="/m4thx/index.js?build=nexus-v48"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v48"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -251,6 +251,15 @@
         sse: !!useSseWs,
       }, details || {}), level || 'info');
     } catch (_) {}
+  }
+  // Capture the application origin before Scramjet can expose a proxied
+  // location to code running in the browsing realm. Internal Nexus assets
+  // must never be resolved against the site's current target URL.
+  var nexusAssetOrigin = String(window.location && window.location.origin || location.origin);
+  function nexusAssetUrl(path) {
+    var asset = new URL(path, nexusAssetOrigin + '/');
+    asset.searchParams.set('nexusasset', '1');
+    return asset.href;
   }
   log('embed.html script starting', location.href);
 
@@ -315,14 +324,17 @@
   var aetherOverlayObserver = null;
   var proxyFontObfuscationRaw = qs.has('proxyobfuscate') ? qs.get('proxyobfuscate') :
     (qs.has('proxiedobfuscate') ? qs.get('proxiedobfuscate') : qs.get('proxied-font-obfuscation'));
+  var proxyFontObfuscationForced = proxyFontObfuscationRaw !== null && proxyFontObfuscationRaw !== undefined &&
+    /^(1|true|all|on)$/i.test(proxyFontObfuscationRaw);
   var proxyFontObfuscationEnabled = proxyFontObfuscationRaw !== null && proxyFontObfuscationRaw !== undefined
     ? /^(1|true|all|on)$/i.test(proxyFontObfuscationRaw)
     : localStorage.getItem('nexus-proxied-font-obfuscation-setting') === '1';
   var proxyFontMappingsPromise = null;
   __nexusDiagnostic('proxied-font-obfuscation-state', {
     enabled: proxyFontObfuscationEnabled,
+    forced: proxyFontObfuscationForced,
     source: proxyFontObfuscationRaw !== null && proxyFontObfuscationRaw !== undefined ? 'url' : 'localStorage',
-    note: proxyFontObfuscationEnabled ? 'waiting for proxied document text' : 'disabled; enable the proxied page text setting',
+    note: proxyFontObfuscationEnabled ? 'forced on for rendered proxied text' : 'disabled; enable the proxied page text setting',
   }, 'info');
 
   // Optional text-only obfuscation for the document Scramjet is displaying.
@@ -331,8 +343,8 @@
   // media, editable fields, or the URL itself.
   function proxyFontMappings() {
     if (proxyFontMappingsPromise) return proxyFontMappingsPromise;
-    var mapUrl = new URL('/plusjakartasans-obf-mappings.json', location.origin).href;
-    var reverseUrl = new URL('/plusjakartasans-obf-reverse-mappings.json', location.origin).href;
+    var mapUrl = nexusAssetUrl('/plusjakartasans-obf-mappings.json');
+    var reverseUrl = nexusAssetUrl('/plusjakartasans-obf-reverse-mappings.json');
     proxyFontMappingsPromise = Promise.all([
       fetch(mapUrl, { cache: 'force-cache' }).then(function (response) {
         if (!response.ok) throw new Error('font mapping request returned ' + response.status);
@@ -373,6 +385,10 @@
       });
     } catch (_) {}
     try { if (state.style && state.style.parentNode) state.style.parentNode.removeChild(state.style); } catch (_) {}
+    try { if (state.fontFace && doc.fonts && typeof doc.fonts.delete === 'function') doc.fonts.delete(state.fontFace); } catch (_) {}
+    try {
+      if (state.fontObjectUrl && URL && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(state.fontObjectUrl);
+    } catch (_) {}
     try { delete doc.__nexusProxyFontObfuscationState; } catch (_) { try { doc.__nexusProxyFontObfuscationState = null; } catch (_) {} }
   }
 
@@ -392,6 +408,8 @@
       encodedChars: 0,
       observer: null,
       style: null,
+      fontFace: null,
+      fontObjectUrl: null,
       clipboardHandler: null,
       ready: false,
       sweep: function () {},
@@ -465,70 +483,152 @@
       }
       var style = doc.createElement('style');
       style.setAttribute('data-nexus-proxy-font-obfuscation', 'true');
-      style.textContent = '@font-face{font-family:NexusObfuscated;src:url("' + location.origin + '/fonts/plusjakartasans-obf.woff2") format("woff2"),url("' + location.origin + '/fonts/plusjakartasans-obf.woff") format("woff");font-display:swap} [data-nexus-proxy-font-obfuscated]{font-family:NexusObfuscated,system-ui,sans-serif!important}';
+      style.textContent = '[data-nexus-proxy-font-obfuscated],[data-nexus-proxy-font-obfuscated] *{font-family:NexusObfuscated,system-ui,sans-serif!important;font-style:normal!important;font-weight:400!important}';
       (doc.head || doc.documentElement).appendChild(style);
       state.style = style;
-      state.ready = true;
-      state.clipboardHandler = function (event) {
-        try {
-          var selection = view.getSelection && view.getSelection();
-          if (!selection || !selection.rangeCount || !event.clipboardData) return;
-          event.preventDefault();
-          event.clipboardData.setData('text/plain', decode(selection.toString()));
-        } catch (_) {}
+      var fontStatus = {
+        family: 'NexusObfuscated',
+        sample: maps.A || maps.a || '',
+        loaded: false,
+        checked: false,
       };
-      doc.addEventListener('copy', state.clipboardHandler, true);
-      state.sweep = function () { if (state.ready && proxyFontObfuscationEnabled) processRoot(doc.body || doc.documentElement); };
-      state.sweep();
-      if (typeof MutationObserver === 'function') {
-        var queued = false;
-        var roots = [];
-        function schedule(root) {
-          if (root && roots.indexOf(root) === -1) roots.push(root);
-          if (queued) return;
-          queued = true;
-          var run = function () {
-            queued = false;
-            var pending = roots.splice(0, roots.length);
-            pending.forEach(processRoot);
-          };
-          if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
-          else setTimeout(run, 20);
+      function waitForMappedFont() {
+        if (!doc.fonts || typeof doc.fonts.load !== 'function') {
+          throw new Error('Font Loading API is unavailable in the proxied document');
         }
-        state.observer = new MutationObserver(function (records) {
-          records.forEach(function (record) {
-            if (record.type === 'characterData') schedule(record.target);
-            else if (record.type === 'childList') {
-              for (var i = 0; i < record.addedNodes.length; i++) schedule(record.addedNodes[i]);
-            }
+        var face = '400 16px "NexusObfuscated"';
+        var sample = fontStatus.sample;
+        function fetchFont(path, fallback) {
+          return fetch(nexusAssetUrl(path), { cache: 'force-cache', credentials: 'same-origin' }).then(function (response) {
+            if (!response.ok) throw new Error('obfuscation font request returned ' + response.status);
+            fontStatus.assetUrl = nexusAssetUrl(path);
+            return response.arrayBuffer();
+          }).catch(function (error) {
+            if (fallback) return fetchFont(fallback, null);
+            throw error;
+          });
+        }
+        var fontPromise = fetchFont('/fonts/plusjakartasans-obf.woff', '/fonts/plusjakartasans-obf.woff2').then(function (buffer) {
+          var FontFaceCtor = (view && view.FontFace) || (typeof FontFace === 'function' && FontFace);
+          if (!FontFaceCtor || !doc.fonts || typeof doc.fonts.add !== 'function') {
+            throw new Error('FontFace registration is unavailable in the proxied document');
+          }
+          var UrlCtor = (view && view.URL) || URL;
+          if (!UrlCtor || typeof UrlCtor.createObjectURL !== 'function') {
+            throw new Error('blob URL creation is unavailable in the proxied document');
+          }
+          var blobUrl = UrlCtor.createObjectURL(new Blob([buffer], { type: 'font/woff' }));
+          state.fontObjectUrl = blobUrl;
+          var loadedFace = new FontFaceCtor('NexusObfuscated', 'url("' + blobUrl + '")', { style: 'normal', weight: '400' });
+          return loadedFace.load().then(function (readyFace) {
+            doc.fonts.add(readyFace);
+            state.fontFace = readyFace;
+            fontStatus.loaded = true;
+            return readyFace;
           });
         });
-        state.observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true });
+        return Promise.race([
+          fontPromise,
+          new Promise(function (_, reject) {
+            setTimeout(function () { reject(new Error('obfuscation font load timed out')); }, 5000);
+          }),
+        ]).then(function () {
+          fontStatus.checked = typeof doc.fonts.check !== 'function' || doc.fonts.check(face, sample);
+          if (!fontStatus.loaded || !fontStatus.checked) {
+            throw new Error('obfuscation font did not pass the mapped-glyph check');
+          }
+          return fontStatus;
+        });
       }
-      __nexusDiagnostic('proxied-font-obfuscation-ready', {
+      __nexusDiagnostic('proxied-font-obfuscation-font', {
+        status: 'loading',
+        family: fontStatus.family,
+        sample: fontStatus.sample,
         url: pageUrl || '',
-        textOnly: true,
-        encodedNodes: state.encodedNodes,
-        encodedChars: state.encodedChars,
-        documentOrigin: doc.location && doc.location.origin ? doc.location.origin : '',
-      }, 'success');
+      }, 'info');
+      return waitForMappedFont().then(function () {
+        if (!proxyFontObfuscationEnabled || !doc.documentElement) {
+          try { delete doc.__nexusProxyFontObfuscationState; } catch (_) {}
+          return;
+        }
+        state.ready = true;
+        state.clipboardHandler = function (event) {
+          try {
+            var selection = view.getSelection && view.getSelection();
+            if (!selection || !selection.rangeCount || !event.clipboardData) return;
+            event.preventDefault();
+            event.clipboardData.setData('text/plain', decode(selection.toString()));
+          } catch (_) {}
+        };
+        doc.addEventListener('copy', state.clipboardHandler, true);
+        state.sweep = function () { if (state.ready && proxyFontObfuscationEnabled) processRoot(doc.body || doc.documentElement); };
+        state.sweep();
+        if (typeof MutationObserver === 'function') {
+          var queued = false;
+          var roots = [];
+          function schedule(root) {
+            if (root && roots.indexOf(root) === -1) roots.push(root);
+            if (queued) return;
+            queued = true;
+            var run = function () {
+              queued = false;
+              var pending = roots.splice(0, roots.length);
+              pending.forEach(processRoot);
+            };
+            if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
+            else setTimeout(run, 20);
+          }
+          state.observer = new MutationObserver(function (records) {
+            records.forEach(function (record) {
+              if (record.type === 'characterData') schedule(record.target);
+              else if (record.type === 'childList') {
+                for (var i = 0; i < record.addedNodes.length; i++) schedule(record.addedNodes[i]);
+              }
+            });
+          });
+          state.observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true });
+        }
+        __nexusDiagnostic('proxied-font-obfuscation-font', {
+          status: 'ready',
+          family: fontStatus.family,
+          loaded: fontStatus.loaded,
+          checked: fontStatus.checked,
+          url: pageUrl || '',
+        }, 'success');
+        __nexusDiagnostic('proxied-font-obfuscation-ready', {
+          url: pageUrl || '',
+          textOnly: true,
+          forced: true,
+          encodedNodes: state.encodedNodes,
+          encodedChars: state.encodedChars,
+          documentOrigin: doc.location && doc.location.origin ? doc.location.origin : '',
+        }, 'success');
+      });
     }).catch(function (error) {
       __nexusDiagnostic('proxied-font-obfuscation-failed', {
         url: pageUrl || '',
         message: error && error.message ? error.message : String(error),
+        font: {
+          family: 'NexusObfuscated',
+          url: (typeof fontStatus !== 'undefined' && fontStatus.assetUrl) || nexusAssetUrl('/fonts/plusjakartasans-obf.woff'),
+        },
       }, 'warn');
-      try { delete doc.__nexusProxyFontObfuscationState; } catch (_) {}
+      restoreProxyFontObfuscation(doc);
     });
   }
 
   function setProxyFontObfuscation(enabled, pageUrl) {
-    proxyFontObfuscationEnabled = !!enabled;
+    proxyFontObfuscationEnabled = proxyFontObfuscationForced || !!enabled;
     try { localStorage.setItem('nexus-proxied-font-obfuscation-setting', proxyFontObfuscationEnabled ? '1' : '0'); } catch (_) {}
     var doc = null;
     try { doc = frame && frame.frame ? frame.frame.contentDocument : null; } catch (_) {}
     if (proxyFontObfuscationEnabled) installProxyFontObfuscation(doc, pageUrl || lastAllowedUrl);
     else restoreProxyFontObfuscation(doc);
-    __nexusDiagnostic('proxied-font-obfuscation-state', { enabled: proxyFontObfuscationEnabled }, 'info');
+    __nexusDiagnostic('proxied-font-obfuscation-state', {
+      enabled: proxyFontObfuscationEnabled,
+      forced: proxyFontObfuscationForced,
+      note: proxyFontObfuscationEnabled ? 'forced on for rendered proxied text' : 'disabled',
+    }, 'info');
   }
 
   // Install an observational WebRTC probe before the proxied page's own
@@ -2109,7 +2209,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=nexus-v46&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=nexus-v48&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2140,7 +2240,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v46';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v48';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2258,10 +2358,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v46';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v48';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v46';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v48';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -3365,7 +3465,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v46', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v48', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -3386,7 +3486,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v46',
+        script: '/1k123.js?build=nexus-v48',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3420,7 +3520,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v46&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v48&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3517,7 +3617,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v46',
+        script: '/1k123.js?build=nexus-v48',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3532,7 +3632,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v46',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v48',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

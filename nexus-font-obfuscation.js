@@ -185,11 +185,26 @@
     ]).then(function (result) {
       maps = result[0];
       reverse = result[1];
-      ready = true;
-      setupClipboard();
-      installObserver();
-      sweep();
-      return true;
+      if (!document.fonts || typeof document.fonts.load !== 'function') {
+        throw new Error('Font Loading API is unavailable');
+      }
+      var face = '400 16px "NexusObfuscated"';
+      var sample = maps.A || maps.a || '';
+      return Promise.race([
+        document.fonts.load(face, sample),
+        new Promise(function (_, reject) {
+          setTimeout(function () { reject(new Error('obfuscation font load timed out')); }, 5000);
+        }),
+      ]).then(function (faces) {
+        var loaded = !!(faces && faces.length);
+        var checked = typeof document.fonts.check !== 'function' || document.fonts.check(face, sample);
+        if (!loaded || !checked) throw new Error('obfuscation font did not pass the mapped-glyph check');
+        ready = true;
+        setupClipboard();
+        installObserver();
+        sweep();
+        return true;
+      });
     }).catch(function () {
       bootPromise = null;
       return false;

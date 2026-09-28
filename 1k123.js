@@ -1079,6 +1079,17 @@ async function handleRequest(event) {
     return fetch(event.request);
   }
 
+  // Internal Nexus assets are requested from the embed while a proxied page
+  // is active. The normal leaked-navigation recovery below must not reinterpret
+  // these paths as resources belonging to the current target (for example,
+  // /math/https%3A%2F%2Fexample.com%2Fplusjakartasans-obf-mappings.json).
+  // The marker is added only by Nexus itself, and the service worker fetches
+  // the marked request from the network without applying the proxy prefix.
+  if (url.origin === self.location.origin && url.searchParams.get('nexusasset') === '1') {
+    L.log('internal Nexus asset passthrough', url.pathname);
+    return fetch(event.request);
+  }
+
   // Accept links produced by an older build and move them to the current
   // route. This prevents stale tabs/bookmarks from becoming a 404 after the
   // route name changes.
