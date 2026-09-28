@@ -4,7 +4,7 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v53';
+import BareTransport from '../baremod/index.mjs?build=nexus-v65';
 
 function toBase64(bytes) {
   let text = '';
@@ -40,11 +40,15 @@ function headerValue(headers, name) {
   return key ? String(headers[key] || '') : '';
 }
 
-function requestLooksLikeSse(remote, headers) {
+export function requestLooksLikeSse(remote, headers) {
   if (/text\/event-stream/i.test(headerValue(headers, 'accept'))) return true;
+  // A path such as /images/media/event/thumb/photo.jpg is a static asset,
+  // not an EventSource. Its previous SSE probe delayed and sometimes aborted
+  // real images before Bare got a chance to serve them.
+  if (requestLooksLikeMedia(remote, headers)) return false;
   try {
     const url = remote instanceof URL ? remote : new URL(String(remote || ''));
-    const pathAndQuery = `${url.pathname} ${url.search}`;
+    const pathAndQuery = `${url.pathname}${url.search}`;
     return /(?:^|[\/_-])(?:sse|events?|event-stream|subscribe|subscriptions)(?:[\/_?&=-]|$)/i.test(pathAndQuery);
   } catch (_) {
     return false;

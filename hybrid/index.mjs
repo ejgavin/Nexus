@@ -3,8 +3,8 @@
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
 import WispTransport from '../e7px/index.mjs';
-import BareTransport from '../baremod/index.mjs?build=nexus-v53';
-import HttpBridgeTransport, { requestLooksLikeMedia } from '../httpbridge/index.mjs?build=nexus-v53';
+import BareTransport from '../baremod/index.mjs?build=nexus-v65';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v65';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -43,17 +43,6 @@ function headerValue(headers, name) {
   const wanted = String(name || '').toLowerCase();
   const key = Object.keys(headers || {}).find((entry) => entry.toLowerCase() === wanted);
   return key ? String(headers[key] || '') : '';
-}
-
-function requestLooksLikeSse(remote, headers) {
-  if (/text\/event-stream/i.test(headerValue(headers, 'accept'))) return true;
-  try {
-    const url = remote instanceof URL ? remote : new URL(String(remote || ''));
-    const pathAndQuery = `${url.pathname} ${url.search}`;
-    return /(?:^|[\/_-])(?:sse|events?|event-stream|subscribe|subscriptions)(?:[\/_?&=-]|$)/i.test(pathAndQuery);
-  } catch (_) {
-    return false;
-  }
 }
 
 function looksLikeTransportFailure(response, method) {

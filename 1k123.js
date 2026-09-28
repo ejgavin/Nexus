@@ -227,8 +227,23 @@ function ensureScramjetSchema() {
 var _schemaReady = ensureScramjetSchema();
 var _exports = self[_lw]();
 var _engine;
+var pendingIframeReferrers = new Map();
 var _engineReady = _schemaReady.then(function () {
   _engine = new _exports[_sw]();
+  // Scramjet can receive an iframe navigation with no clientId. Its normal
+  // Referer reconstruction then has no WindowClient to inspect. The browser's
+  // Request.referrer is still available, but Request(headers) strips Referer
+  // because it is a forbidden browser header. Apply it at the BareMux boundary
+  // instead, where headers represent the upstream HTTP request.
+  var originalTransportFetch = _engine.client.fetch;
+  _engine.client.fetch = function (target, options) {
+    var key = String(target && target.href || target);
+    var referrer = pendingIframeReferrers.get(key);
+    if (!referrer || !options) return originalTransportFetch.call(this, target, options);
+    var headers = new Headers(options.headers || {});
+    if (!headers.has('Referer')) headers.set('Referer', referrer);
+    return originalTransportFetch.call(this, target, Object.assign({}, options, { headers: headers }));
+  };
   L.log('ScramjetServiceWorker constructed (after IDB schema verification)');
   return _engine;
 });
@@ -285,7 +300,12 @@ function isAppShellRequest(request, url) {
   if (path === '/' || path === '/index.html' || path === '/embed' || path === '/embed.html' ||
       path === '/1k123.js' || path === '/config.js' || path === '/worker.js' ||
       path === '/cache-mgr.js' || path === '/logo.png' || path === '/favicon.ico' ||
-      path === '/nexus-enhancements.js' || path === '/nexus-enhancements.css') return true;
+      path === '/nexus-enhancements.js' || path === '/nexus-enhancements.css' ||
+      path === '/nexus-font-obfuscation.js' ||
+      path === '/plusjakartasans-obf-mappings.json' ||
+      path === '/plusjakartasans-obf-reverse-mappings.json' ||
+      path === '/fonts/plusjakartasans-obf.woff' ||
+      path === '/fonts/plusjakartasans-obf.woff2') return true;
   if (path.indexOf('/assets/') === 0) return true;
   if (path.indexOf('/q9vx/') === 0) return true;
   if (path.indexOf('/m4thx/') === 0) return true;
@@ -1085,6 +1105,21 @@ function repairReconstructedResponse(response) {
   }
 }
 
+// A browser-created cross-origin iframe navigation can have an empty clientId
+// even though its Request.referrer points at the proxied parent page. Scramjet
+// then cannot infer the upstream Referer from its WindowClient. Use only the
+// browser-supplied referrer; never invent one for direct/no-referrer requests.
+function proxiedIframeReferrer(request) {
+  if (!request || request.destination !== 'iframe' || !request.referrer) return '';
+  try {
+    var referrer = new URL(request.referrer);
+    if (referrer.origin !== self.location.origin || referrer.pathname.indexOf(_pref) !== 0) return '';
+    var upstream = new URL(decodeApplicationPath(referrer.pathname));
+    if (!/^https?:$/.test(upstream.protocol) || upstream.origin === self.location.origin) return '';
+    return upstream.href;
+  } catch (_) { return ''; }
+}
+
 async function handleRequest(event) {
   var url;
   try {
@@ -1266,7 +1301,17 @@ async function handleRequest(event) {
 
   try {
     if (_engine.route(event)) {
-      return repairReconstructedResponse(await _engine.fetch(event));
+      var referrer = proxiedIframeReferrer(event.request);
+      var targetUrl = '';
+      if (referrer && event.request.method === 'GET') {
+        try { targetUrl = new URL(decodeApplicationPath(url.pathname)).href; } catch (_) {}
+        if (targetUrl) pendingIframeReferrers.set(targetUrl, referrer);
+      }
+      try {
+        return repairReconstructedResponse(await _engine.fetch(event));
+      } finally {
+        if (targetUrl) pendingIframeReferrers.delete(targetUrl);
+      }
     }
   } catch (e) {
     L.err('_engine.fetch() threw', url.pathname, e);

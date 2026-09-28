@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import HybridTransport from '../hybrid/index.mjs';
+import { requestLooksLikeSse } from '../httpbridge/index.mjs';
 
 // Diagnostics are not under test; avoid keeping the Node test process alive.
 const originalBroadcastChannel = globalThis.BroadcastChannel;
@@ -10,6 +11,12 @@ after(() => { globalThis.BroadcastChannel = originalBroadcastChannel; });
 function transport() {
   return new HybridTransport('', 'https://bare.example/api/bare/', 'https://bare.example/api/wsbridge/', '', '', 'bare-first');
 }
+
+test('SSE detection does not divert event-named media to the polling bridge', () => {
+  assert.equal(requestLooksLikeSse(new URL('https://r2.thesportsdb.com/images/media/event/thumb/photo.jpg'), {}), false);
+  assert.equal(requestLooksLikeSse(new URL('https://example.com/events'), { Accept: 'text/event-stream' }), true);
+  assert.equal(requestLooksLikeSse(new URL('https://example.com/events'), {}), true);
+});
 
 test('a failed bridge fallback does not retry itself or disable Bare', async () => {
   const hybrid = transport();
