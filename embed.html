@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v45';
+    window.__nexusSwBuild = 'nexus-v46';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -200,8 +200,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v45"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v45"></script>
+  <script src="/m4thx/index.js?build=nexus-v46"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v46"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -319,6 +319,11 @@
     ? /^(1|true|all|on)$/i.test(proxyFontObfuscationRaw)
     : localStorage.getItem('nexus-proxied-font-obfuscation-setting') === '1';
   var proxyFontMappingsPromise = null;
+  __nexusDiagnostic('proxied-font-obfuscation-state', {
+    enabled: proxyFontObfuscationEnabled,
+    source: proxyFontObfuscationRaw !== null && proxyFontObfuscationRaw !== undefined ? 'url' : 'localStorage',
+    note: proxyFontObfuscationEnabled ? 'waiting for proxied document text' : 'disabled; enable the proxied page text setting',
+  }, 'info');
 
   // Optional text-only obfuscation for the document Scramjet is displaying.
   // This intentionally runs from the embed context and edits only rendered
@@ -383,6 +388,8 @@
       original: new WeakMap(),
       nodes: [],
       attributes: [],
+      encodedNodes: 0,
+      encodedChars: 0,
       observer: null,
       style: null,
       clipboardHandler: null,
@@ -432,6 +439,8 @@
         if (encoded === text) return;
         state.original.set(node, text);
         state.nodes.push(node);
+        state.encodedNodes += 1;
+        state.encodedChars += text.length;
         node.nodeValue = encoded;
         mark(parent);
       }
@@ -496,7 +505,13 @@
         });
         state.observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true });
       }
-      __nexusDiagnostic('proxied-font-obfuscation-ready', { url: pageUrl || '', textOnly: true }, 'success');
+      __nexusDiagnostic('proxied-font-obfuscation-ready', {
+        url: pageUrl || '',
+        textOnly: true,
+        encodedNodes: state.encodedNodes,
+        encodedChars: state.encodedChars,
+        documentOrigin: doc.location && doc.location.origin ? doc.location.origin : '',
+      }, 'success');
     }).catch(function (error) {
       __nexusDiagnostic('proxied-font-obfuscation-failed', {
         url: pageUrl || '',
@@ -2094,7 +2109,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=nexus-v45&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=nexus-v46&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2125,7 +2140,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v45';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v46';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2243,10 +2258,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v45';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v46';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v45';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v46';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -3350,7 +3365,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v45', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v46', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -3371,7 +3386,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v45',
+        script: '/1k123.js?build=nexus-v46',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3405,7 +3420,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v45&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v46&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3502,7 +3517,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v45',
+        script: '/1k123.js?build=nexus-v46',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3517,7 +3532,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v45',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v46',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
@@ -3697,6 +3712,21 @@
       // must not trigger the embed restriction or replace the address bar.
       var contextWindow = e && e.window ? e.window : thisFrame.frame.contentWindow;
       syncAetherContextCookie(contextWindow, e && e.client, lastAllowedUrl || url);
+      // contextInit is earlier than the iframe load event and is also emitted
+      // for documents created by client-side navigation. Install here as well
+      // as in watchProxiedDocument so the option covers the first rendered
+      // text and nested proxied documents instead of waiting for a later load.
+      try {
+        var contextDocument = contextWindow && contextWindow.document;
+        if (proxyFontObfuscationEnabled && contextDocument) {
+          installProxyFontObfuscation(contextDocument, lastAllowedUrl || url);
+        }
+      } catch (fontError) {
+        __nexusDiagnostic('proxied-font-obfuscation-context-failed', {
+          url: lastAllowedUrl || url || '',
+          message: fontError && fontError.message ? fontError.message : String(fontError),
+        }, 'warn');
+      }
       installWebRtcMonitor(contextWindow, e);
       installPopupBlocker(e && e.window ? e.window : thisFrame.frame.contentWindow);
       try { installPopupDocumentGuards((e && e.window && e.window.document) || thisFrame.frame.contentDocument); } catch (_) {}

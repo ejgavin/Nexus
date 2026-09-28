@@ -51,7 +51,7 @@ self.__scramjet$config = {
   prefix: '/math/',
   files: {
     wasm: '/q9vx/sj.wasm.wasm',
-    all:  '/q9vx/sj.all.js?build=nexus-v45',
+    all:  '/q9vx/sj.all.js?build=nexus-v46',
     sync: '/q9vx/sj.sync.js',
   }
 };
