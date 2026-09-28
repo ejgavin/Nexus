@@ -35,7 +35,11 @@
   function encode(text) {
     if (!maps || !text) return text;
     var out = '';
-    for (var i = 0; i < text.length; i++) out += maps[text[i]] || text[i];
+    for (var i = 0; i < text.length; i++) {
+      var char = text[i];
+      // Whitespace must retain its CSS collapsing behavior and width.
+      out += /\s/.test(char) ? char : (maps[char] || char);
+    }
     return out;
   }
 
