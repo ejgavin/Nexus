@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>TCP / TURN check</title>
+    <link rel="stylesheet" href="./style.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="masthead">
+        <a class="back" href="/">← Neko test</a>
+        <span class="secure"><span class="dot"></span> Client → TURN: TLS/TCP</span>
+      </header>
+
+      <section class="card" aria-labelledby="title">
+        <div class="eyebrow">NETWORK DIAGNOSTIC</div>
+        <h1 id="title">TURN connection check</h1>
+        <p class="intro">Checks whether this browser can reach your TURN server over encrypted TCP. It does not open a Neko session or send video.</p>
+
+        <form id="test-form">
+          <div class="fields">
+            <label class="field host-field">
+              <span>TURN server</span>
+              <input id="host" name="host" type="text" value="turn.neko-test.versioning.org" autocomplete="off" spellcheck="false" required>
+            </label>
+            <label class="field port-field">
+              <span>TLS port</span>
+              <input id="port" name="port" type="number" value="4443" min="1" max="65535" inputmode="numeric" required>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>TURN username</span>
+            <input id="username" name="username" type="text" value="turnuser" autocomplete="off" spellcheck="false" required>
+          </label>
+
+          <label class="field">
+            <span>TURN password</span>
+            <input id="password" name="password" type="password" autocomplete="new-password" required>
+          </label>
+
+          <button id="run" type="submit">Test TCP/TLS TURN</button>
+        </form>
+
+        <section class="result" aria-live="polite" aria-atomic="true">
+          <div class="result-heading">
+            <span id="status-dot" class="status-dot idle"></span>
+            <h2 id="status-title">Ready to test</h2>
+          </div>
+          <p id="status-message">Enter your TURN password, then run the check.</p>
+          <dl id="details" class="details" hidden></dl>
+          <pre id="log" class="log" hidden></pre>
+        </section>
+      </section>
+
+      <aside class="note">
+        <strong>What this proves</strong>
+        <p>The browser is configured for relay-only ICE and asks for a <code>turns:</code> allocation over TCP/TLS. A passing result proves TURN authentication and allocation worked; it does not prove a full video or data-channel session to Neko.</p>
+        <p>This page uses no WebSocket, separate STUN server, or direct ICE candidate path. Your password stays in this page’s memory and is sent only to the TURN server.</p>
+        <p><strong>UDP limitation:</strong> standard TURN carries client-to-server messages over TCP/TLS but relays peer traffic using UDP on the server side. This allocation-only check sends no peer/media traffic, but TURN may reserve a UDP relay socket. <a href="https://www.rfc-editor.org/rfc/rfc8656.html#section-3.1" target="_blank" rel="noopener noreferrer">RFC 8656 §3.1</a>.</p>
+      </aside>
+    </main>
+  </body>
+</html>

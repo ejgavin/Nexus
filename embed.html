@@ -313,6 +313,208 @@
   var cleanFrameDocument = null;
   var destinationHiderObserver = null;
   var aetherOverlayObserver = null;
+  var proxyFontObfuscationRaw = qs.has('proxyobfuscate') ? qs.get('proxyobfuscate') :
+    (qs.has('proxiedobfuscate') ? qs.get('proxiedobfuscate') : qs.get('proxied-font-obfuscation'));
+  var proxyFontObfuscationEnabled = proxyFontObfuscationRaw !== null && proxyFontObfuscationRaw !== undefined
+    ? /^(1|true|all|on)$/i.test(proxyFontObfuscationRaw)
+    : localStorage.getItem('nexus-proxied-font-obfuscation-setting') === '1';
+  var proxyFontMappingsPromise = null;
+
+  // Optional text-only obfuscation for the document Scramjet is displaying.
+  // This intentionally runs from the embed context and edits only rendered
+  // text nodes in the browsing document; it never rewrites scripts, styles,
+  // media, editable fields, or the URL itself.
+  function proxyFontMappings() {
+    if (proxyFontMappingsPromise) return proxyFontMappingsPromise;
+    var mapUrl = new URL('/plusjakartasans-obf-mappings.json', location.origin).href;
+    var reverseUrl = new URL('/plusjakartasans-obf-reverse-mappings.json', location.origin).href;
+    proxyFontMappingsPromise = Promise.all([
+      fetch(mapUrl, { cache: 'force-cache' }).then(function (response) {
+        if (!response.ok) throw new Error('font mapping request returned ' + response.status);
+        return response.json();
+      }),
+      fetch(reverseUrl, { cache: 'force-cache' }).then(function (response) {
+        if (!response.ok) throw new Error('reverse font mapping request returned ' + response.status);
+        return response.json();
+      }),
+    ]).catch(function (error) {
+      proxyFontMappingsPromise = null;
+      throw error;
+    });
+    return proxyFontMappingsPromise;
+  }
+
+  function restoreProxyFontObfuscation(doc) {
+    if (!doc) return;
+    var state = null;
+    try { state = doc.__nexusProxyFontObfuscationState; } catch (_) {}
+    if (!state) return;
+    try { if (state.observer) state.observer.disconnect(); } catch (_) {}
+    try { if (state.clipboardHandler) doc.removeEventListener('copy', state.clipboardHandler, true); } catch (_) {}
+    (state.nodes || []).forEach(function (node) {
+      try {
+        if (node && node.isConnected && state.original.has(node)) {
+          node.nodeValue = state.original.get(node);
+          if (node.parentElement) node.parentElement.removeAttribute('data-nexus-proxy-font-obfuscated');
+        }
+      } catch (_) {}
+    });
+    try {
+      (state.attributes || []).forEach(function (item) {
+        if (item && item.element && item.element.isConnected && item.original != null) {
+          item.element.setAttribute('title', item.original);
+          item.element.removeAttribute('data-nexus-proxy-font-obfuscated');
+        }
+      });
+    } catch (_) {}
+    try { if (state.style && state.style.parentNode) state.style.parentNode.removeChild(state.style); } catch (_) {}
+    try { delete doc.__nexusProxyFontObfuscationState; } catch (_) { try { doc.__nexusProxyFontObfuscationState = null; } catch (_) {} }
+  }
+
+  function installProxyFontObfuscation(doc, pageUrl) {
+    if (!proxyFontObfuscationEnabled || !doc || !doc.documentElement) return;
+    var existing = null;
+    try { existing = doc.__nexusProxyFontObfuscationState; } catch (_) {}
+    if (existing) {
+      if (existing.sweep) existing.sweep();
+      return;
+    }
+    var state = {
+      original: new WeakMap(),
+      nodes: [],
+      attributes: [],
+      observer: null,
+      style: null,
+      clipboardHandler: null,
+      ready: false,
+      sweep: function () {},
+    };
+    try { doc.__nexusProxyFontObfuscationState = state; } catch (_) {}
+
+    proxyFontMappings().then(function (mappingPair) {
+      if (!proxyFontObfuscationEnabled || !doc.documentElement) {
+        try { delete doc.__nexusProxyFontObfuscationState; } catch (_) {}
+        return;
+      }
+      var maps = mappingPair[0] || {};
+      var reverse = mappingPair[1] || {};
+      var view = doc.defaultView || window;
+      var PUA_RE = /[\uE000-\uF8FF]/;
+      var EXCLUDE = 'script,style,noscript,template,code,pre,svg,svg *,canvas,textarea,input,select,option,iframe,video,audio,object,embed,head,head *,title,meta,link,[contenteditable="true"],[contenteditable=""]';
+      function excluded(element) {
+        if (!element || element.nodeType !== 1) return true;
+        try {
+          return element.matches(EXCLUDE) || !!element.closest(EXCLUDE);
+        } catch (_) { return true; }
+      }
+      function encode(text) {
+        var out = '';
+        for (var i = 0; i < text.length; i++) out += maps[text[i]] || text[i];
+        return out;
+      }
+      function decode(text) {
+        var out = '';
+        for (var i = 0; i < text.length; i++) out += reverse[text[i]] || text[i];
+        return out;
+      }
+      function mark(element) {
+        if (element && element.nodeType === 1) {
+          element.setAttribute('data-nexus-proxy-font-obfuscated', 'true');
+        }
+      }
+      function processText(node) {
+        if (!node || node.nodeType !== 3) return;
+        var parent = node.parentElement;
+        if (!parent || excluded(parent)) return;
+        var text = node.nodeValue || '';
+        if (!text.trim() || PUA_RE.test(text)) return;
+        var encoded = encode(text);
+        if (encoded === text) return;
+        state.original.set(node, text);
+        state.nodes.push(node);
+        node.nodeValue = encoded;
+        mark(parent);
+      }
+      function processRoot(root) {
+        if (!root) return;
+        if (root.nodeType === 3) { processText(root); return; }
+        if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+        if (root.nodeType === 1 && excluded(root)) return;
+        var filter = view.NodeFilter || { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+        var walker;
+        try {
+          walker = doc.createTreeWalker(root, filter.SHOW_TEXT, {
+            acceptNode: function (node) {
+              return node.parentElement && !excluded(node.parentElement)
+                ? filter.FILTER_ACCEPT : filter.FILTER_REJECT;
+            },
+          });
+        } catch (_) { return; }
+        var nodes = [], node;
+        while ((node = walker.nextNode())) nodes.push(node);
+        nodes.forEach(processText);
+      }
+      var style = doc.createElement('style');
+      style.setAttribute('data-nexus-proxy-font-obfuscation', 'true');
+      style.textContent = '@font-face{font-family:NexusObfuscated;src:url("' + location.origin + '/fonts/plusjakartasans-obf.woff2") format("woff2"),url("' + location.origin + '/fonts/plusjakartasans-obf.woff") format("woff");font-display:swap} [data-nexus-proxy-font-obfuscated]{font-family:NexusObfuscated,system-ui,sans-serif!important}';
+      (doc.head || doc.documentElement).appendChild(style);
+      state.style = style;
+      state.ready = true;
+      state.clipboardHandler = function (event) {
+        try {
+          var selection = view.getSelection && view.getSelection();
+          if (!selection || !selection.rangeCount || !event.clipboardData) return;
+          event.preventDefault();
+          event.clipboardData.setData('text/plain', decode(selection.toString()));
+        } catch (_) {}
+      };
+      doc.addEventListener('copy', state.clipboardHandler, true);
+      state.sweep = function () { if (state.ready && proxyFontObfuscationEnabled) processRoot(doc.body || doc.documentElement); };
+      state.sweep();
+      if (typeof MutationObserver === 'function') {
+        var queued = false;
+        var roots = [];
+        function schedule(root) {
+          if (root && roots.indexOf(root) === -1) roots.push(root);
+          if (queued) return;
+          queued = true;
+          var run = function () {
+            queued = false;
+            var pending = roots.splice(0, roots.length);
+            pending.forEach(processRoot);
+          };
+          if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
+          else setTimeout(run, 20);
+        }
+        state.observer = new MutationObserver(function (records) {
+          records.forEach(function (record) {
+            if (record.type === 'characterData') schedule(record.target);
+            else if (record.type === 'childList') {
+              for (var i = 0; i < record.addedNodes.length; i++) schedule(record.addedNodes[i]);
+            }
+          });
+        });
+        state.observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true });
+      }
+      __nexusDiagnostic('proxied-font-obfuscation-ready', { url: pageUrl || '', textOnly: true }, 'success');
+    }).catch(function (error) {
+      __nexusDiagnostic('proxied-font-obfuscation-failed', {
+        url: pageUrl || '',
+        message: error && error.message ? error.message : String(error),
+      }, 'warn');
+      try { delete doc.__nexusProxyFontObfuscationState; } catch (_) {}
+    });
+  }
+
+  function setProxyFontObfuscation(enabled, pageUrl) {
+    proxyFontObfuscationEnabled = !!enabled;
+    try { localStorage.setItem('nexus-proxied-font-obfuscation-setting', proxyFontObfuscationEnabled ? '1' : '0'); } catch (_) {}
+    var doc = null;
+    try { doc = frame && frame.frame ? frame.frame.contentDocument : null; } catch (_) {}
+    if (proxyFontObfuscationEnabled) installProxyFontObfuscation(doc, pageUrl || lastAllowedUrl);
+    else restoreProxyFontObfuscation(doc);
+    __nexusDiagnostic('proxied-font-obfuscation-state', { enabled: proxyFontObfuscationEnabled }, 'info');
+  }
 
   // Install an observational WebRTC probe before the proxied page's own
   // scripts run.  This is deliberately kept in the page context: the outer
@@ -1550,6 +1752,7 @@
   }
 
   function watchProxiedDocument(frameEl, pageUrl) {
+    var previousCleanFrameDocument = cleanFrameDocument;
     if (cleanObserver) { try { cleanObserver.disconnect(); } catch (e) {} cleanObserver = null; }
     if (audioObserver) { try { audioObserver.disconnect(); } catch (e) {} audioObserver = null; }
     if (adblockObserver) { try { adblockObserver.disconnect(); } catch (e) {} adblockObserver = null; }
@@ -1561,7 +1764,12 @@
     var doc = null;
     try { doc = frameEl.contentDocument; } catch (e) {}
     if (!doc) return;
+    if (previousCleanFrameDocument && previousCleanFrameDocument !== doc) {
+      restoreProxyFontObfuscation(previousCleanFrameDocument);
+    }
     cleanFrameDocument = doc;
+    if (proxyFontObfuscationEnabled) installProxyFontObfuscation(doc, pageUrl);
+    else restoreProxyFontObfuscation(doc);
     hideLinkDestinations(doc);
     try {
       var destinationScanQueued = false;
@@ -3606,6 +3814,8 @@
       log('page cleanup updated', { enabled: cleanEnabled, selector: cleanSelector });
     } else if (e.data.cmd === 'setAdblock') {
       applyAdblockSetting(e.data.enabled !== false);
+    } else if (e.data.cmd === 'setFontObfuscation') {
+      setProxyFontObfuscation(e.data.enabled === true, lastAllowedUrl);
     } else if (e.data.cmd === 'clearSiteData') {
       var clearRequestId = String(e.data.requestId || ('site-data-' + Date.now()));
       clearCurrentSiteData(clearRequestId).then(function (result) {

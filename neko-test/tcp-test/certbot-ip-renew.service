@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew the Neko VPS public-IP TLS certificate
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/certbot renew --cert-name 34.68.110.223 --quiet --no-random-sleep-on-renew

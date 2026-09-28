@@ -584,6 +584,14 @@
               <input id="use-websocket-payload-logs" type="checkbox"/>
               <div class="setting-label"><label for="use-websocket-payload-logs">WebSocket payload diagnostics</label><small>Capture exact text or base64 frame data in Diagnostics, up to 128 KB per frame. Off by default; sensitive page data may be included.</small></div>
             </div>
+            <div class="setting-row">
+              <input id="use-font-obfuscation" type="checkbox"/>
+              <div class="setting-label"><label for="use-font-obfuscation">Obfuscate Nexus text</label><small>Use a reversible display font for visible Nexus labels. Off by default; controls and editable fields stay normal.</small></div>
+            </div>
+            <div class="setting-row">
+              <input id="use-proxied-font-obfuscation" type="checkbox"/>
+              <div class="setting-label"><label for="use-proxied-font-obfuscation">Obfuscate proxied page text</label><small>Apply the same reversible display layer inside proxied pages. Scripts, styles, media, and editable fields are left untouched.</small></div>
+            </div>
           </details>
           <div id="settings-actions"><button class="settings-action" id="settings-reset">Reset</button><button class="settings-action primary" id="settings-apply">Apply</button></div>
         </div>
@@ -714,6 +722,8 @@
   var useWispFirstInput = document.getElementById('use-wisp-first');
   var useScramjetLogsInput = document.getElementById('use-scramjet-logs');
   var useWebSocketPayloadLogsInput = document.getElementById('use-websocket-payload-logs');
+  var useFontObfuscationInput = document.getElementById('use-font-obfuscation');
+  var useProxiedFontObfuscationInput = document.getElementById('use-proxied-font-obfuscation');
   var clearSiteDataButton = document.getElementById('clear-site-data');
   var siteDataHost = document.getElementById('site-data-host');
   var siteDataStatus = document.getElementById('site-data-status');
@@ -764,6 +774,16 @@
     (query.get('scramjetlogs') !== '0' && localStorage.getItem('nexus-scramjet-logs') === '1');
   var websocketPayloadLogs = query.get('websocketpayloadlogs') === '1' ||
     (query.get('websocketpayloadlogs') !== '0' && localStorage.getItem('nexus-websocket-payload-logs') === '1');
+  var explicitFontObfuscation = query.has('obfuscate') ? query.get('obfuscate') :
+    (query.has('fontobfuscate') ? query.get('fontobfuscate') : query.get('font-obfuscation'));
+  var fontObfuscationEnabled = explicitFontObfuscation !== null && explicitFontObfuscation !== undefined
+    ? /^(1|true|all|on)$/i.test(explicitFontObfuscation)
+    : localStorage.getItem('nexus-font-obfuscation-setting') === '1';
+  var explicitProxiedFontObfuscation = query.has('proxyobfuscate') ? query.get('proxyobfuscate') :
+    (query.has('proxiedobfuscate') ? query.get('proxiedobfuscate') : query.get('proxied-font-obfuscation'));
+  var proxiedFontObfuscationEnabled = explicitProxiedFontObfuscation !== null && explicitProxiedFontObfuscation !== undefined
+    ? /^(1|true|all|on)$/i.test(explicitProxiedFontObfuscation)
+    : localStorage.getItem('nexus-proxied-font-obfuscation-setting') === '1';
   var cleanParam = query.get('clean') || query.get('remove') || query.get('remove_element');
   var cleanEnabled = true;
   var cleanSelector = query.get('remove_selector') || query.get('selector') || '';
@@ -782,6 +802,8 @@
   useSocksInput.checked = socksEnabled;
   useScramjetLogsInput.checked = scramjetLogs;
   useWebSocketPayloadLogsInput.checked = websocketPayloadLogs;
+  useFontObfuscationInput.checked = fontObfuscationEnabled;
+  useProxiedFontObfuscationInput.checked = proxiedFontObfuscationEnabled;
 
   function syncTransportControls() {
     var bridgeOn = !!useHttpBridgeInput.checked;
@@ -1273,6 +1295,11 @@
       if (socksEnabled) params.push('socks=1');
       params.push('scramjetlogs=' + (scramjetLogs ? '1' : '0'));
       params.push('websocketpayloadlogs=' + (websocketPayloadLogs ? '1' : '0'));
+      if (explicitProxiedFontObfuscation !== null && explicitProxiedFontObfuscation !== undefined) {
+        params.push('proxyobfuscate=' + (proxiedFontObfuscationEnabled ? '1' : '0'));
+      } else if (proxiedFontObfuscationEnabled) {
+        params.push('proxyobfuscate=1');
+      }
       if (params.length) src = '/embed.html?' + params.join('&') + '#' + encodedTarget;
       log('nav() setting fr.src (fresh embed.html load)', src);
       embedReady = false;
@@ -1410,6 +1437,8 @@
     socksEnabled = !!useSocksInput.checked;
     scramjetLogs = !!useScramjetLogsInput.checked;
     websocketPayloadLogs = !!useWebSocketPayloadLogsInput.checked;
+    fontObfuscationEnabled = !!useFontObfuscationInput.checked;
+    proxiedFontObfuscationEnabled = !!useProxiedFontObfuscationInput.checked;
     try { localStorage.setItem('nexus-httpbridge-setting', useHttpBridge ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-httpbridge-ws-setting', useHttpBridgeWsOnly ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-sse-ws-setting', useSseWs ? '1' : '0'); } catch (_) {}
@@ -1421,9 +1450,15 @@
     try { localStorage.setItem('nexus-socks-setting', socksEnabled ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-scramjet-logs', scramjetLogs ? '1' : '0'); } catch (_) {}
     try { localStorage.setItem('nexus-websocket-payload-logs', websocketPayloadLogs ? '1' : '0'); } catch (_) {}
+    try { localStorage.setItem('nexus-font-obfuscation-setting', fontObfuscationEnabled ? '1' : '0'); } catch (_) {}
+    try { localStorage.setItem('nexus-proxied-font-obfuscation-setting', proxiedFontObfuscationEnabled ? '1' : '0'); } catch (_) {}
     try { if (fr && fr.contentWindow) fr.contentWindow.__nexusWebSocketPayloadLogs = websocketPayloadLogs; } catch (_) {}
+    try {
+      window.dispatchEvent(new CustomEvent('nexus-font-obfuscation-toggle', { detail: { enabled: fontObfuscationEnabled } }));
+    } catch (_) {}
     syncTransportControls();
     if (activeTab && activeTab.embedReady) cmd('setAdblock', { enabled: adblockEnabled });
+    if (activeTab && activeTab.embedReady) cmd('setFontObfuscation', { enabled: proxiedFontObfuscationEnabled });
     smsg.textContent = scramjetLogs ? 'Scramjet diagnostics enabled for new pages' : 'Scramjet diagnostics disabled';
     settingsPanel.classList.remove('open');
     if (settingsDismiss) settingsDismiss.classList.remove('open');
@@ -1452,6 +1487,10 @@
     useScramjetLogsInput.checked = false;
     websocketPayloadLogs = false;
     useWebSocketPayloadLogsInput.checked = false;
+    fontObfuscationEnabled = false;
+    useFontObfuscationInput.checked = false;
+    proxiedFontObfuscationEnabled = false;
+    useProxiedFontObfuscationInput.checked = false;
     try { localStorage.setItem('nexus-httpbridge-setting', '1'); } catch (_) {}
     try { localStorage.setItem('nexus-httpbridge-ws-setting', '1'); } catch (_) {}
     try { localStorage.setItem('nexus-sse-ws-setting', '0'); } catch (_) {}
@@ -1463,6 +1502,12 @@
     try { localStorage.setItem('nexus-socks-setting', '0'); } catch (_) {}
     try { localStorage.setItem('nexus-scramjet-logs', '0'); } catch (_) {}
     try { localStorage.setItem('nexus-websocket-payload-logs', '0'); } catch (_) {}
+    try { localStorage.setItem('nexus-font-obfuscation-setting', '0'); } catch (_) {}
+    try { localStorage.setItem('nexus-proxied-font-obfuscation-setting', '0'); } catch (_) {}
+    try {
+      window.dispatchEvent(new CustomEvent('nexus-font-obfuscation-toggle', { detail: { enabled: false } }));
+    } catch (_) {}
+    if (activeTab && activeTab.embedReady) cmd('setFontObfuscation', { enabled: false });
     syncTransportControls();
     settingsPanel.classList.remove('open');
     if (settingsDismiss) settingsDismiss.classList.remove('open');
@@ -1558,6 +1603,16 @@
       document.getElementById('settings-apply').click();
     },
     getAdblockEnabled: function () { return adblockEnabled; },
+    getFontObfuscationEnabled: function () { return fontObfuscationEnabled; },
+    getProxiedFontObfuscationEnabled: function () { return proxiedFontObfuscationEnabled; },
+    setFontObfuscation: function (enabled) {
+      useFontObfuscationInput.checked = !!enabled;
+      document.getElementById('settings-apply').click();
+    },
+    setProxiedFontObfuscation: function (enabled) {
+      useProxiedFontObfuscationInput.checked = !!enabled;
+      document.getElementById('settings-apply').click();
+    },
     getTransportState: function () {
       return {
         httpBridge: useHttpBridge,
@@ -1567,6 +1622,8 @@
         sseReplacement: useSseReplacement,
         wispFirst: useWispFirst,
         socks: socksEnabled,
+        fontObfuscation: fontObfuscationEnabled,
+        proxiedFontObfuscation: proxiedFontObfuscationEnabled,
       };
     },
   };
@@ -1581,6 +1638,7 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
+<script src="/nexus-font-obfuscation.js?build=nexus-v44"></script>
 <script src="/nexus-enhancements.js?build=nexus-v44"></script>
 </body>
 </html>

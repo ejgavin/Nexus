@@ -1,3 +1,7 @@
+/* Optional reversible display font used by the text-obfuscation setting. */
+@font-face{font-family:'NexusObfuscated';src:url('/fonts/plusjakartasans-obf.woff2') format('woff2'),url('/fonts/plusjakartasans-obf.woff') format('woff');font-style:normal;font-weight:100 900;font-display:swap}
+.nexus-font-obfuscated{font-family:'NexusObfuscated',system-ui,sans-serif!important}
+
 /* Nexus workspace, tab, shield, and diagnostics interface */
 .site-data-control{margin:10px 0 2px;padding:11px 0;border-top:1px solid var(--b)}
 .site-data-heading{color:var(--tx);font-size:11px;font-weight:700;margin-bottom:5px}

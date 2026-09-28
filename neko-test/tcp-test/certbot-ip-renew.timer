@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the Neko VPS public-IP certificate for renewal every four hours
+
+[Timer]
+OnActiveSec=4h
+OnUnitActiveSec=4h
+AccuracySec=1min
+Unit=certbot-ip-renew.service
+
+[Install]
+WantedBy=timers.target
