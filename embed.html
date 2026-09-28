@@ -11,7 +11,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v48';
+    window.__nexusSwBuild = 'nexus-v49';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -200,8 +200,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v48"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v48"></script>
+  <script src="/m4thx/index.js?build=nexus-v49"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v49"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -483,7 +483,9 @@
       }
       var style = doc.createElement('style');
       style.setAttribute('data-nexus-proxy-font-obfuscation', 'true');
-      style.textContent = '[data-nexus-proxy-font-obfuscated],[data-nexus-proxy-font-obfuscated] *{font-family:NexusObfuscated,system-ui,sans-serif!important;font-style:normal!important;font-weight:400!important}';
+      // Swap only the glyph face. The proxied site's own weight, style,
+      // size, spacing, and line-height all affect layout and must be retained.
+      style.textContent = '[data-nexus-proxy-font-obfuscated]{font-family:NexusObfuscated,system-ui,sans-serif!important}';
       (doc.head || doc.documentElement).appendChild(style);
       state.style = style;
       var fontStatus = {
@@ -519,7 +521,7 @@
           }
           var blobUrl = UrlCtor.createObjectURL(new Blob([buffer], { type: 'font/woff' }));
           state.fontObjectUrl = blobUrl;
-          var loadedFace = new FontFaceCtor('NexusObfuscated', 'url("' + blobUrl + '")', { style: 'normal', weight: '400' });
+          var loadedFace = new FontFaceCtor('NexusObfuscated', 'url("' + blobUrl + '")', { style: 'normal', weight: '100 900' });
           return loadedFace.load().then(function (readyFace) {
             doc.fonts.add(readyFace);
             state.fontFace = readyFace;
@@ -2209,7 +2211,7 @@
     prefix: '/math/',
     files: {
       wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=nexus-v48&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      all:  '/q9vx/sj.all.js?build=nexus-v49&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2240,7 +2242,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v48';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v49';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2358,10 +2360,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v48';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v49';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v48';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v49';
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -3465,7 +3467,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v48', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v49', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -3486,7 +3488,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v48',
+        script: '/1k123.js?build=nexus-v49',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3520,7 +3522,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v48&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v49&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3617,7 +3619,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v48',
+        script: '/1k123.js?build=nexus-v49',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3632,7 +3634,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v48',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v49',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
