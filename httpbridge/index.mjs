@@ -4,7 +4,7 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v66';
+import BareTransport from '../baremod/index.mjs?build=nexus-v67';
 
 function toBase64(bytes) {
   let text = '';

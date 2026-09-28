@@ -26,10 +26,17 @@ test('Bare refreshes media manifests without changing normal request headers or 
     assert.equal(JSON.parse(requests[0].options.headers.get('x-bare-headers')).Referer, headers.Referer);
     assert.equal(JSON.parse(requests[0].options.headers.get('x-bare-headers')).Origin, headers.Origin);
 
+    const sourceLookup = new URL('https://nebula.aether.cx/tv/97546/1/1?ser=tik');
+    await bare.request(sourceLookup, 'GET', null, headers, null);
+    await bare.request(sourceLookup, 'GET', null, headers, null);
+    assert.equal(requests[2].options.cache, 'no-store');
+    assert.notEqual(requests[2].url, requests[3].url);
+    assert.equal(requests[2].options.headers.get('x-bare-url'), sourceLookup.href);
+
     await bare.request(new URL('https://video.example/seg-1.ts'), 'GET', null, headers, null);
     await bare.request(new URL('https://video.example/seg-1.ts'), 'GET', null, headers, null);
-    assert.equal(requests[2].options.cache, undefined);
-    assert.equal(requests[2].url, requests[3].url);
+    assert.equal(requests[4].options.cache, undefined);
+    assert.equal(requests[4].url, requests[5].url);
   } finally {
     globalThis.fetch = nativeFetch;
   }

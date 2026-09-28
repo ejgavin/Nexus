@@ -483,6 +483,12 @@ class ClientV3 extends Client {
         // Reusing a cached playlist can make every subsequent segment fail
         // with 403 even though a freshly selected stream works.
         const volatileManifest = /\.(?:m3u8?|mpd)$/i.test(remote.pathname) && /^(GET|HEAD)$/i.test(method);
+        // Aether's source-discovery response can contain a signed HLS URL.
+        // Refreshing only the playlist is too late if this lookup was cached
+        // with an already-expired URL. Do not alter the upstream URL/query.
+        const volatileSource = remote.hostname === "nebula.aether.cx" &&
+            /^\/(?:tv|movie)\//i.test(remote.pathname) && /^(GET|HEAD)$/i.test(method);
+        const volatileResponse = volatileManifest || volatileSource;
         if (hasRange) {
             // Replace an existing gzip/br value too. Ranges are offsets in the
             // encoded representation, while Fetch exposes a decoded body.
@@ -510,7 +516,7 @@ class ClientV3 extends Client {
         // header. Allowing the browser cache to reuse the first 206 response
         // for later byte ranges makes MP4/MSE players see the wrong fragment,
         // which presents as a feed video stuck on its loading indicator.
-        if (hasRange || volatileManifest) options.cache = "no-store";
+        if (hasRange || volatileResponse) options.cache = "no-store";
         if ("host" in requestHeaders)
             requestHeaders.host = remote.host;
         else
@@ -521,13 +527,19 @@ class ClientV3 extends Client {
         // token as a second line of defence so a prior 206 fragment can never
         // satisfy a different fragment for the same TikTok media URL.
         const rangeHeader = Object.keys(requestHeaders).find((name) => name.toLowerCase() === "range");
-        const cacheInput = volatileManifest
-            ? `${remote.toString()}|manifest:${Date.now()}:${Math.random()}`
+        const cacheInput = volatileResponse
+            ? `${remote.toString()}|refresh:${Date.now()}:${Math.random()}`
             : hasRange
             ? `${remote.toString()}|range:${requestHeaders[rangeHeader] || ""}`
             : remote.toString();
         const response = await fetch(this.http + "?cache=" + md5(cacheInput), options);
         const readResponse = await this.readBareResponse(response);
+        if (volatileResponse && readResponse.headers) {
+            for (const header of Object.keys(readResponse.headers)) {
+                if (/^(?:cache-control|expires|etag|last-modified)$/i.test(header)) delete readResponse.headers[header];
+            }
+            readResponse.headers["cache-control"] = "no-store";
+        }
         if (hasRange && readResponse.headers) {
             // Bare places upstream headers in x-bare-headers while the body
             // remains on the outer response. If an upstream/CDN ignores the
