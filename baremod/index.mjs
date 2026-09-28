@@ -479,6 +479,10 @@ class ClientV3 extends Client {
             : { ...(headers || {}) };
         const hasRange = Object.keys(requestHeaders)
             .some((name) => name.toLowerCase() === "range");
+        // HLS/DASH playlists often contain short-lived signed segment URLs.
+        // Reusing a cached playlist can make every subsequent segment fail
+        // with 403 even though a freshly selected stream works.
+        const volatileManifest = /\.(?:m3u8?|mpd)$/i.test(remote.pathname) && /^(GET|HEAD)$/i.test(method);
         if (hasRange) {
             // Replace an existing gzip/br value too. Ranges are offsets in the
             // encoded representation, while Fetch exposes a decoded body.
@@ -506,7 +510,7 @@ class ClientV3 extends Client {
         // header. Allowing the browser cache to reuse the first 206 response
         // for later byte ranges makes MP4/MSE players see the wrong fragment,
         // which presents as a feed video stuck on its loading indicator.
-        if (hasRange) options.cache = "no-store";
+        if (hasRange || volatileManifest) options.cache = "no-store";
         if ("host" in requestHeaders)
             requestHeaders.host = remote.host;
         else
@@ -517,7 +521,9 @@ class ClientV3 extends Client {
         // token as a second line of defence so a prior 206 fragment can never
         // satisfy a different fragment for the same TikTok media URL.
         const rangeHeader = Object.keys(requestHeaders).find((name) => name.toLowerCase() === "range");
-        const cacheInput = hasRange
+        const cacheInput = volatileManifest
+            ? `${remote.toString()}|manifest:${Date.now()}:${Math.random()}`
+            : hasRange
             ? `${remote.toString()}|range:${requestHeaders[rangeHeader] || ""}`
             : remote.toString();
         const response = await fetch(this.http + "?cache=" + md5(cacheInput), options);
