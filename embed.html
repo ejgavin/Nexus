@@ -2856,15 +2856,21 @@
   }
 
   function decodeUrlToken(value) {
-    if (value.indexOf('b64.') !== 0) return value;
+    var prefixed = value.indexOf('b64.') === 0;
+    var token = prefixed ? value.slice(4) : value;
+    // Accept both Nexus's b64. format and an unprefixed Base64 URL after #.
+    // Only treat an unprefixed token as encoded when it decodes to an actual
+    // HTTP(S) URL, so ordinary hostnames and plain URLs keep their meaning.
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(token)) return prefixed ? '' : value;
     try {
-      var encoded = value.slice(4).replace(/-/g, '+').replace(/_/g, '/');
+      var encoded = token.replace(/-/g, '+').replace(/_/g, '/');
       while (encoded.length % 4) encoded += '=';
       var binary = atob(encoded);
       var bytes = new Uint8Array(binary.length);
       for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      return new TextDecoder().decode(bytes);
-    } catch (_) { return ''; }
+      var decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return /^https?:\/\//i.test(decoded) ? decoded : (prefixed ? '' : value);
+    } catch (_) { return prefixed ? '' : value; }
   }
 
   function parseHashUrl() {
