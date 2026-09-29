@@ -323,6 +323,37 @@ function isAppShellRequest(request, url) {
 // but the upstream bundle logs each retry as a warning. Keep the behavior and
 // the real invalid-port error intact while moving only those known transient
 // messages to debug level so the console remains usable.
+// Cache only immutable, versioned engine assets in this worker's memory.
+// Never put website responses/cookies in this cache. Bound retained variants
+// and discard failures so an interrupted asset load can be retried normally.
+var nexusEngineAssets = new Map();
+function cachedEngineAsset(key, create) {
+  var existing = nexusEngineAssets.get(key);
+  if (existing) return existing.then(function (response) { return response.clone(); });
+  var pending = Promise.resolve().then(create).then(function (response) {
+    if (!response.ok && nexusEngineAssets.get(key) === pending) nexusEngineAssets.delete(key);
+    return response;
+  }).catch(function (error) {
+    if (nexusEngineAssets.get(key) === pending) nexusEngineAssets.delete(key);
+    throw error;
+  });
+  if (nexusEngineAssets.size >= 4) nexusEngineAssets.delete(nexusEngineAssets.keys().next().value);
+  nexusEngineAssets.set(key, pending);
+  return pending.then(function (response) { return response.clone(); });
+}
+
+function loadScramjetBundle(request, url) {
+  // A build-less development URL must still revalidate on every load.
+  if (!url.searchParams.get('build')) return fetch(request).then(function (response) {
+    return quietScramjetRetryWarnings(response, url);
+  });
+  var key = 'bundle:' + url.href;
+  if (request.cache === 'reload' || request.cache === 'no-store') nexusEngineAssets.delete(key);
+  return cachedEngineAsset(key, function () {
+    return fetch(request).then(function (response) { return quietScramjetRetryWarnings(response, url); });
+  });
+}
+
 async function quietScramjetRetryWarnings(response, url) {
   if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
   try {
@@ -1327,7 +1358,15 @@ async function handleRequest(event) {
   }
 }
 
-async function loadScramjetWasmScript(request) {
+function loadScramjetWasmScript(request) {
+  var url = new URL(request.url);
+  if (!url.searchParams.get('build')) return createScramjetWasmScript(request);
+  var key = 'wasm:' + url.href;
+  if (request.cache === 'reload' || request.cache === 'no-store') nexusEngineAssets.delete(key);
+  return cachedEngineAsset(key, function () { return createScramjetWasmScript(request); });
+}
+
+async function createScramjetWasmScript(request) {
   // Scramjet imports files.wasm as a script to seed self.WASM before loading
   // its runtime. The actual asset is binary, so script requests need the same
   // JavaScript envelope that Scramjet's own fetch handler normally produces.
@@ -1373,6 +1412,13 @@ self.addEventListener('fetch', function (event) {
       // owns every /math/ request below; only the static shell navigation is
       // intentionally left to the browser.
       if (event.request.mode === 'navigate') return;
+      if (url.pathname === '/q9vx/sj.all.js') {
+        event.respondWith(loadScramjetBundle(event.request, url).catch(function (error) {
+          L.warn('engine bundle fetch failed; revalidating once', error);
+          return loadScramjetBundle(new Request(event.request, { cache: 'reload' }), url);
+        }));
+        return;
+      }
       event.respondWith(
         fetch(event.request).catch(function (firstError) {
           // A profile can briefly have a stale or interrupted app-shell

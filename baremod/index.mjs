@@ -398,6 +398,7 @@ function joinHeaders(headers) {
 class ClientV3 extends Client {
     ws;
     http;
+    supportsNoStoreEndpoint = false;
     meta() {
         return {};
     }
@@ -527,12 +528,33 @@ class ClientV3 extends Client {
         // token as a second line of defence so a prior 206 fragment can never
         // satisfy a different fragment for the same TikTok media URL.
         const rangeHeader = Object.keys(requestHeaders).find((name) => name.toLowerCase() === "range");
+        // Range/playlist and mutating requests cannot reuse a cached response.
+        // An updated backend advertises a no-store endpoint: sharing its URL
+        // lets the browser reuse CORS preflight permission across resources.
+        // Older Bare servers keep their original per-resource cache keys.
+        const useNoStoreEndpoint = this.supportsNoStoreEndpoint &&
+            (hasRange || volatileResponse || !/^(GET|HEAD)$/i.test(method));
         const cacheInput = volatileResponse
             ? `${remote.toString()}|refresh:${Date.now()}:${Math.random()}`
             : hasRange
             ? `${remote.toString()}|range:${requestHeaders[rangeHeader] || ""}`
             : remote.toString();
-        const response = await fetch(this.http + "?cache=" + md5(cacheInput), options);
+        let requestUrl;
+        if (useNoStoreEndpoint) {
+            // The server guarantees Cache-Control:no-store on the response.
+            // Setting request cache:no-store here also prevents some browsers
+            // from reusing their separate OPTIONS permission cache.
+            options.cache = "default";
+            const endpoint = new URL(this.http);
+            endpoint.searchParams.set("nexus", "stream");
+            requestUrl = endpoint.href;
+        } else {
+            requestUrl = this.http + "?cache=" + md5(cacheInput);
+        }
+        const response = await fetch(requestUrl, options);
+        if (response.ok && response.headers.get("x-nexus-bare-no-store") === "1") {
+            this.supportsNoStoreEndpoint = true;
+        }
         const readResponse = await this.readBareResponse(response);
         if (volatileResponse && readResponse.headers) {
             for (const header of Object.keys(readResponse.headers)) {
@@ -606,8 +628,9 @@ class ClientV3 extends Client {
         for (const status of passStatus) {
             headers.append("x-bare-pass-status", status.toString());
         }
-        splitHeaders(headers);
-        return headers;
+        // splitHeaders returns a new Headers; ignoring it made cookie-heavy
+        // pages send oversized metadata and unnecessarily fall back to JSON.
+        return splitHeaders(headers);
     }
 }
 

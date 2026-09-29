@@ -1,0 +1,22 @@
+// Synthetic engine-asset benchmark; this is not an internet speed estimate.
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const code = readFileSync(new URL('../1k123.js', import.meta.url), 'utf8');
+const helper = code.slice(code.indexOf('var nexusEngineAssets = new Map();'), code.indexOf('\nfunction delay(ms)'));
+const bundle = readFileSync(new URL('../q9vx/sj.all.js', import.meta.url), 'utf8');
+let fetches = 0;
+const scope = vm.createContext({ Response, Headers, URL, L: { log() {}, warn() {} }, fetch: async () => { fetches++; return new Response(bundle); } });
+vm.runInContext(helper, scope);
+const url = new URL('https://fixture.test/q9vx/sj.all.js?build=benchmark&scramjetlogs=0');
+const count = 30;
+let baseline, output;
+const start = performance.now();
+for (let index = 0; index < count; index++) baseline = await (await scope.quietScramjetRetryWarnings(new Response(bundle), url)).text();
+const baselineMs = performance.now() - start;
+const cachedStart = performance.now();
+for (let index = 0; index < count; index++) output = await (await scope.loadScramjetBundle({}, url)).text();
+const cachedMs = performance.now() - cachedStart;
+assert.equal(output, baseline);
+assert.equal(fetches, 1);
+console.log(JSON.stringify({ loads: count, baselineMs: Math.round(baselineMs), optimizedMs: Math.round(cachedMs), bundleFetches: fetches, transformedBodiesIdentical: true }, null, 2));

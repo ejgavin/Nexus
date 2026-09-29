@@ -4,6 +4,8 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v73"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v73"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -11,7 +13,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v70';
+    window.__nexusSwBuild = 'nexus-v73';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -200,8 +202,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v70"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v70"></script>
+  <script src="/m4thx/index.js?build=nexus-v73"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v73"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -353,7 +355,7 @@
     /^(1|true|all|on)$/i.test(proxyFontObfuscationRaw);
   var proxyFontObfuscationEnabled = proxyFontObfuscationRaw !== null && proxyFontObfuscationRaw !== undefined
     ? /^(1|true|all|on)$/i.test(proxyFontObfuscationRaw)
-    : localStorage.getItem('nexus-proxied-font-obfuscation-setting') === '1';
+    : localStorage.getItem('nexus-proxied-font-obfuscation-setting') !== '0';
   var proxyFontMappingsPromise = null;
   __nexusDiagnostic('proxied-font-obfuscation-state', {
     enabled: proxyFontObfuscationEnabled,
@@ -1620,6 +1622,7 @@
   // built-in "open in new tab" context menu. Removing it hides both without
   // touching the outer Nexus address bar. Clicks are handled below and still
   // navigate through the active Scramjet frame.
+  var destinationDispatchLinks = new WeakSet();
   function linkFromTarget(target) {
     var node = target;
     while (node && node.nodeType === 1 && node.tagName !== 'A') node = node.parentElement;
@@ -1679,6 +1682,9 @@
 
   function hideLinkDestination(link, doc) {
     if (!link || link.nodeType !== 1 || link.tagName !== 'A') return;
+    // MutationObserver callbacks can run between browser event listeners.
+    // Keep the temporary proxy href until the router has seen the click.
+    if (destinationDispatchLinks.has(link)) return;
     var raw = link.getAttribute('href');
     var stored = link.getAttribute('data-nexus-destination') || '';
     if (raw && !isNonWebLink(raw)) stored = resolveLinkDestination(link, doc) || stored;
@@ -2211,6 +2217,19 @@
       log('restriction blocked clicked link', targetUrl);
       return;
     }
+    var target = effectivePopupTarget(node, event.currentTarget).toLowerCase();
+    var modifierOpensNewContext = !!(
+      event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey
+    );
+    if (hiddenDestination && !popupTargetIsNewContext(target) && !modifierOpensNewContext) {
+      // Routers need a real anchor during dispatch and an uncancelled click.
+      // Restore only the Scramjet URL, never a native upstream destination.
+      // Hover/context-menu/drag previews remain hidden outside this dispatch.
+      if (event.type === 'click' || (event.type === 'keydown' && event.key === 'Enter')) {
+        dispatchHiddenLinkToSite(node, event, targetUrl);
+      }
+      return;
+    }
     if (hiddenDestination) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -2221,10 +2240,6 @@
       }
       return;
     }
-    var target = effectivePopupTarget(node, event.currentTarget).toLowerCase();
-    var modifierOpensNewContext = !!(
-      event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey
-    );
     if (popupTargetIsNewContext(target) || modifierOpensNewContext) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -2240,6 +2255,49 @@
         try { frame.go(targetUrl); } catch (e) { err('current-tab link navigation failed', e); }
       }
     }
+  }
+
+  function dispatchHiddenLinkToSite(link, event, targetUrl) {
+    if (event.defaultPrevented) return;
+    var doc = link.ownerDocument;
+    var view = doc && doc.defaultView;
+    if (!view || !engine || !frame) return;
+    var proxyUrl;
+    try { proxyUrl = engine.encodeUrl(targetUrl); } catch (_) { return; }
+    destinationDispatchLinks.add(link);
+    link.setAttribute('href', proxyUrl);
+    var cleaned = false;
+    var timer;
+    function cleanup() {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(timer);
+      view.removeEventListener(event.type, afterSiteHandlers, false);
+      destinationDispatchLinks.delete(link);
+      // Do not erase a new destination installed by the site's own handler.
+      try {
+        var href = link.getAttribute('href');
+        if (href === proxyUrl || href === targetUrl) link.removeAttribute('href');
+        else if (href) hideLinkDestination(link, doc);
+      } catch (_) {}
+    }
+    function afterSiteHandlers(currentEvent) {
+      if (currentEvent !== event) return;
+      var handledBySite = event.defaultPrevented;
+      if (!handledBySite) event.preventDefault();
+      cleanup();
+      if (!handledBySite) {
+        log('unhandled hidden link navigating through Scramjet', targetUrl);
+        try { frame.go(targetUrl); } catch (error) { err('hidden-link navigation failed', error); }
+      }
+    }
+    // Added during capture: existing target/document/window router handlers
+    // run before this last bubble listener. Their preventDefault() wins.
+    view.addEventListener(event.type, afterSiteHandlers, false);
+    // A task (not a microtask) keeps href visible to all synchronous handlers.
+    // If propagation is stopped, retain normal site ownership of the event;
+    // any uncancelled native navigation still uses the proxied href above.
+    timer = setTimeout(cleanup, 0);
   }
 
   function popupSubmitHandler(event) {
@@ -2296,8 +2354,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm',
-      all:  '/q9vx/sj.all.js?build=nexus-v70&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v73',
+      all:  '/q9vx/sj.all.js?build=nexus-v73&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2328,7 +2386,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v70';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v73';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2446,10 +2504,22 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v70';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v73';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v70';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v73';
+  // Fetch/compile the selected transport while the worker is registering.
+  // modulepreload does not execute it or select a transport early, so the
+  // existing MessagePort/worker startup order remains unchanged.
+  try {
+    var transportPreload = document.createElement('link');
+    transportPreload.rel = 'modulepreload';
+    transportPreload.href = useHttpBridge
+      ? (useHttpBridgeWsOnly ? hybridTransportModule : bridgeTransportModule)
+      : location.origin + '/e7px/index.mjs';
+    transportPreload.crossOrigin = 'anonymous';
+    document.head.appendChild(transportPreload);
+  } catch (_) {}
   log('transport mode resolved', {
     httpBridge: useHttpBridge,
     httpBridgeWebSocketsOnly: useHttpBridgeWsOnly,
@@ -3293,8 +3363,18 @@
   // SW's message handler and hit _engine.fetch() with config still unset,
   // crashing with "Cannot read properties of undefined (reading 'prefix')".
   function waitForConfigAck(timeoutMs) {
-    return new Promise(function (resolve) {
+    var cancel;
+    var promise = new Promise(function (resolve) {
       var settled = false;
+      var timer;
+      function finish(ready) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        navigator.serviceWorker.removeEventListener('message', onMsg);
+        resolve(ready);
+      }
+      cancel = function () { finish(false); };
       log('config ack listener installing', {
         timeoutMs: timeoutMs,
         controller: navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
@@ -3303,28 +3383,26 @@
       function onMsg(e) {
         if (e.data && e.data.nexus$type === 'configAck') {
           if (settled) return;
-          settled = true;
-          navigator.serviceWorker.removeEventListener('message', onMsg);
           log('SW acked config', {
             ready: !!e.data.ready,
             source: e.source && e.source.id ? e.source.id : null,
             controller: navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
           });
-          resolve(!!e.data.ready);
+          finish(!!e.data.ready);
         }
       }
       navigator.serviceWorker.addEventListener('message', onMsg);
       log('config ack listener installed');
-      setTimeout(function () {
+      timer = setTimeout(function () {
         if (settled) return;
-        settled = true;
-        navigator.serviceWorker.removeEventListener('message', onMsg);
         warn('SW config ack timed out after ' + timeoutMs + 'ms', {
           controller: navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : null,
         });
-        resolve(false);
+        finish(false);
       }, timeoutMs);
     });
+    promise.cancel = cancel;
+    return promise;
   }
 
   function waitForServiceWorkerActive(registration, timeoutMs) {
@@ -3561,7 +3639,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v70', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v73', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -3582,7 +3660,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v70',
+        script: '/1k123.js?build=nexus-v73',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3616,7 +3694,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v70&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v73&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3670,14 +3748,20 @@
     await withTimeout(window.__nexusIdbReady, 8000, 'Scramjet database setup');
     window.__nexusSwConfigReady = false;
     log('sendConfigAndWait() -> engine.init()');
-    await withTimeout(engine.init(), 8000, 'Scramjet engine initialization');
+    // The worker can reply before engine.init() resolves. Listen first or
+    // a fast acknowledgment is lost and startup waits the full 10 seconds.
+    var ack = waitForConfigAck(10000);
+    try { await withTimeout(engine.init(), 8000, 'Scramjet engine initialization'); }
+    catch (error) { ack.cancel(); throw error; }
     log('engine.init() returned; waiting for SW config acknowledgment');
-    var ok = await waitForConfigAck(10000);
+    var ok = await ack;
     if (!ok) {
       warn('config ack failed, retrying engine.init() once');
       // One retry — covers a slow-starting SW thread
-      await withTimeout(engine.init(), 8000, 'Scramjet engine initialization retry');
-      ok = await waitForConfigAck(10000);
+      ack = waitForConfigAck(10000);
+      try { await withTimeout(engine.init(), 8000, 'Scramjet engine initialization retry'); }
+      catch (error) { ack.cancel(); throw error; }
+      ok = await ack;
     }
     window.__nexusSwConfigReady = !!ok;
     log('sendConfigAndWait() resolved', ok);
@@ -3703,7 +3787,6 @@
       var registrationAttemptTimeout = 12000;
       try {
         await inspectServiceWorkerEnvironment();
-        await probeServiceWorkerScript();
       } catch (probeError) {
         transportPhase('service-worker-preflight-failed', {
           message: transportErrorDetails(probeError),
@@ -3713,7 +3796,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v70',
+        script: '/1k123.js?build=nexus-v73',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3725,10 +3808,17 @@
           elapsedMs: registrationResult.elapsedMs,
         }, registrationWorkerSummary(reg)), 'success');
       } catch (error) {
+        // A normal registration already downloads/validates the worker.
+        // The separate full-file probe is useful only when diagnosing a
+        // failure, not as an extra round trip before every tab navigation.
+        try { await probeServiceWorkerScript(); }
+        catch (probeError) {
+          transportPhase('service-worker-script-probe-failed', { message: transportErrorDetails(probeError) }, 'warn');
+        }
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v70',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v73',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

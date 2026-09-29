@@ -2,9 +2,8 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import WispTransport from '../e7px/index.mjs';
-import BareTransport from '../baremod/index.mjs?build=nexus-v70';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v70';
+import BareTransport from '../baremod/index.mjs?build=nexus-v73';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v73';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -114,7 +113,10 @@ export default class HybridTransport {
     this.bareFirst = String(mode || '').toLowerCase() === 'bare-first';
     this.pollOnly = String(websocketMode || '').toLowerCase() === 'poll-only';
     this.sseReplacement = !!String(sseReplacementUrl || '');
-    this.wisp = this.bareFirst ? null : new WispTransport({ wisp: String(wispurl || '') });
+    // Wisp includes a large WASM/runtime bundle. Bare-first never uses it;
+    // don't download or parse it on the default page-loading critical path.
+    this.wispUrl = String(wispurl || '');
+    this.wisp = null;
     this.bare = new BareTransport(String(bareurl || ''));
     this.bridge = new HttpBridgeTransport({
       base: String(bridgeurl || ''),
@@ -145,13 +147,28 @@ export default class HybridTransport {
     });
   }
 
-  async init() {
+  init() {
+    if (this.ready) return Promise.resolve();
+    if (!this.initPromise) this.initPromise = this.initialize().finally(() => { this.initPromise = null; });
+    return this.initPromise;
+  }
+
+  async initWisp() {
+    if (this.bareFirst) return;
+    if (!this.wisp) {
+      const { default: WispTransport } = await import('../e7px/index.mjs');
+      this.wisp = new WispTransport({ wisp: this.wispUrl });
+    }
+    return this.wisp.init();
+  }
+
+  async initialize() {
     hybridLog('init.start', {
       pages: this.bareFirst ? 'Bare HTTP -> HTTP bridge' : 'Wisp -> Bare HTTP -> HTTP bridge',
       websocket: this.pollOnly ? 'HTTP long polling (direct)' : (this.bridge.pollBase ? 'SSE → HTTP long-poll fallback' : (this.bridge.websocketBase !== this.bridge.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream')),
     });
     const results = await Promise.allSettled([
-      this.bareFirst ? Promise.resolve('skipped') : this.wisp.init(),
+      this.bareFirst ? Promise.resolve('skipped') : this.initWisp(),
       this.bare.init(),
       this.bridge.init(),
     ]);
@@ -188,7 +205,7 @@ export default class HybridTransport {
 
   async meta() {
     hybridLog('meta.start');
-    if (!this.bareFirst && !this.wispUnavailable && this.wisp.meta) await this.wisp.meta();
+    if (!this.bareFirst && !this.wispUnavailable && this.wisp?.meta) await this.wisp.meta();
     if (!this.bareUnavailable && this.bare.meta) await this.bare.meta();
     hybridLog('meta.complete');
   }

@@ -14,6 +14,22 @@ var _server = (typeof window !== 'undefined' && window.NEXUS_SERVER)
 // Koyeb serves the app over HTTPS, so the tunnel must use WSS. Keep support
 // for plain HTTP local development and for an explicitly supplied ws:// URL.
 var _serverHttp = _server.replace(/^ws(s?):/i, 'http$1:');
+// Warm only the configured proxy backend, never the destination website.
+// DNS/TLS can run while the browser engine starts instead of on first fetch.
+if (typeof document !== 'undefined') {
+  try {
+    var _transportOrigin = new URL(_serverHttp, location.href).origin;
+    if (/^https?:/.test(_transportOrigin) && _transportOrigin !== location.origin &&
+        window.__nexusPreconnectedServer !== _transportOrigin) {
+      var _transportConnection = document.createElement('link');
+      _transportConnection.rel = 'preconnect';
+      _transportConnection.href = _transportOrigin;
+      _transportConnection.crossOrigin = 'anonymous';
+      document.head.appendChild(_transportConnection);
+      window.__nexusPreconnectedServer = _transportOrigin;
+    }
+  } catch (_) {}
+}
 var _wsProtocol = /^https:/i.test(_serverHttp) ? 'wss' : 'ws';
 var _CONFIG = {
   // Wisp WebSocket — handles all proxied TCP connections
@@ -113,8 +129,8 @@ self.__scramjet$config = {
     decode: nexusCodecDecode,
   },
   files: {
-    wasm: '/q9vx/sj.wasm.wasm',
-    all:  '/q9vx/sj.all.js?build=nexus-v70',
+    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v73',
+    all:  '/q9vx/sj.all.js?build=nexus-v73',
     sync: '/q9vx/sj.sync.js',
   }
 };
