@@ -1935,6 +1935,33 @@
     var doc = null;
     try { doc = frameEl.contentDocument; } catch (e) {}
     if (!doc) return;
+    // Some canvas-based clients (including Eaglercraft) install their keyboard
+    // handlers on the document/window, but do not focus a DOM input or the
+    // canvas when clicked. In a proxied browsing context that can leave the
+    // outer iframe unfocused, so the user's keys continue going to the Nexus
+    // shell. Promote the iframe to a focusable element and restore its browsing
+    // context on real pointer/touch interaction. Do not focus body/targets here:
+    // that would steal focus from ordinary text fields inside proxied sites.
+    try {
+      if (frameEl.tabIndex < 0) frameEl.tabIndex = 0;
+      if (!doc.__nexusKeyboardFocusRestoreInstalled) {
+        doc.__nexusKeyboardFocusRestoreInstalled = true;
+        var restoreKeyboardFocus = function (event) {
+          if (!event || !event.isTrusted) return;
+          if (event.type === 'pointerdown' && event.button !== 0) return;
+          try { frameEl.focus({ preventScroll: true }); }
+          catch (_) { try { frameEl.focus(); } catch (_) {} }
+          try {
+            var proxiedWindow = doc.defaultView;
+            if (proxiedWindow && typeof proxiedWindow.focus === 'function') proxiedWindow.focus();
+          } catch (_) {}
+        };
+        doc.addEventListener('pointerdown', restoreKeyboardFocus, true);
+        // Keep input working on browsers without Pointer Events.
+        doc.addEventListener('mousedown', restoreKeyboardFocus, true);
+        doc.addEventListener('touchstart', restoreKeyboardFocus, true);
+      }
+    } catch (focusError) { warn('proxied keyboard focus restoration unavailable', focusError); }
     if (previousCleanFrameDocument && previousCleanFrameDocument !== doc) {
       restoreProxyFontObfuscation(previousCleanFrameDocument);
     }
