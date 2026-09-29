@@ -3,8 +3,8 @@
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
 import WispTransport from '../e7px/index.mjs';
-import BareTransport from '../baremod/index.mjs?build=nexus-v69';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v69';
+import BareTransport from '../baremod/index.mjs?build=nexus-v70';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v70';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -61,10 +61,10 @@ function looksLikeTransportFailure(response, method) {
 function looksLikeBareFailure(response, method) {
   const status = Number(response?.status || 0);
   if (status < 200 || status > 599) return true;
-  // A reachable Bare server may still reject a burst or encounter a gateway
-  // failure. Retry only replay-safe requests through the final HTTP bridge;
-  // real 4xx responses and non-idempotent upstream failures pass through.
-  return (status === 429 || status >= 500) && /^(GET|HEAD|OPTIONS)$/i.test(String(method || 'GET'));
+  // Bare's own rate-limit errors throw from bare.request(). A returned 429 is
+  // the upstream site's response and may establish challenge cookies. Replay
+  // through another transport would unnecessarily repeat verification traffic.
+  return status >= 500 && /^(GET|HEAD|OPTIONS)$/i.test(String(method || 'GET'));
 }
 
 async function makeReplayableBody(body) {

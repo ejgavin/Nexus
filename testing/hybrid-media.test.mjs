@@ -12,6 +12,19 @@ function transport() {
   return new HybridTransport('', 'https://bare.example/api/bare/', 'https://bare.example/api/wsbridge/', '', '', 'bare-first');
 }
 
+test('an upstream 429 challenge stays on Bare without replaying its request', async () => {
+  const hybrid = transport();
+  const challenge = {
+    status: 429, body: null,
+    headers: { 'x-vercel-mitigated': 'challenge', 'set-cookie': 'challenge=session; Path=/' },
+  };
+  hybrid.bare.request = async () => challenge;
+  hybrid.bridge.request = async () => { throw new Error('upstream challenge must not be replayed'); };
+  const response = await hybrid.request(new URL('https://site.example/'), 'GET', null, {}, null);
+  assert.equal(response, challenge);
+  assert.equal(hybrid.bareUnavailable, false);
+});
+
 test('SSE detection does not divert event-named media to the polling bridge', () => {
   assert.equal(requestLooksLikeSse(new URL('https://r2.thesportsdb.com/images/media/event/thumb/photo.jpg'), {}), false);
   assert.equal(requestLooksLikeSse(new URL('https://example.com/events'), { Accept: 'text/event-stream' }), true);
