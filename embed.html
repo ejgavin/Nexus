@@ -288,9 +288,33 @@
   var restrictRaw = qs.get('restrict') || qs.get('domain_restrict') || '';
   var restrictLabelMode = String(qs.get('restrict_label') || '').trim().toLowerCase();
 
+  function decodeRestrictionValue(value) {
+    var prefixed = value.indexOf('b64.') === 0;
+    // URLSearchParams turns an unescaped '+' in standard Base64 into a space.
+    var token = (prefixed ? value.slice(4) : value).replace(/ /g, '+');
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(token)) return value;
+    try {
+      var encoded = token.replace(/-/g, '+').replace(/_/g, '/');
+      while (encoded.length % 4) encoded += '=';
+      var binary = atob(encoded);
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      var decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim();
+      // Only accept encoded domain/URL restrictions, never arbitrary decoded
+      // text that might accidentally disable or broaden a lock.
+      var entries = decoded.split(',').map(function (part) { return part.trim(); });
+      if (entries.length && entries.every(function (part) {
+        return /^(?:https?:\/\/)?(?:\*\.)?(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|localhost)(?:[/:?#][^\s]*)?$/i.test(part);
+      })) return decoded;
+    } catch (_) {}
+    return value;
+  }
+
   function parseRestrictionList(raw) {
     if (!raw) return [];
-    return raw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    return decodeRestrictionValue(raw).split(',').map(function (s) {
+      return decodeRestrictionValue(s.trim());
+    }).filter(Boolean);
   }
 
   var restrictPatterns = parseRestrictionList(restrictRaw);
