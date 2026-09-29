@@ -1327,14 +1327,45 @@ async function handleRequest(event) {
   }
 }
 
+async function loadScramjetWasmScript(request) {
+  // Scramjet imports files.wasm as a script to seed self.WASM before loading
+  // its runtime. The actual asset is binary, so script requests need the same
+  // JavaScript envelope that Scramjet's own fetch handler normally produces.
+  var response = await fetch(request);
+  if (!response.ok) return new Response('throw new Error("Nexus rewriter WASM failed to load");', {
+    status: response.status, headers: { 'content-type': 'application/javascript' }
+  });
+  var bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length < 4 || bytes[0] !== 0 || bytes[1] !== 97 || bytes[2] !== 115 || bytes[3] !== 109) {
+    return new Response('throw new Error("Nexus rewriter asset is not a WASM binary");', {
+      status: 502, headers: { 'content-type': 'application/javascript' }
+    });
+  }
+  var chunks = [];
+  for (var offset = 0; offset < bytes.length; offset += 8192) {
+    chunks.push(String.fromCharCode.apply(null, bytes.subarray(offset, offset + 8192)));
+  }
+  return new Response('self.WASM = ' + JSON.stringify(btoa(chunks.join(''))) + ';', {
+    headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' }
+  });
+}
+
 self.addEventListener('fetch', function (event) {
   try {
     var url = new URL(event.request.url);
     if (isAppShellRequest(event.request, url)) {
-      // The rewriter WASM is a native Nexus asset, including when requested
-      // from a proxied Worker. Let the browser load it directly from Nexus:
-      // wrapping its response here can break worker/WASM loading in Firefox.
-      if (url.pathname === '/q9vx/sj.wasm.wasm') return;
+      if (url.pathname === '/q9vx/sj.wasm.wasm') {
+        if (event.request.destination === 'script') {
+          event.respondWith(loadScramjetWasmScript(event.request).catch(function (error) {
+            L.err('worker WASM bootstrap failed', error);
+            return new Response('throw new Error("Nexus worker WASM bootstrap failed");', {
+              status: 502, headers: { 'content-type': 'application/javascript' }
+            });
+          }));
+        }
+        // Normal Fetch/WebAssembly loaders still receive the original binary.
+        return;
+      }
       // Let the browser load the workspace/embed document normally. Routing
       // a same-origin navigation back through fetch(event.request) can fail
       // in privacy-restricted profiles and turn a valid /embed.html load

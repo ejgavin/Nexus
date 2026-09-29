@@ -114,7 +114,7 @@ self.__scramjet$config = {
   },
   files: {
     wasm: '/q9vx/sj.wasm.wasm',
-    all:  '/q9vx/sj.all.js?build=nexus-v68',
+    all:  '/q9vx/sj.all.js?build=nexus-v69',
     sync: '/q9vx/sj.sync.js',
   }
 };
