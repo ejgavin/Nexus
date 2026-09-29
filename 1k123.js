@@ -1331,6 +1331,10 @@ self.addEventListener('fetch', function (event) {
   try {
     var url = new URL(event.request.url);
     if (isAppShellRequest(event.request, url)) {
+      // The rewriter WASM is a native Nexus asset, including when requested
+      // from a proxied Worker. Let the browser load it directly from Nexus:
+      // wrapping its response here can break worker/WASM loading in Firefox.
+      if (url.pathname === '/q9vx/sj.wasm.wasm') return;
       // Let the browser load the workspace/embed document normally. Routing
       // a same-origin navigation back through fetch(event.request) can fail
       // in privacy-restricted profiles and turn a valid /embed.html load

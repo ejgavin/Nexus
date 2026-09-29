@@ -4,7 +4,7 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v67';
+import BareTransport from '../baremod/index.mjs?build=nexus-v68';
 
 function toBase64(bytes) {
   let text = '';
@@ -20,6 +20,15 @@ function fromBase64(value) {
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
   return bytes;
+}
+
+export function bridgeResponseStatus(value) {
+  const status = typeof value === 'number' || (typeof value === 'string' && value.trim())
+    ? Number(value) : NaN;
+  if (!Number.isInteger(status) || status < 200 || status > 599) {
+    throw new Error(`HTTP bridge returned an invalid upstream status (${String(value)}); expected 200–599`);
+  }
+  return status;
 }
 
 async function toBytes(value) {
@@ -429,8 +438,15 @@ export default class HttpBridgeTransport {
       cache: hasRange ? 'no-store' : 'default',
       signal,
     });
-    const result = await response.json();
+    let result;
+    try {
+      result = await response.json();
+    } catch (_) {
+      throw new Error(`HTTP bridge returned non-JSON data (HTTP ${response.status})`);
+    }
+    if (!result || typeof result !== 'object') throw new Error('HTTP bridge returned an invalid response envelope');
     if (useSseReplacement && result?.kind === 'sse-replacement') {
+      const replacementStatus = bridgeResponseStatus(result.status);
       const replacementHeaders = { ...(result.headers || {}) };
       const contentTypeKey = Object.keys(replacementHeaders).find((name) => name.toLowerCase() === 'content-type');
       if (!contentTypeKey) replacementHeaders['content-type'] = result.contentType || 'text/event-stream; charset=utf-8';
@@ -445,7 +461,7 @@ export default class HttpBridgeTransport {
       return {
         body: this.createSseReplacementStream(result, signal, remote.href),
         headers: replacementHeaders,
-        status: Number(result.status) || 200,
+        status: replacementStatus,
         statusText: result.statusText || '',
       };
     }
@@ -457,7 +473,7 @@ export default class HttpBridgeTransport {
     const resultHeaders = { ...(result.headers || {}) };
     const headerKey = (name) => Object.keys(resultHeaders).find((key) => key.toLowerCase() === name);
     const contentType = String(resultHeaders[headerKey('content-type') || ''] || '').toLowerCase();
-    const resultStatus = Number(result.status);
+    const resultStatus = bridgeResponseStatus(result.status);
     const isByteResponse = resultStatus === 206 || !!headerKey('content-range') || /^(video|audio|image|font)\//.test(contentType) || /(?:mpegurl|dash\+xml|application\/ogg|application\/octet-stream|application\/wasm)/.test(contentType);
     if (isByteResponse) {
       // The bridge has already decoded the base64 envelope into the exact
@@ -477,7 +493,7 @@ export default class HttpBridgeTransport {
     // 204/205/304 responses are not allowed to carry a body. Twitch uses
     // 204 responses for analytics calls during startup; constructing a
     // Response with bytes here crashes the service-worker fetch handler.
-    const noBodyStatus = [204, 205, 304].includes(resultStatus);
+    const noBodyStatus = String(method).toUpperCase() === 'HEAD' || [204, 205, 304].includes(resultStatus);
     const resultResponse = new Response(noBodyStatus ? null : resultBytes, {
       status: resultStatus,
       statusText: result.statusText,
