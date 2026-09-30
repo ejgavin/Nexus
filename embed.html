@@ -4,8 +4,8 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v74"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v74"/>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v75"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v75"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -13,7 +13,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v74';
+    window.__nexusSwBuild = 'nexus-v75';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -202,8 +202,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v74"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v74"></script>
+  <script src="/m4thx/index.js?build=nexus-v75"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v75"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -345,6 +345,8 @@
   var cleanObserver = null;
   var audioObserver = null;
   var audioMedia = [];
+  var releaseAudioMonitoring = null;
+  var releasePageMetadata = null;
   var adblockObserver = null;
   var cleanFrameDocument = null;
   var destinationHiderObserver = null;
@@ -393,6 +395,7 @@
     var state = null;
     try { state = doc.__nexusProxyFontObfuscationState; } catch (_) {}
     if (!state) return;
+    state.disposed = true;
     try { if (state.observer) state.observer.disconnect(); } catch (_) {}
     try { if (state.clipboardHandler) doc.removeEventListener('copy', state.clipboardHandler, true); } catch (_) {}
     (state.nodes || []).forEach(function (node) {
@@ -426,6 +429,11 @@
     try { delete doc.__nexusProxyFontObfuscationState; } catch (_) { try { doc.__nexusProxyFontObfuscationState = null; } catch (_) {} }
   }
 
+  function pruneProxyFontRecords(state) {
+    state.nodes = state.nodes.filter(function (node) { return node.isConnected; });
+    state.fontFallbacks = state.fontFallbacks.filter(function (item) { return item.element.isConnected; });
+  }
+
   function installProxyFontObfuscation(doc, pageUrl) {
     if (!proxyFontObfuscationEnabled || !doc || !doc.documentElement) return;
     var existing = null;
@@ -452,7 +460,7 @@
     try { doc.__nexusProxyFontObfuscationState = state; } catch (_) {}
 
     proxyFontMappings().then(function (mappingPair) {
-      if (!proxyFontObfuscationEnabled || !doc.documentElement) {
+      if (state.disposed || !proxyFontObfuscationEnabled || !doc.documentElement) {
         try { delete doc.__nexusProxyFontObfuscationState; } catch (_) {}
         return;
       }
@@ -507,8 +515,8 @@
         if (!text.trim() || PUA_RE.test(text)) return;
         var encoded = encode(text);
         if (encoded === text) return;
+        if (!state.original.has(node)) state.nodes.push(node);
         state.original.set(node, text);
-        state.nodes.push(node);
         state.encodedNodes += 1;
         state.encodedChars += text.length;
         node.nodeValue = encoded;
@@ -605,7 +613,7 @@
         url: pageUrl || '',
       }, 'info');
       return waitForMappedFont().then(function () {
-        if (!proxyFontObfuscationEnabled || !doc.documentElement) {
+        if (state.disposed || !proxyFontObfuscationEnabled || !doc.documentElement) {
           try { delete doc.__nexusProxyFontObfuscationState; } catch (_) {}
           return;
         }
@@ -631,7 +639,11 @@
             var run = function () {
               queued = false;
               var pending = roots.splice(0, roots.length);
-              pending.forEach(processRoot);
+              if (state.disposed) return;
+              // Virtualized feeds discard old subtrees. Do not retain their
+              // text/element objects for the lifetime of this document.
+              pruneProxyFontRecords(state);
+              pending.forEach(function (root) { if (root.isConnected) processRoot(root); });
             };
             if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
             else setTimeout(run, 20);
@@ -1934,6 +1946,8 @@
   }
 
   function watchProxiedDocument(frameEl, pageUrl) {
+    if (releaseAudioMonitoring) { releaseAudioMonitoring(); releaseAudioMonitoring = null; }
+    if (releasePageMetadata) { releasePageMetadata(); releasePageMetadata = null; }
     var previousCleanFrameDocument = cleanFrameDocument;
     if (cleanObserver) { try { cleanObserver.disconnect(); } catch (e) {} cleanObserver = null; }
     if (audioObserver) { try { audioObserver.disconnect(); } catch (e) {} audioObserver = null; }
@@ -2077,6 +2091,19 @@
       window.parent.postMessage({ type: 'nexus-audio', playing: playing, muted: muted }, '*');
     }
     var audioScanQueued = false;
+    var audioStopped = false;
+    var audioHandlers = new WeakSet();
+    function removeAudioHandlers(el) {
+      ['play', 'pause', 'ended', 'volumechange'].forEach(function (name) {
+        el.removeEventListener(name, reportAudio);
+      });
+      audioHandlers.delete(el);
+    }
+    releaseAudioMonitoring = function () {
+      audioStopped = true;
+      audioMedia.forEach(removeAudioHandlers);
+      audioMedia = [];
+    };
     function installTikTokMediaRecovery(el) {
       if (!isTikTokDocument(doc, pageUrl) || !el || String(el.tagName || '').toLowerCase() !== 'video') return;
       try { if (el.__nexusTikTokMediaRecovery) return; } catch (_) {}
@@ -2136,6 +2163,12 @@
     }
     function attachAudio() {
       audioScanQueued = false;
+      if (audioStopped) return;
+      audioMedia = audioMedia.filter(function (el) {
+        if (el.isConnected) return true;
+        removeAudioHandlers(el);
+        return false;
+      });
       // getElementsByTagName avoids page-level querySelector hooks used by
       // TikTok's anti-bot runtime and is substantially cheaper during feed
       // virtualization than running a compound selector on every mutation.
@@ -2148,7 +2181,8 @@
       } catch (_) { return; }
       elements.forEach(function (el) {
           installTikTokMediaRecovery(el);
-          if (audioMedia.indexOf(el) !== -1) return;
+          if (audioHandlers.has(el)) return;
+          audioHandlers.add(el);
           audioMedia.push(el);
           ['play', 'pause', 'ended', 'volumechange'].forEach(function (eventName) {
             el.addEventListener(eventName, reportAudio);
@@ -2381,8 +2415,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v74',
-      all:  '/q9vx/sj.all.js?build=nexus-v74&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v75',
+      all:  '/q9vx/sj.all.js?build=nexus-v75&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2413,7 +2447,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v74';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v75';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2531,10 +2565,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v74';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v75';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v74';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v75';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -3666,7 +3700,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v74', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v75', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -3687,7 +3721,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v74',
+        script: '/1k123.js?build=nexus-v75',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3721,7 +3755,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v74&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v75&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3823,7 +3857,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v74',
+        script: '/1k123.js?build=nexus-v75',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3845,7 +3879,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v74',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v75',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
@@ -3998,6 +4032,9 @@
     await seedAetherPreferences(url);
 
     var container = document.getElementById('container');
+    if (releasePageMetadata) { releasePageMetadata(); releasePageMetadata = null; }
+    if (releaseAudioMonitoring) { releaseAudioMonitoring(); releaseAudioMonitoring = null; }
+    if (cleanFrameDocument) restoreProxyFontObfuscation(cleanFrameDocument);
     container.innerHTML = '';
 
     // Capture a snapshot of the frame reference for this navigation.
@@ -4060,8 +4097,16 @@
         window.__nexusDiagnostic('navigation-complete', { url: realUrl || url, title: title || '' }, 'success');
 
         var titleEl = thisFrame.frame.contentDocument.querySelector('title');
+        var mo = null;
+        var metadataObserver = null;
+        var metadataTimer = 0;
+        releasePageMetadata = function () {
+          if (mo) mo.disconnect();
+          if (metadataObserver) metadataObserver.disconnect();
+          clearTimeout(metadataTimer);
+        };
         if (titleEl) {
-          var mo = new MutationObserver(function () {
+          mo = new MutationObserver(function () {
             if (thisFrame !== frame) { log('disconnecting stale title observer'); mo.disconnect(); return; }
             try {
               var u = engine.decodeUrl(thisFrame.frame.contentWindow.location.href);
@@ -4072,8 +4117,7 @@
         }
         var headEl = thisFrame.frame.contentDocument.head;
         if (headEl) {
-          var metadataTimer = 0;
-          var metadataObserver = new MutationObserver(function () {
+          metadataObserver = new MutationObserver(function () {
             if (thisFrame !== frame) { metadataObserver.disconnect(); return; }
             clearTimeout(metadataTimer);
             metadataTimer = setTimeout(function () {
