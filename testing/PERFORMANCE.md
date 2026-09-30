@@ -1,4 +1,4 @@
-# Performance changes — nexus-v73
+# Performance changes — nexus-v74
 
 Deploy the frontend and the updated `bare.js` in somestuffserver. The frontend
 remains compatible with older Bare backends: the shared no-store endpoint is

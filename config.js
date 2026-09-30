@@ -129,8 +129,8 @@ self.__scramjet$config = {
     decode: nexusCodecDecode,
   },
   files: {
-    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v73',
-    all:  '/q9vx/sj.all.js?build=nexus-v73',
+    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v74',
+    all:  '/q9vx/sj.all.js?build=nexus-v74',
     sync: '/q9vx/sj.sync.js',
   }
 };
