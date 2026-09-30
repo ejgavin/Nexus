@@ -4,8 +4,8 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v75"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v75"/>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v76"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v76"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -13,7 +13,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v75';
+    window.__nexusSwBuild = 'nexus-v76';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -202,8 +202,8 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v75"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v75"></script>
+  <script src="/m4thx/index.js?build=nexus-v76"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v76"></script>
   <script src="/config.js"></script>
 </head>
 <body>
@@ -347,6 +347,7 @@
   var audioMedia = [];
   var releaseAudioMonitoring = null;
   var releasePageMetadata = null;
+  var releaseDocumentScans = [];
   var adblockObserver = null;
   var cleanFrameDocument = null;
   var destinationHiderObserver = null;
@@ -396,6 +397,7 @@
     try { state = doc.__nexusProxyFontObfuscationState; } catch (_) {}
     if (!state) return;
     state.disposed = true;
+    if (state.scanQueue) state.scanQueue.dispose();
     try { if (state.observer) state.observer.disconnect(); } catch (_) {}
     try { if (state.clipboardHandler) doc.removeEventListener('copy', state.clipboardHandler, true); } catch (_) {}
     (state.nodes || []).forEach(function (node) {
@@ -432,6 +434,48 @@
   function pruneProxyFontRecords(state) {
     state.nodes = state.nodes.filter(function (node) { return node.isConnected; });
     state.fontFallbacks = state.fontFallbacks.filter(function (item) { return item.element.isConnected; });
+  }
+
+  // Frames and timers may both be suspended in background tabs. Bound the
+  // retained DOM roots independently of whether a callback gets to run.
+  function createBoundedDocumentScan(doc, scan) {
+    var roots = new Set(), full = false, stopped = false;
+    var frameId = null, timerId = null;
+    var view = doc.defaultView || window;
+    function cancel() {
+      if (frameId !== null) view.cancelAnimationFrame(frameId);
+      if (timerId !== null) clearTimeout(timerId);
+      frameId = timerId = null;
+    }
+    function flush() {
+      cancel();
+      if (stopped) return;
+      var pending = full ? [doc.documentElement] : Array.from(roots);
+      roots.clear(); full = false;
+      pending = pending.filter(function (node) { return node && node.isConnected; });
+      if (pending.length) scan(pending);
+    }
+    function arm() {
+      if (stopped || frameId !== null || timerId !== null) return;
+      if (!doc.hidden && typeof view.requestAnimationFrame === 'function') frameId = view.requestAnimationFrame(flush);
+      timerId = setTimeout(flush, doc.hidden ? 250 : 100);
+    }
+    function visibility() { cancel(); if (full || roots.size) arm(); }
+    doc.addEventListener('visibilitychange', visibility);
+    return {
+      add: function (root) {
+        if (stopped || !root || !root.isConnected) return;
+        if (!full) {
+          roots.add(root);
+          if (roots.size >= 128) { roots.clear(); full = true; }
+        }
+        arm();
+      },
+      dispose: function () {
+        stopped = true; cancel(); roots.clear(); full = false;
+        doc.removeEventListener('visibilitychange', visibility);
+      },
+    };
   }
 
   function installProxyFontObfuscation(doc, pageUrl) {
@@ -630,24 +674,12 @@
         state.sweep = function () { if (state.ready && proxyFontObfuscationEnabled) processRoot(doc.body || doc.documentElement); };
         state.sweep();
         if (typeof MutationObserver === 'function') {
-          var queued = false;
-          var roots = [];
-          function schedule(root) {
-            if (root && roots.indexOf(root) === -1) roots.push(root);
-            if (queued) return;
-            queued = true;
-            var run = function () {
-              queued = false;
-              var pending = roots.splice(0, roots.length);
-              if (state.disposed) return;
-              // Virtualized feeds discard old subtrees. Do not retain their
-              // text/element objects for the lifetime of this document.
-              pruneProxyFontRecords(state);
-              pending.forEach(function (root) { if (root.isConnected) processRoot(root); });
-            };
-            if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
-            else setTimeout(run, 20);
-          }
+          state.scanQueue = createBoundedDocumentScan(doc, function (pending) {
+            if (state.disposed) return;
+            pruneProxyFontRecords(state);
+            pending.forEach(processRoot);
+          });
+          function schedule(root) { state.scanQueue.add(root); }
           state.observer = new MutationObserver(function (records) {
             records.forEach(function (record) {
               if (record.type === 'characterData') schedule(record.target);
@@ -1946,6 +1978,8 @@
   }
 
   function watchProxiedDocument(frameEl, pageUrl) {
+    releaseDocumentScans.forEach(function (queue) { queue.dispose(); });
+    releaseDocumentScans = [];
     if (releaseAudioMonitoring) { releaseAudioMonitoring(); releaseAudioMonitoring = null; }
     if (releasePageMetadata) { releasePageMetadata(); releasePageMetadata = null; }
     var previousCleanFrameDocument = cleanFrameDocument;
@@ -1995,24 +2029,10 @@
     else restoreProxyFontObfuscation(doc);
     hideLinkDestinations(doc);
     try {
-      var destinationScanQueued = false;
-      var destinationScanRoots = [];
+      var destinationQueue = createBoundedDocumentScan(doc, function (roots) { hideLinkDestinations(doc, roots); });
+      releaseDocumentScans.push(destinationQueue);
       function queueDestinationScan(roots) {
-        for (var ri = 0; ri < roots.length; ri++) {
-          var root = roots[ri];
-          if (root && destinationScanRoots.indexOf(root) === -1) destinationScanRoots.push(root);
-        }
-        if (destinationScanQueued) return;
-        destinationScanQueued = true;
-        var run = function () {
-          destinationScanQueued = false;
-          var rootsToScan = destinationScanRoots.splice(0, destinationScanRoots.length);
-          if (!rootsToScan.length) return;
-          hideLinkDestinations(doc, rootsToScan);
-        };
-        var view = doc.defaultView;
-        if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
-        else setTimeout(run, 16);
+        roots.forEach(function (root) { destinationQueue.add(root); });
       }
       destinationHiderObserver = new MutationObserver(function (records) {
         var roots = [];
@@ -2042,26 +2062,13 @@
       guardAetherClickOverlays(doc, pageUrl);
       installAetherOverlayGuards(doc, pageUrl);
       try {
-        var aetherScanQueued = false;
-        var aetherScanRoots = [];
+        var aetherQueue = createBoundedDocumentScan(doc, function (roots) {
+          hideAetherBranding(doc, roots);
+          guardAetherClickOverlays(doc, pageUrl, roots);
+        });
+        releaseDocumentScans.push(aetherQueue);
         function queueAetherOverlayScan(roots) {
-          for (var ri = 0; ri < roots.length; ri++) {
-            var root = roots[ri];
-            if (root && root.nodeType === 1 && aetherScanRoots.indexOf(root) === -1) aetherScanRoots.push(root);
-          }
-          if (aetherScanQueued) return;
-          aetherScanQueued = true;
-          var run = function () {
-            aetherScanQueued = false;
-            var rootsToScan = aetherScanRoots.splice(0, aetherScanRoots.length);
-            if (rootsToScan.length) {
-              hideAetherBranding(doc, rootsToScan);
-              guardAetherClickOverlays(doc, pageUrl, rootsToScan);
-            }
-          };
-          var view = doc.defaultView;
-          if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(run);
-          else setTimeout(run, 16);
+          roots.forEach(function (root) { if (root.nodeType === 1) aetherQueue.add(root); });
         }
         aetherOverlayObserver = new MutationObserver(function (records) {
           var roots = [];
@@ -2415,8 +2422,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v75',
-      all:  '/q9vx/sj.all.js?build=nexus-v75&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v76',
+      all:  '/q9vx/sj.all.js?build=nexus-v76&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2447,7 +2454,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v75';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v76';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2565,10 +2572,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v75';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v76';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v75';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v76';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -3700,7 +3707,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v75', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v76', attemptTimeout);
     } catch (firstError) {
       var parentRegistration = parentServiceWorkerRegistrationPromise();
       var recoveryRequested = false;
@@ -3721,7 +3728,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v75',
+        script: '/1k123.js?build=nexus-v76',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3755,7 +3762,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v75&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v76&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3857,7 +3864,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v75',
+        script: '/1k123.js?build=nexus-v76',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3879,7 +3886,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v75',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v76',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
@@ -4032,6 +4039,8 @@
     await seedAetherPreferences(url);
 
     var container = document.getElementById('container');
+    releaseDocumentScans.forEach(function (queue) { queue.dispose(); });
+    releaseDocumentScans = [];
     if (releasePageMetadata) { releasePageMetadata(); releasePageMetadata = null; }
     if (releaseAudioMonitoring) { releaseAudioMonitoring(); releaseAudioMonitoring = null; }
     if (cleanFrameDocument) restoreProxyFontObfuscation(cleanFrameDocument);
