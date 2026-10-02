@@ -2,8 +2,8 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v76';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v76';
+import BareTransport from '../baremod/index.mjs?build=nexus-v77';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v77';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -134,6 +134,9 @@ export default class HybridTransport {
     this.bareRetryAt = 0;
     this.activePageTransport = null;
     this.bridgeTimeoutMs = 5000;
+    // The JSON fallback buffers the complete file before returning. Its
+    // deadline must not be the short page/API setup timeout.
+    this.mediaBridgeTimeoutMs = 60000;
     hybridLog('constructed', {
       mode: this.bareFirst ? 'bare-first' : 'wisp-first',
       pageFallbackOrder: this.bareFirst ? ['Bare HTTP', 'HTTP bridge'] : ['Wisp', 'Bare HTTP', 'HTTP bridge'],
@@ -241,9 +244,10 @@ export default class HybridTransport {
         if (signal.aborted) controller.abort();
         else signal.addEventListener('abort', abortBridge, { once: true });
       }
-      timeoutId = setTimeout(() => controller.abort(), this.bridgeTimeoutMs);
+      const timeoutMs = mediaRequest ? this.mediaBridgeTimeoutMs : this.bridgeTimeoutMs;
+      timeoutId = setTimeout(() => controller.abort(new DOMException(`HTTP bridge timed out after ${timeoutMs}ms`, 'TimeoutError')), timeoutMs);
       try {
-        hybridLog('request.httpbridge.start', { requestId, reason, url: endpoint(remote.href), sseReplacement: useSseReplacement });
+        hybridLog('request.httpbridge.start', { requestId, reason, url: endpoint(remote.href), sseReplacement: useSseReplacement, mediaRequest, timeoutMs });
         const response = await this.bridge.request(remote, method, requestBody, requestHeaders, controller.signal, { sseReplacement: useSseReplacement });
         // An SSE replacement returns a stream whose lifetime is the upstream
         // request, not the short bridge-open timeout used for normal replies.

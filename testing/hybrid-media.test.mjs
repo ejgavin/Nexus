@@ -12,6 +12,34 @@ function transport() {
   return new HybridTransport('', 'https://bare.example/api/bare/', 'https://bare.example/api/wsbridge/', '', '', 'bare-first');
 }
 
+test('buffered track fallback survives the shorter page deadline', async () => {
+  const hybrid = transport();
+  hybrid.bridgeTimeoutMs = 5;
+  hybrid.mediaBridgeTimeoutMs = 500;
+  hybrid.bare.request = async () => { throw new Error('Bare unavailable'); };
+  hybrid.bridge.request = async (remote, method, body, headers, signal) => {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 25);
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, {once:true});
+    });
+    return {status:206,body:null,headers:{}};
+  };
+  const response = await hybrid.request(new URL('https://tracks.monochrome.st/track/123'), 'GET', null, {}, null);
+  assert.equal(response.status,206);
+});
+
+test('user cancellation still aborts a buffered media fallback immediately', async () => {
+  const hybrid = transport(), controller = new AbortController();
+  hybrid.bare.request = async () => { throw new Error('Bare unavailable'); };
+  hybrid.bridge.request = async (remote, method, body, headers, signal) => {
+    return new Promise((resolve,reject) => {
+      signal.addEventListener('abort',()=>reject(new DOMException('cancelled','AbortError')),{once:true});
+      controller.abort();
+    });
+  };
+  await assert.rejects(hybrid.request(new URL('https://tracks.monochrome.st/track/123'),'GET',null,{},controller.signal),{name:'AbortError'});
+});
+
 test('an upstream 429 challenge stays on Bare without replaying its request', async () => {
   const hybrid = transport();
   const challenge = {
