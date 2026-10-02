@@ -4,7 +4,7 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v79';
+import BareTransport from '../baremod/index.mjs?build=nexus-v80';
 
 function toBase64(bytes) {
   let text = '';
@@ -662,6 +662,10 @@ export default class HttpBridgeTransport {
           try {
             bridgeLog('WebSocket downstream selected', { mode: state.mode, endpoint: safeUrl(streamUrl.href), fallback: 'HTTP long polling' });
             const eventResponse = await fetch(streamUrl.href, { signal: eventController.signal, cache: 'no-store' });
+            if (this.heartbeatStream && !/^application\/octet-stream(?:;|$)/i.test(eventResponse.headers.get('content-type') || '')) {
+              await eventResponse.body?.cancel();
+              throw new Error('Heartbeat bridge requires application/octet-stream; deploy the updated backend. Falling back to HTTP polling.');
+            }
             await readEvents(eventResponse, consumeEvent, eventController.signal, state);
             if (!state.done && !state.closed) throw new Error('SSE event stream ended before the bridge closed');
           } finally {
