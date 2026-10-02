@@ -4,16 +4,16 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v77"/>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v79"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
-  <link rel="stylesheet" href="/nexus-enhancements.css?build=nexus-v77"/>
+  <link rel="stylesheet" href="/nexus-enhancements.css?build=nexus-v79"/>
   <script src="/config.js"></script>
   <script>
     // Keep this migration hook non-destructive. Unregistering a scoped worker
     // while another document is updating it can leave register() pending in
     // some browser profiles. The versioned registration path selects the
     // current worker with updateViaCache:'none' without racing an uninstall.
-    window.__nexusSwBuild = 'nexus-v77';
+    window.__nexusSwBuild = 'nexus-v79';
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
@@ -26,7 +26,7 @@
     window.__nexusRootSwRegisterPromise = null;
     window.__nexusRootSwState = {
       status: 'starting',
-      script: '/1k123.js?build=nexus-v77',
+      script: '/1k123.js?build=nexus-v79',
       build: window.__nexusSwBuild,
       startedAt: Date.now(),
       registeredAt: 0,
@@ -111,7 +111,7 @@
         return Promise.reject(new Error('service workers are unavailable'));
       }
       window.__nexusRootSwReport('starting', {
-        script: '/1k123.js?build=nexus-v77',
+        script: '/1k123.js?build=nexus-v79',
         build: window.__nexusSwBuild,
         startedAt: Date.now(),
         error: ''
@@ -119,7 +119,7 @@
       try {
         // The build query is intentional: it moves profiles off the retired
         // custom-route worker instead of accepting that worker as current.
-        window.__nexusRootSwRegisterPromise = navigator.serviceWorker.register('/1k123.js?build=nexus-v77', {
+        window.__nexusRootSwRegisterPromise = navigator.serviceWorker.register('/1k123.js?build=nexus-v79', {
           updateViaCache: 'none',
           scope: '/',
         }).then(function (registration) {
@@ -200,13 +200,13 @@
       });
     })();
   </script>
-  <script src="/m4thx/index.js?build=nexus-v77"></script>
+  <script src="/m4thx/index.js?build=nexus-v79"></script>
   <script>
     try {
       // Version the SharedWorker URL as well as the service worker. Browser
       // profiles can otherwise keep an old BareMux worker alive even after a
       // new deployment, which causes the repeated ping/MessagePort retries.
-      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v77';
+      var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v79';
       window.__nexusMuxHandshake = new BareMux.BareMuxConnection(nexusMuxWorkerUrl);
       // The embed owns transport selection. The root page only needs to keep
       // one valid SharedWorker-backed responder available for the service
@@ -556,6 +556,10 @@
             <div class="setting-label"><label for="use-longpoll-ws">Use HTTP long polling for WebSockets</label><small>Default: carry WebSocket events over ordinary HTTP polling requests.</small></div>
           </div>
           <div class="setting-row setting-subrow">
+            <input id="use-heartbeat-ws" type="checkbox"/>
+            <div class="setting-label"><label for="use-heartbeat-ws">Experimental heartbeat WebSocket bridge</label><small>Try binary HTTP streaming with heartbeats first; fall back to HTTP long polling if it stalls.</small></div>
+          </div>
+          <div class="setting-row setting-subrow">
             <input id="use-sse-replacement" type="checkbox"/>
             <div class="setting-label"><label for="use-sse-replacement">Replace SSE with HTTP polling</label><small>Default: detect text/event-stream responses on the backend and deliver the same bytes through HTTP long polling.</small></div>
           </div>
@@ -720,6 +724,7 @@
   var useHttpBridgeWsOnlyInput = document.getElementById('use-httpbridge-ws-only');
   var useSseWsInput = document.getElementById('use-sse-ws');
   var useLongPollWsInput = document.getElementById('use-longpoll-ws');
+  var useHeartbeatWsInput = document.getElementById('use-heartbeat-ws');
   var useSseReplacementInput = document.getElementById('use-sse-replacement');
   var useAdblockInput = document.getElementById('use-adblock');
   var useSocksInput = document.getElementById('use-socks');
@@ -741,6 +746,8 @@
   var nextTabId = 1;
 
   var query = new URLSearchParams(location.search);
+  var useHeartbeatWs = query.has('heartbeatws') ? query.get('heartbeatws') === '1' : localStorage.getItem('nexus-heartbeat-ws') === '1';
+  useHeartbeatWsInput.checked = useHeartbeatWs;
   var useNx1Codec = query.get('codec') === 'nx1';
   var noTransportSelection = !query.has('httpbridge') && !query.has('httpbridgews') && !query.has('transport');
   var explicitLongPoll = query.has('longpollws') ? query.get('longpollws') : null;
@@ -753,6 +760,7 @@
   // overrides it when explicitly enabled.
   var useLongPollWs = !ssePreference && (explicitLongPoll === '1' ||
     (explicitLongPoll === null && explicitSse !== '1' && (wsMode === 'longpoll' || !wsMode)));
+  if (useHeartbeatWs) useLongPollWs = true;
   var useSseReplacement = explicitSseReplacement !== '0' &&
     (explicitSseReplacement === '1' ||
       (explicitSseReplacement === null && localStorage.getItem('nexus-sse-replacement-setting') !== '0'));
@@ -1285,7 +1293,7 @@
       var encodedTarget = 'b64.' + encodeUrlToken(url);
       var src = '/embed.html#' + encodedTarget;
       var params = [];
-      params.push('build=nexus-v77');
+      params.push('build=nexus-v79');
       if (useNx1Codec) params.push('codec=nx1');
       params.push('clean=' + (cleanEnabled ? '1' : '0'));
       if (restrictParam) params.push('restrict=' + encodeURIComponent(restrictParam));
@@ -1295,6 +1303,7 @@
       if (useHttpBridge && useHttpBridgeWsOnly) params.push('httpbridgews=1');
       if (useHttpBridge && useSseWs) params.push('ssews=1');
       if (useHttpBridge && useLongPollWs) params.push('longpollws=1');
+      params.push('heartbeatws=' + (useHeartbeatWs ? '1' : '0'));
       if (useHttpBridge && useSseReplacement) params.push('sseproxy=1');
       if (useHttpBridgeWsOnly && useWispFirst) params.push('wispfirst=1');
       params.push('adblock=' + (adblockEnabled ? '1' : '0'));
@@ -1423,6 +1432,9 @@
   document.getElementById('settings-apply').onclick = function () {
     useHttpBridge = !!useHttpBridgeInput.checked;
     useLongPollWs = !!useLongPollWsInput.checked;
+    useHeartbeatWs = !!useHeartbeatWsInput.checked;
+    localStorage.setItem('nexus-heartbeat-ws', useHeartbeatWs ? '1' : '0');
+    if (useHeartbeatWs) { useLongPollWs = true; useHttpBridge = true; }
     if (useLongPollWs) {
       // Direct polling needs the HTTP bridge, so enabling this option also
       // enables the bridge for new pages.
@@ -1623,6 +1635,7 @@
         webSocketsOnly: useHttpBridgeWsOnly,
         sseWebSockets: useSseWs,
         longPollWebSockets: useLongPollWs,
+        heartbeatWebSockets: useHeartbeatWs,
         sseReplacement: useSseReplacement,
         wispFirst: useWispFirst,
         socks: socksEnabled,
@@ -1642,7 +1655,7 @@
   if (h) { log('direct hash navigation on load', h); nav(decodeUrlToken(h)); }
 })();
 </script>
-<script src="/nexus-font-obfuscation.js?build=nexus-v77"></script>
-<script src="/nexus-enhancements.js?build=nexus-v77"></script>
+<script src="/nexus-font-obfuscation.js?build=nexus-v79"></script>
+<script src="/nexus-enhancements.js?build=nexus-v79"></script>
 </body>
 </html>

@@ -1092,7 +1092,9 @@ function repairReconstructedResponse(response) {
   if (!response || !response.headers || typeof Response === 'undefined') return response;
   var headers = new Headers(response.headers);
   var contentType = String(headers.get('content-type') || '').toLowerCase();
-  var changed = false;
+  // Firefox rejects redirected responses passed to respondWith() for some
+  // request modes. Rebuild even binary responses, whose headers need no repair.
+  var changed = response.redirected === true;
 
   if (headers.has('content-encoding')) {
     headers.delete('content-encoding');
@@ -1473,13 +1475,23 @@ self.addEventListener('fetch', function (event) {
       level: response.status >= 400 ? 'error' : 'info',
       details: { url: trackedUrl, method: event.request.method, status: response.status, latency: Date.now() - startedAt },
     }, event.clientId || event.resultingClientId);
-    return response;
+    return repairReconstructedResponse(response);
   }).catch(function (error) {
     if (tracked) postWorkspaceEvent({
       type: 'nexus-diagnostic', source: 'Service worker', event: 'request-failed', level: 'error',
       details: { url: trackedUrl, method: event.request.method, message: error && error.message ? error.message : String(error), latency: Date.now() - startedAt },
     }, event.clientId || event.resultingClientId);
-    throw error;
+    L.err('request failed', {
+      url: trackedUrl || event.request.url,
+      method: event.request.method,
+      destination: event.request.destination,
+      message: error && error.message ? error.message : String(error),
+    });
+    // A rejected respondWith promise gives Firefox only an empty URL and can
+    // trigger opaque retry loops. Return a concrete, non-cacheable failure.
+    return new Response('Nexus could not load this resource', {
+      status: 502, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+    });
   }));
 });
 

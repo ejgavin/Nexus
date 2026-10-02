@@ -2,8 +2,8 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v77';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v77';
+import BareTransport from '../baremod/index.mjs?build=nexus-v79';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v79';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -124,7 +124,7 @@ export default class HybridTransport {
       pollBase: String(pollbridgeurl || ''),
       sseReplacementBase: String(sseReplacementUrl || ''),
       sseReplacement: this.sseReplacement,
-      websocketMode: this.pollOnly ? 'poll-only' : 'auto',
+      websocketMode: websocketMode === 'heartbeat' ? 'heartbeat' : (this.pollOnly ? 'poll-only' : 'auto'),
     });
     this.websocket = this.bridge;
     this.websocketKind = 'HTTP bridge';
@@ -345,7 +345,7 @@ export default class HybridTransport {
 
   connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
     const socketId = `hybrid-ws-${++hybridSocketSequence}`;
-    const websocketTransport = this.pollOnly ? 'HTTP long polling' : (this.bridge.pollBase ? 'SSE → HTTP polling fallback' : (this.bridge.websocketBase !== this.bridge.base ? 'SSE bridge' : 'HTTP bridge'));
+    const websocketTransport = this.bridge.heartbeatStream ? 'Heartbeat binary stream → HTTP polling' : (this.pollOnly ? 'HTTP long polling' : (this.bridge.pollBase ? 'SSE → HTTP polling fallback' : (this.bridge.websocketBase !== this.bridge.base ? 'SSE bridge' : 'HTTP bridge')));
     hybridLog('websocket.route', {
       socketId,
       selected: websocketTransport,

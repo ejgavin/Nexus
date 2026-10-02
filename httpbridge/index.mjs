@@ -4,7 +4,7 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v77';
+import BareTransport from '../baremod/index.mjs?build=nexus-v79';
 
 function toBase64(bytes) {
   let text = '';
@@ -186,6 +186,7 @@ async function readEvents(response, onEvent, signal, state) {
       const { value, done } = await reader.read();
       if (done) break;
       state.chunks += 1;
+      if (state.mode === 'heartbeat') state.onStreamChunk?.();
       state.streamBytes += value?.byteLength || 0;
       bridgeLog('event stream chunk', { id: state.id, chunk: state.chunks, bytes: value?.byteLength || 0, streamBytes: state.streamBytes });
       buffer += decoder.decode(value, { stream: true });
@@ -243,6 +244,7 @@ export default class HttpBridgeTransport {
     this.sseReplacementBase = String(config?.sseReplacementBase || '').replace(/\/+$/, '');
     this.sseReplacement = config?.sseReplacement === true || String(config?.sseReplacement || '').toLowerCase() === '1' || String(config?.sseReplacement || '').toLowerCase() === 'true';
     this.pollOnly = config?.pollOnly === true || String(config?.websocketMode || '').toLowerCase() === 'poll-only';
+    this.heartbeatStream = config?.websocketMode === 'heartbeat';
     // Full HTTP mode normally wraps the entire response in JSON/base64. A
     // supplied Bare endpoint lets media use a streaming fast path while all
     // ordinary requests continue through the selected HTTP bridge.
@@ -606,9 +608,9 @@ export default class HttpBridgeTransport {
 
     const run = async () => {
       try {
-        const socketBase = this.pollOnly ? this.pollBase : this.websocketBase;
+        const socketBase = this.pollOnly || this.heartbeatStream ? this.pollBase : this.websocketBase;
         if (!socketBase) throw new Error('HTTP long-poll endpoint is not configured');
-        const websocketMode = this.pollOnly ? 'HTTP long polling (direct)' : (this.pollBase ? 'SSE → HTTP long-poll fallback' : (socketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream'));
+        const websocketMode = this.heartbeatStream ? 'Heartbeat binary stream → HTTP polling' : (this.pollOnly ? 'HTTP long polling (direct)' : (this.pollBase ? 'SSE → HTTP long-poll fallback' : (socketBase !== this.base ? 'SSE WebSocket bridge' : 'HTTP bridge event stream')));
         state.mode = this.pollOnly ? 'poll' : (this.pollBase ? 'sse-probing' : 'event-stream');
         state.activeDataBase = socketBase;
         state.openTimer = setTimeout(() => {
@@ -638,7 +640,9 @@ export default class HttpBridgeTransport {
         bridgeLog('WebSocket bridge lifecycle: open.accepted', { id: state.id, upstreamId: state.upstreamId, events: opened.events ? safeUrl(new URL(opened.events, socketBase + '/').href) : '', poll: this.pollBase ? safeUrl(`${this.pollBase}/poll/${state.upstreamId}`) : '', protocol: opened.protocol || '', websocketMode });
 
         const runSse = async () => {
-          state.mode = 'sse';
+          state.mode = this.heartbeatStream ? 'heartbeat' : 'sse';
+          const streamUrl = new URL(opened.events, socketBase + '/');
+          if (this.heartbeatStream) streamUrl.searchParams.set('heartbeat', '1');
           bridgeLog('WebSocket bridge lifecycle: sse.start', { id: state.id, upstreamId: state.upstreamId, probeTimeoutMs: BRIDGE_SSE_PROBE_TIMEOUT_MS, endpoint: safeUrl(new URL(opened.events, socketBase + '/').href) });
           const eventController = new AbortController();
           const onAbort = () => eventController.abort();
@@ -649,12 +653,21 @@ export default class HttpBridgeTransport {
               eventController.abort();
             }
           }, BRIDGE_SSE_PROBE_TIMEOUT_MS);
+          let idleTimer;
+          state.onStreamChunk = () => {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => eventController.abort(), 10000);
+          };
+          if (this.heartbeatStream) state.onStreamChunk();
           try {
-            const eventResponse = await fetch(new URL(opened.events, socketBase + '/').href, { signal: eventController.signal, cache: 'no-store' });
+            bridgeLog('WebSocket downstream selected', { mode: state.mode, endpoint: safeUrl(streamUrl.href), fallback: 'HTTP long polling' });
+            const eventResponse = await fetch(streamUrl.href, { signal: eventController.signal, cache: 'no-store' });
             await readEvents(eventResponse, consumeEvent, eventController.signal, state);
             if (!state.done && !state.closed) throw new Error('SSE event stream ended before the bridge closed');
           } finally {
             clearTimeout(probeTimer);
+            clearTimeout(idleTimer);
+            state.onStreamChunk = null;
             state.abort.signal.removeEventListener('abort', onAbort);
           }
         };
