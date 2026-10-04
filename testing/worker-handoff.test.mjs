@@ -165,7 +165,7 @@ test('native gateway passthrough is limited to configured transport paths; desti
 test('workspace and direct embeds share the handoff, with old-worker-safe asset loading', () => {
   for (const file of ['index.html', 'embed.html']) {
     const html = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v83&nexusasset=1/);
+    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v84&nexusasset=1/);
     assert.match(html, /NexusWorkerHandoff\.(?:prepare|wait)\(/);
     assert.doesNotMatch(html, /Close all Nexus tabs/);
   }
