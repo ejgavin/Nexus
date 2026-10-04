@@ -1,0 +1,86 @@
+<!doctype html><meta charset="utf-8"><title>Nexus worker upgrade verification</title>
+<style>body{font:16px system-ui;background:#091322;color:#d8e7fa;padding:32px}button{padding:12px;margin:8px}pre{white-space:pre-wrap;line-height:1.6}iframe{width:100%;height:80px;border:1px solid #48617d}h1{font-size:24px}</style>
+<h1>Nexus worker upgrade verification</h1>
+<p>The existing page and iframe stay open throughout each upgrade. No browser settings or storage clearing.</p>
+<button id="forced">Test waiting-worker takeover</button><button id="real">Test full Nexus worker takeover</button>
+<button id="legacy">Test actual v81 → v82 upgrade</button>
+<button id="retire">Test future upgrade with active stream</button>
+<pre id="result">Ready.</pre><div id="clients"></div>
+<script src="/nexus-worker-handoff.js?nexusasset=1"></script>
+<script>
+const result = document.getElementById('result');
+const clientMode = new URLSearchParams(location.search).has('client');
+function log(text) { result.textContent += '\n' + text; console.log(text); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(check) { const start=Date.now(); while(!check()) { if(Date.now()-start>12000)throw Error('fixture setup timed out'); await sleep(50); } }
+if(clientMode) {
+  document.querySelectorAll('button,p').forEach(e=>e.remove());
+  const show=()=>{ result.textContent='Open iframe controller: '+navigator.serviceWorker.controller?.scriptURL; parent.postMessage({type:'fixture-controller',url:navigator.serviceWorker.controller?.scriptURL},location.origin); };
+  navigator.serviceWorker.addEventListener('controllerchange',show); show();
+} else {
+  let childController = '';
+  addEventListener('message',e=>{if(e.origin===location.origin&&e.data.type==='fixture-controller')childController=e.data.url;});
+  async function run(full, legacy) {
+    document.querySelectorAll('button').forEach(b=>b.disabled=true); result.textContent='Preparing old controlled page…';
+    let reader;
+    try {
+      const oldBuild=legacy?'nexus-v81':'fixture-old';
+      const old = await navigator.serviceWorker.register('/1k123.js?build='+oldBuild,{scope:'/',updateViaCache:'none'});
+      await until(()=>old.active?.state==='activated'&&navigator.serviceWorker.controller?.scriptURL.endsWith(oldBuild));
+      for(const scope of ['/math/','/embed.html']) {
+        const previous=await navigator.serviceWorker.getRegistration(scope);
+        if(previous?.scope===new URL(scope,location.href).href) {
+          const reset=await navigator.serviceWorker.register('/1k123.js?build='+oldBuild,{scope,updateViaCache:'none'});
+          await until(()=>reset.active?.state==='activated'&&reset.active.scriptURL.endsWith(oldBuild));
+        }
+      }
+      document.getElementById('clients').innerHTML='<iframe src="/embed.html?handofffixture=1&client=1"></iframe>';
+      await until(()=>childController.endsWith(oldBuild));
+      reader = (await fetch('/handoff-hold')).body.getReader(); await reader.read();
+      log('PASS: old page + iframe controlled, response still streaming.');
+      const pending=fetch('/assets/handoff-pending').then(r=>r.text()).catch(()=>null);
+      await sleep(100);
+      log('Old worker also has an unfinished fetch awaiting response headers.');
+      const build=full?'nexus-v82':'fixture-waiting-'+Date.now();
+      let registration=await navigator.serviceWorker.register('/1k123.js?build='+build,{scope:'/',updateViaCache:'none'});
+      if(!full) {
+        await until(()=>registration.waiting?.scriptURL.endsWith(build));
+        if(!navigator.serviceWorker.controller.scriptURL.endsWith(oldBuild))throw Error('old controller lost before handoff');
+        log('PASS: recreated old active worker / new waiting worker.');
+      }
+      const start=performance.now();
+      registration = await NexusWorkerHandoff.prepare(registration,build,{timeoutMs:2500,onState:(status)=>log('Handoff: '+status)});
+      await until(()=>childController.endsWith(build));
+      log('PASS: existing proxy iframe taken over without reload ('+Math.round(performance.now()-start)+'ms).');
+      if(registration.scope.endsWith('/embed.html'))log('PASS: stream-held legacy worker isolated with dedicated proxy scopes.');
+      if(registration.waiting)throw Error('worker still waiting');
+      if(!full) {
+        const probe=await (await fetch('/handoff-probe')).json(); if(probe.build!==build)throw Error('stale fetch handler');
+        log('PASS: next request handled by current worker.');
+      }
+      log(legacy?'ACTUAL V81 → V82 UPGRADE PASSED':full?'FULL NEXUS WORKER TEST PASSED':'WAITING-WORKER TEST PASSED');
+      await pending;
+    } catch(error) { log('FAIL: '+error.stack); }
+    finally { if(reader)await reader.cancel(); document.querySelectorAll('button').forEach(b=>b.disabled=false); }
+  }
+  document.getElementById('forced').onclick=()=>run(false);
+  document.getElementById('real').onclick=()=>run(true);
+  document.getElementById('legacy').onclick=()=>run(true,true);
+  document.getElementById('retire').onclick=async()=>{
+    document.querySelectorAll('button').forEach(b=>b.disabled=true); result.textContent='Testing cooperative stream retirement…';
+    let reader;
+    try {
+      let registration=await navigator.serviceWorker.register('/1k123.js?build=nexus-v82',{scope:'/',updateViaCache:'none'});
+      await NexusWorkerHandoff.wait(registration,'nexus-v82',{timeoutMs:8000});
+      reader=(await fetch('/assets/handoff-current-stream')).body.getReader(); await reader.read();
+      log('PASS: v82 has an open intercepted stream, not a native bypass.');
+      registration=await navigator.serviceWorker.register('/1k123.js?build=nexus-v82-next',{scope:'/',updateViaCache:'none'});
+      const start=performance.now();
+      await NexusWorkerHandoff.wait(registration,'nexus-v82-next',{timeoutMs:8000,onState:s=>log('Handoff: '+s)});
+      if(!(await reader.read()).done)throw Error('old stream was not released');
+      log('PASS: old stream ended and next worker controls the existing page ('+Math.round(performance.now()-start)+'ms).');
+      log('FUTURE STREAM-HELD UPGRADE PASSED');
+    }catch(error){log('FAIL: '+error.stack);}finally{if(reader)await reader.cancel();document.querySelectorAll('button').forEach(b=>b.disabled=false);}
+  };
+}
+</script>

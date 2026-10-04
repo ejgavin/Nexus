@@ -1,7 +1,8 @@
 // The user likely has overwritten all networking functions after importing bare-client
 // It is our responsibility to make sure components of Bare-Client are using native networking functions
 // These exports are provided to plugins by @rollup/plugin-inject
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v81';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v83';
+import { resumableAudio } from './audio-resume.mjs?build=nexus-v83';
 const fetch = createEncryptedFetch(globalThis.fetch.bind(globalThis));
 const WebSocket = globalThis.WebSocket;
 const WebSocketFields = {
@@ -468,7 +469,7 @@ class ClientV3 extends Client {
         { once: true });
         return [ws.send.bind(ws), ws.close.bind(ws)];
     }
-    async request(remote, method, body, headers, signal) {
+    async request(remote, method, body, headers, signal, audioResume = false) {
         // A compressed representation is not safely range-addressable for
         // media loaders: the byte offsets describe the encoded stream while
         // Fetch exposes a decoded body. TikTok's player uses repeated 206
@@ -557,6 +558,7 @@ class ClientV3 extends Client {
             this.supportsNoStoreEndpoint = true;
         }
         const readResponse = await this.readBareResponse(response);
+        const originalEncoding = Object.entries(readResponse.headers || {}).find(([name]) => name.toLowerCase() === 'content-encoding')?.[1];
         if (volatileResponse && readResponse.headers) {
             for (const header of Object.keys(readResponse.headers)) {
                 if (/^(?:cache-control|expires|etag|last-modified)$/i.test(header)) delete readResponse.headers[header];
@@ -586,12 +588,23 @@ class ClientV3 extends Client {
                 .find((name) => name.toLowerCase() === "cache-control") || "cache-control";
             readResponse.headers[cacheHeader] = "no-store";
         }
-        return {
+        const result = {
             body: response.body,
             headers: readResponse.headers,
             status: readResponse.status,
             statusText: readResponse.statusText,
         };
+        if (method !== 'GET' || audioResume || (originalEncoding && !/^identity$/i.test(originalEncoding))) return result;
+        return resumableAudio(result, async (start, end, validator) => {
+            const headers = { ...requestHeaders };
+            for (const name of Object.keys(headers)) {
+                if (/^(range|if-range)$/i.test(name)) delete headers[name];
+            }
+            headers.Range = `bytes=${start}-${end}`;
+            headers['If-Range'] = validator;
+            // This recursion guard is local only, never an upstream header.
+            return this.request(remote, method, body, headers, signal, true);
+        }, signal);
     }
     async readBareResponse(response) {
         if (!response.ok && response.status !== 304) {

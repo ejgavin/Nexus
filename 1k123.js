@@ -1,3 +1,83 @@
+// Keep lifecycle operations independent of Scramjet's globals, imports and
+// IndexedDB startup. A waiting worker must be able to take over immediately.
+(function installNexusWorkerLifecycle() {
+  var build = new URL(self.location.href).searchParams.get('build');
+  var skipWaiting = self.skipWaiting.bind(self);
+  var claim = self.clients.claim.bind(self.clients);
+  var pendingResponses = new Set();
+  var retiring = false;
+  function releaseResponses() {
+    retiring = true;
+    Array.from(pendingResponses).forEach(function (release) { release(); });
+  }
+  // FetchEvent's lifetime includes its streamed body. Finish the old worker's
+  // responses only when a verified newer worker is waiting for this scope.
+  // This is not a normal-request timeout and does not buffer media in memory.
+  function trackResponse(value) {
+    return new Promise(function (resolve, reject) {
+      var ended = false, reader, controller;
+      function release() {
+        if (ended) return;
+        ended = true; pendingResponses.delete(release);
+        if (reader) {
+          try { controller.close(); } catch (_) {}
+          reader.cancel('Nexus worker upgrade').catch(function () {});
+        } else {
+          resolve(new Response('Nexus worker is upgrading', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '1' } }));
+        }
+      }
+      pendingResponses.add(release);
+      if (retiring) { release(); return; }
+      Promise.resolve(value).then(function (response) {
+        if (ended) { if (response.body) response.body.cancel().catch(function () {}); return; }
+        if (!response.body || response.status < 200 || response.status > 599) {
+          ended = true; pendingResponses.delete(release); resolve(response); return;
+        }
+        reader = response.body.getReader();
+        var stream = new ReadableStream({
+          start: function (c) { controller = c; },
+          pull: async function (c) {
+            try {
+              var chunk = await reader.read();
+              if (ended) return;
+              if (chunk.done) { ended = true; pendingResponses.delete(release); c.close(); }
+              else c.enqueue(chunk.value);
+            } catch (error) {
+              if (!ended) { ended = true; pendingResponses.delete(release); c.error(error); }
+            }
+          },
+          cancel: function (reason) { ended = true; pendingResponses.delete(release); return reader.cancel(reason); }
+        });
+        resolve(new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers }));
+      }).catch(function (error) {
+        if (!ended) { ended = true; pendingResponses.delete(release); reject(error); }
+      });
+    });
+  }
+  self.addEventListener('fetch', function (event) {
+    var respond = event.respondWith.bind(event);
+    event.respondWith = function (value) { respond(trackResponse(value)); };
+  });
+  self.addEventListener('install', function (event) { event.waitUntil(skipWaiting()); });
+  self.addEventListener('activate', function (event) { event.waitUntil(claim()); });
+  self.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || (data.type !== 'nexus-worker-activate' && data.type !== 'nexus-worker-claim' && data.type !== 'nexus-worker-retire')) return;
+    // Only same-origin documents can initiate this worker's lifecycle handoff.
+    try { if (!event.source || new URL(event.source.url).origin !== self.location.origin) return; }
+    catch (_) { return; }
+    if (data.type === 'nexus-worker-retire') {
+      var waiting = self.registration.waiting;
+      if (waiting && data.build !== build && new URL(waiting.scriptURL).searchParams.get('build') === data.build) releaseResponses();
+      return;
+    }
+    if (data.build !== build) return;
+    event.waitUntil((data.type === 'nexus-worker-activate' ? skipWaiting() : claim()).catch(function (error) {
+      try { event.source.postMessage({ type: 'nexus-worker-handoff-error', build: build, message: String(error) }); } catch (_) {}
+    }));
+  });
+})();
+
 // Scramjet's service-worker constructor is created after the IDB schema check
 // below, but it installs its message listener from that constructor. Chromium
 // warns when a service worker first adds a `message` listener after evaluation
@@ -283,16 +363,6 @@ function _isBlockedAdRequest(url) {
   } catch (e) { return false; }
 }
 
-self.addEventListener('install', function (event) {
-  L.log('install event');
-  event.waitUntil(self.skipWaiting());
-});
-
-self.addEventListener('activate', function (event) {
-  L.log('activate event');
-  event.waitUntil(self.clients.claim());
-});
-
 function isAppShellRequest(request, url) {
   if (url.origin !== self.location.origin) return false;
   var path = url.pathname;
@@ -301,7 +371,7 @@ function isAppShellRequest(request, url) {
       path === '/1k123.js' || path === '/config.js' || path === '/worker.js' ||
       path === '/cache-mgr.js' || path === '/logo.png' || path === '/favicon.ico' ||
       path === '/nexus-enhancements.js' || path === '/nexus-enhancements.css' ||
-      path === '/nexus-font-obfuscation.js' ||
+      path === '/nexus-font-obfuscation.js' || path === '/nexus-worker-handoff.js' ||
       path === '/plusjakartasans-obf-mappings.json' ||
       path === '/plusjakartasans-obf-reverse-mappings.json' ||
       path === '/fonts/plusjakartasans-obf.woff' ||
@@ -1369,6 +1439,19 @@ function loadScramjetWasmScript(request) {
   return cachedEngineAsset(key, function () { return createScramjetWasmScript(request); });
 }
 
+function isNexusTransportRequest(url) {
+  // This is only the configured Nexus gateway, not a direct destination-site
+  // fetch. Let native HTTP carry its long-lived response instead of pinning
+  // this rewriting worker with a second respondWith() stream.
+  try {
+    return ['bareurl', 'bridgeurl', 'ssebridgeurl', 'pollbridgeurl', 'ssereplacementurl'].some(function (key) {
+      var endpoint = new URL(_CONFIG[key]);
+      return url.origin === endpoint.origin &&
+        (url.pathname.indexOf(endpoint.pathname) === 0 || url.pathname.indexOf('/api/nexus-secure/') === 0);
+    });
+  } catch (_) { return false; }
+}
+
 async function createScramjetWasmScript(request) {
   // Scramjet imports files.wasm as a script to seed self.WASM before loading
   // its runtime. The actual asset is binary, so script requests need the same
@@ -1395,6 +1478,7 @@ async function createScramjetWasmScript(request) {
 self.addEventListener('fetch', function (event) {
   try {
     var url = new URL(event.request.url);
+    if (isNexusTransportRequest(url)) return;
     if (isAppShellRequest(event.request, url)) {
       if (url.pathname === '/q9vx/sj.wasm.wasm') {
         if (event.request.destination === 'script') {
