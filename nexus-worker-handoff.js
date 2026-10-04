@@ -107,14 +107,25 @@
     // without unregistering the old worker or clearing anyone's site data.
     if (options.onState) options.onState('recovering-stream-held-worker', { build: build, scopes: ['/math/', '/embed.html'] });
     scopedRecovery = Promise.all(['/math/', '/embed.html'].map(function (scope) {
-      var registering = new Promise(function (resolve, reject) {
-        var deadline = setTimeout(function () { reject(new Error('recovery worker registration timed out for ' + scope)); }, 10000);
-        Promise.resolve().then(function () { return container.register(script, { scope: scope, updateViaCache: 'none' }); }).then(function (registration) {
-          clearTimeout(deadline); resolve(registration);
-        }, function (error) { clearTimeout(deadline); reject(error); });
-      });
-      return registering.then(function (registration) {
-        return wait(registration, build, { timeoutMs: 10000, requireControl: false, onState: options.onState });
+      var lookupTimer;
+      var lookup = Promise.race([
+        Promise.resolve().then(function () { return container.getRegistration(scope); }).catch(function () { return null; }),
+        new Promise(function (resolve) { lookupTimer = setTimeout(function () { resolve(null); }, 250); })
+      ]);
+      return lookup.then(function (existing) {
+        clearTimeout(lookupTimer);
+        if (existing && existing.scope === new URL(scope, root.location.href).href && isCurrent(existing.active, build) && existing.active.state === 'activated') {
+          return existing;
+        }
+        var registering = new Promise(function (resolve, reject) {
+          var deadline = setTimeout(function () { reject(new Error('recovery worker registration timed out for ' + scope)); }, 10000);
+          Promise.resolve().then(function () { return container.register(script, { scope: scope, updateViaCache: 'none' }); }).then(function (registration) {
+            clearTimeout(deadline); resolve(registration);
+          }, function (error) { clearTimeout(deadline); reject(error); });
+        });
+        return registering.then(function (registration) {
+          return wait(registration, build, { timeoutMs: 10000, requireControl: false, onState: options.onState });
+        });
       });
     })).then(function (registrations) {
       if (options.onState) options.onState('scoped-worker-recovery-ready', { build: build, pageScope: registrations[0].scope, embedScope: registrations[1].scope });

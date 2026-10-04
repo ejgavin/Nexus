@@ -155,6 +155,41 @@ test('stream-held legacy root recovers with exact embed and proxy scopes, withou
   const recovered = await s.window.NexusWorkerHandoff.prepare(s.registration, 'new', { timeoutMs: 50 });
   assert.deepEqual(registered, ['/math/', '/embed.html']); assert.equal(recovered.scope, 'https://nexus.test/embed.html');
 });
+test('current recovery workers are reused without registering again', async () => {
+  const s = setup();
+  const registrations = new Map(['/math/', '/embed.html'].map(scope => {
+    const registration = new EventTarget();
+    registration.scope = new URL(scope, s.window.location).href;
+    registration.active = new Target('new');
+    return [scope, registration];
+  }));
+  s.container.getRegistration = async scope => registrations.get(scope);
+  s.container.register = () => { throw new Error('unexpected repeated registration'); };
+  const recovered = await s.window.NexusWorkerHandoff.recover('new');
+  assert.equal(recovered, registrations.get('/embed.html'));
+  assert.equal(s.timers.size, 0);
+});
+test('hung recovery lookup does not hold up registration indefinitely', async () => {
+  const s = setup();
+  s.container.getRegistration = () => new Promise(() => {});
+  const registered = [];
+  s.container.register = async (script, options) => {
+    registered.push(options.scope);
+    const registration = new EventTarget();
+    registration.scope = new URL(options.scope, s.window.location).href;
+    registration.active = new Target('new');
+    return registration;
+  };
+  await s.window.NexusWorkerHandoff.recover('new');
+  assert.deepEqual(registered, ['/math/', '/embed.html']);
+  assert.equal(s.timers.size, 0);
+});
+test('embed registration lookup uses the effective scope, including recovered installs', () => {
+  const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
+  const attempt = html.slice(html.indexOf('function registerServiceWorkerAttempt('), html.indexOf('async function registerServiceWorkerWithRecovery('));
+  assert.match(attempt, /getRegistration\('\/embed\.html'\)/);
+  assert.doesNotMatch(attempt, /getRegistration\('\/'\)/);
+});
 test('native gateway passthrough is limited to configured transport paths; destination requests still get rewritten', () => {
   const start = workerSource.indexOf('function isNexusTransportRequest(url)');
   const scope = { URL, _CONFIG: { bareurl: 'https://gateway.test/api/bare/', bridgeurl: 'https://gateway.test/api/wsbridge/', ssebridgeurl: 'https://gateway.test/api/ssebridge/', pollbridgeurl: 'https://gateway.test/api/pollbridge/', ssereplacementurl: 'https://gateway.test/api/ssereplacement/' } };
@@ -165,7 +200,7 @@ test('native gateway passthrough is limited to configured transport paths; desti
 test('workspace and direct embeds share the handoff, with old-worker-safe asset loading', () => {
   for (const file of ['index.html', 'embed.html']) {
     const html = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v84&nexusasset=1/);
+    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v85&nexusasset=1/);
     assert.match(html, /NexusWorkerHandoff\.(?:prepare|wait)\(/);
     assert.doesNotMatch(html, /Close all Nexus tabs/);
   }
