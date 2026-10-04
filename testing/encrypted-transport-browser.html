@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Nexus encrypted transport check</title>
+<style>body{font:16px system-ui;background:#101827;color:#e5eefc;max-width:760px;margin:60px auto;padding:24px}button{font:inherit;padding:12px 20px;border:0;border-radius:8px;background:#92bfff}pre{white-space:pre-wrap;line-height:1.7}h1{font-size:26px}</style>
+<h1>Nexus encrypted transport check</h1>
+<p>Tests native browser encryption and cross-origin backend decryption. This is a disposable test backend—not your production proxy.</p>
+<button id="run">Run check</button><pre id="result">Ready</pre>
+<script type="module">
+import { createEncryptedFetch } from '/transport-security/index.mjs';
+const nativeFetch = globalThis.fetch.bind(globalThis);
+const backend = new URL(location.href).searchParams.get('backend');
+const result = document.querySelector('#result');
+document.querySelector('#run').onclick = async () => {
+  result.textContent = 'Testing…';
+  let ciphertextOnly = false;
+  try {
+    const fetcher = createEncryptedFetch((url, init) => {
+      if (url.endsWith('/request')) {
+        const data = JSON.parse(init.body);
+        ciphertextOnly = data.v === 1 && !init.body.includes('destination.test') && !init.body.includes('private-cookie');
+      }
+      return nativeFetch(url, init);
+    });
+    const response = await fetcher(backend + '/api/bare/v3/?nexus=stream', {
+      method: 'POST', headers: { 'x-bare-url': 'https://destination.test/upload', 'x-bare-headers': '{"Cookie":"private-cookie"}' }, body: new Uint8Array([0, 1, 255]), signal: AbortSignal.timeout(15000),
+    });
+    const data = await response.json();
+    if (!response.ok || !ciphertextOnly || data.method !== 'POST' || data.body !== 'AAH/' || data.url !== 'https://destination.test/upload') throw new Error('Round-trip verification failed');
+    const worker = new Worker('/testing/encrypted-transport-worker.mjs', { type: 'module' });
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Worker check timed out')), 15000);
+        worker.onmessage = event => { clearTimeout(timer); event.data.ok ? resolve() : reject(new Error(event.data.error || 'Worker failed')); };
+        worker.onerror = event => { clearTimeout(timer); reject(new Error(event.message)); };
+        worker.postMessage(backend);
+      });
+    } finally { worker.terminate(); }
+    const sameOrigin = await fetcher(location.origin + '/api/bare/v3/', { headers: { 'x-bare-url': 'https://destination.test/' }, signal: AbortSignal.timeout(15000) });
+    if ((await sameOrigin.json()).url !== 'https://destination.test/') throw new Error('Same-origin verification failed');
+    result.textContent = 'PASS — Browser Web Crypto\nPASS — Only ciphertext sent in the request payload\nPASS — Cross-origin decryption and CORS\nPASS — Binary bytes, method and destination preserved\nPASS — Backend acknowledgment received\nPASS — Real Bare client encryption inside a worker\nPASS — Same-origin frontend/backend deployment\n\nNo production server changes were made by this test.';
+  } catch (error) { result.textContent = 'FAIL — ' + error.message; }
+};
+</script></html>

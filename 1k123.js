@@ -310,6 +310,7 @@ function isAppShellRequest(request, url) {
   if (path.indexOf('/q9vx/') === 0) return true;
   if (path.indexOf('/m4thx/') === 0) return true;
   if (path.indexOf('/baremod/') === 0) return true;
+  if (path.indexOf('/transport-security/') === 0) return true;
   if (path.indexOf('/e7px/') === 0) return true;
   if (path.indexOf('/l9cx/') === 0) return true;
   if (path.indexOf('/httpbridge/') === 0) return true;
