@@ -16,6 +16,12 @@ const server = http.createServer((req, res) => {
     if (url.searchParams.get('build') === 'fixture-old') {
       return res.end(`self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));` + probe);
     }
+    if (url.searchParams.get('build') === 'fixture-math-stuck') {
+      // Recreate the user's exact split: a healthy embed, but /math/'s old
+      // worker stays active and its replacement cannot activate at all.
+      const blocked = `self.skipWaiting=()=>Promise.resolve();self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));`;
+      if (new URL(req.url, 'http://localhost').searchParams.get('testscope') === 'blocked') return res.end(blocked + probe);
+    }
     // Force the exact waiting-worker condition: install's first skipWaiting
     // succeeds without activating, so only the new handoff can unblock it.
     return res.end(`const realSkip=self.skipWaiting.bind(self);let first=true;self.skipWaiting=()=>{if(first){first=false;return Promise.resolve();}return realSkip();};\n` + lifecycle + probe);
@@ -27,6 +33,10 @@ const server = http.createServer((req, res) => {
     return setTimeout(() => { if (!res.destroyed) res.end('pending request finished'); }, 3000);
   }
   const pathname = url.pathname === '/embed.html' && url.searchParams.has('handofffixture') ? '/testing/worker-handoff-browser.html' : url.pathname;
+  if (url.pathname === '/math/fixture-client' || (url.pathname.startsWith('/math/_fixture-') && url.pathname.endsWith('/probe'))) {
+    res.setHeader('Content-Type', 'text/html');
+    return res.end(`<script>parent.postMessage({type:'route-probe',build:new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get('build')},location.origin)</script>Current route controlled.`);
+  }
   const filename = path.resolve(root, '.' + pathname);
   if (!filename.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(filename, (error, data) => {

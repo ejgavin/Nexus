@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js');
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v86'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -332,7 +332,7 @@ var _engineReady = _schemaReady.then(function () {
 // config arrives via the 'loadConfig' postMessage from ScramjetController.init()
 var _preloadPromise = Promise.resolve();
 
-var _pref = '/math/';
+var _pref = self.__nexusProxyPrefix;
 var _legacyPref = '/afsd123k2/';
 function decodeApplicationPath(pathname) {
   return self.__nexusCodecDecode(pathname.slice(_pref.length));

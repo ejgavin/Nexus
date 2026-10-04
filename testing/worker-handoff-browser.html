@@ -5,6 +5,7 @@
 <button id="forced">Test waiting-worker takeover</button><button id="real">Test full Nexus worker takeover</button>
 <button id="legacy">Test actual v81 → v82 upgrade</button>
 <button id="retire">Test future upgrade with active stream</button>
+<button id="split">Test stuck math worker with healthy embed</button>
 <pre id="result">Ready.</pre><div id="clients"></div>
 <script src="/nexus-worker-handoff.js?nexusasset=1"></script>
 <script>
@@ -65,6 +66,40 @@ if(clientMode) {
   }
   document.getElementById('forced').onclick=()=>run(false);
   document.getElementById('real').onclick=()=>run(true);
+  document.getElementById('split').onclick=async()=>{
+    document.querySelectorAll('button').forEach(b=>b.disabled=true); result.textContent='Recreating stuck /math/ worker…';
+    try {
+      const old=await navigator.serviceWorker.register('/1k123.js?build=fixture-old',{scope:'/math/',updateViaCache:'none'});
+      await until(()=>old.active?.state==='activated'&&old.active.scriptURL.endsWith('fixture-old'));
+      let oldRouteControlled=false;
+      const onOld=e=>{if(e.origin===location.origin&&e.data.type==='route-probe'&&e.data.build==='fixture-old')oldRouteControlled=true;};
+      addEventListener('message',onOld);
+      try {
+        document.getElementById('clients').innerHTML='<iframe src="/math/fixture-client"></iframe>';
+        await until(()=>oldRouteControlled);
+      }finally{removeEventListener('message',onOld);}
+      const blocked=await navigator.serviceWorker.register('/1k123.js?build=fixture-math-stuck&testscope=blocked',{scope:'/math/',updateViaCache:'none'});
+      await until(()=>blocked.waiting?.state==='installed');
+      const build='fixture-math-stuck';
+      const embed=await navigator.serviceWorker.register('/1k123.js?build='+build,{scope:'/embed.html',updateViaCache:'none'});
+      await until(()=>embed.active?.state==='activated');
+      log('PASS: embed current; /math/ old active + new waiting, exactly as in the report.');
+      const start=performance.now();
+      await NexusWorkerHandoff.prepare(embed,build,{timeoutMs:2000,onState:(status,data)=>log('Handoff: '+status+' '+(data.scope||''))});
+      let routeBuild='';
+      const onProbe=e=>{if(e.origin===location.origin&&e.data.type==='route-probe')routeBuild=e.data.build;};
+      addEventListener('message',onProbe);
+      try {
+        const probeFrame=document.createElement('iframe');
+        probeFrame.src=NexusWorkerHandoff.proxyScope(build)+'probe';
+        document.getElementById('clients').appendChild(probeFrame);
+        await until(()=>routeBuild===build);
+      }finally{removeEventListener('message',onProbe);}
+      if(blocked.active.scriptURL.indexOf('fixture-old')<0||!blocked.waiting)throw Error('fixture was not actually blocked');
+      log('PASS: browser used the fresh proxy route while /math/ remained blocked ('+Math.round(performance.now()-start)+'ms).');
+      log('STUCK MATH WORKER RECOVERY PASSED');
+    }catch(error){log('FAIL: '+error.stack);}finally{document.querySelectorAll('button').forEach(b=>b.disabled=false);}
+  };
   document.getElementById('legacy').onclick=()=>run(true,true);
   document.getElementById('retire').onclick=async()=>{
     document.querySelectorAll('button').forEach(b=>b.disabled=true); result.textContent='Testing cooperative stream retirement…';

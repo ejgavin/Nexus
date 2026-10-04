@@ -122,15 +122,18 @@ function nexusCodecDecode(value) {
 self.__nexusLegacyCodecEncode = nexusLegacyCodecEncode;
 self.__nexusNx1CodecEncode = nexusNx1CodecEncode;
 self.__nexusCodecDecode = nexusCodecDecode;
+// Give each deployment an independent proxy-route registration. A streaming
+// worker left on /math/ cannot hold the next deployment's activation hostage.
+self.__nexusProxyPrefix = '/math/_nexus-v86/';
 self.__scramjet$config = {
-  prefix: '/math/',
+  prefix: self.__nexusProxyPrefix,
   codec: {
     encode: nexusLegacyCodecEncode,
     decode: nexusCodecDecode,
   },
   files: {
-    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v85',
-    all:  '/q9vx/sj.all.js?build=nexus-v85',
+    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v86',
+    all:  '/q9vx/sj.all.js?build=nexus-v86',
     sync: '/q9vx/sj.sync.js',
   }
 };

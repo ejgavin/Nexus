@@ -1,8 +1,8 @@
 // The user likely has overwritten all networking functions after importing bare-client
 // It is our responsibility to make sure components of Bare-Client are using native networking functions
 // These exports are provided to plugins by @rollup/plugin-inject
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v85';
-import { resumableAudio } from './audio-resume.mjs?build=nexus-v85';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v86';
+import { resumableAudio } from './audio-resume.mjs?build=nexus-v86';
 const fetch = createEncryptedFetch(globalThis.fetch.bind(globalThis));
 const WebSocket = globalThis.WebSocket;
 const WebSocketFields = {

@@ -153,11 +153,11 @@ test('stream-held legacy root recovers with exact embed and proxy scopes, withou
     return registration;
   };
   const recovered = await s.window.NexusWorkerHandoff.prepare(s.registration, 'new', { timeoutMs: 50 });
-  assert.deepEqual(registered, ['/math/', '/embed.html']); assert.equal(recovered.scope, 'https://nexus.test/embed.html');
+  assert.deepEqual(registered, ['/math/_new/', '/embed.html']); assert.equal(recovered.scope, 'https://nexus.test/embed.html');
 });
 test('current recovery workers are reused without registering again', async () => {
   const s = setup();
-  const registrations = new Map(['/math/', '/embed.html'].map(scope => {
+  const registrations = new Map(['/math/_new/', '/embed.html'].map(scope => {
     const registration = new EventTarget();
     registration.scope = new URL(scope, s.window.location).href;
     registration.active = new Target('new');
@@ -181,7 +181,7 @@ test('hung recovery lookup does not hold up registration indefinitely', async ()
     return registration;
   };
   await s.window.NexusWorkerHandoff.recover('new');
-  assert.deepEqual(registered, ['/math/', '/embed.html']);
+  assert.deepEqual(registered, ['/math/_new/', '/embed.html']);
   assert.equal(s.timers.size, 0);
 });
 test('embed registration lookup uses the effective scope, including recovered installs', () => {
@@ -189,6 +189,36 @@ test('embed registration lookup uses the effective scope, including recovered in
   const attempt = html.slice(html.indexOf('function registerServiceWorkerAttempt('), html.indexOf('async function registerServiceWorkerWithRecovery('));
   assert.match(attempt, /getRegistration\('\/embed\.html'\)/);
   assert.doesNotMatch(attempt, /getRegistration\('\/'\)/);
+});
+test('stuck /math/ recovery cannot block a current embed or a healthy root worker', async () => {
+  const s = setup('new', null); s.registration.scope = 'https://nexus.test/';
+  const stale = new EventTarget();
+  Object.assign(stale, { scope: 'https://nexus.test/math/', active: new Target('old'), waiting: new Target('new', 'installed') });
+  const embed = new EventTarget();
+  Object.assign(embed, { scope: 'https://nexus.test/embed.html', active: new Target('new') });
+  s.container.getRegistration = async scope => scope === '/embed.html' ? embed : stale;
+  const registered = [];
+  s.container.register = async (script, options) => {
+    registered.push(options.scope);
+    const current = new EventTarget();
+    Object.assign(current, { scope: new URL(options.scope, s.window.location).href, active: new Target('new') });
+    return current;
+  };
+  assert.equal(await s.window.NexusWorkerHandoff.prepare(s.registration, 'new'), embed);
+  assert.deepEqual(registered, ['/math/_new/']);
+  assert.equal(stale.active.state, 'activated');
+  assert.equal(stale.waiting.state, 'installed');
+  assert.equal(stale.active.messages.length, 0);
+  assert.equal(s.timers.size, 0);
+});
+test('page engine, worker URL repair and registration agree on the deployment route', () => {
+  const context = { self: {}, URL };
+  vm.runInNewContext(readFileSync(new URL('../config.js', import.meta.url), 'utf8'), context);
+  const s = setup();
+  assert.equal(context.self.__scramjet$config.prefix, s.window.NexusWorkerHandoff.proxyScope('nexus-v86'));
+  assert.match(workerSource, /var _pref = self\.__nexusProxyPrefix;/);
+  const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
+  assert.match(html, /var SJ_CONFIG = \{\s*prefix: self\.__nexusProxyPrefix,/);
 });
 test('native gateway passthrough is limited to configured transport paths; destination requests still get rewritten', () => {
   const start = workerSource.indexOf('function isNexusTransportRequest(url)');
@@ -200,7 +230,7 @@ test('native gateway passthrough is limited to configured transport paths; desti
 test('workspace and direct embeds share the handoff, with old-worker-safe asset loading', () => {
   for (const file of ['index.html', 'embed.html']) {
     const html = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v85&nexusasset=1/);
+    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v86&nexusasset=1/);
     assert.match(html, /NexusWorkerHandoff\.(?:prepare|wait)\(/);
     assert.doesNotMatch(html, /Close all Nexus tabs/);
   }

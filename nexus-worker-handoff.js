@@ -17,7 +17,7 @@
       var settled = false, poll, timer, updateStarted = false;
       var workers = [], lastMessages = new Map();
       function summary() {
-        var result = { build: build };
+        var result = { build: build, scope: registration.scope || null, requireControl: requireControl };
         ['active', 'waiting', 'installing'].forEach(function (key) {
           result[key] = registration[key] ? registration[key].scriptURL : null;
         });
@@ -95,6 +95,9 @@
     });
   }
   var scopedRecovery = null, scopedRecoveryBuild = '';
+  function proxyScope(build) {
+    return '/math/_' + encodeURIComponent(build) + '/';
+  }
   function recover(build, options) {
     if (scopedRecovery && scopedRecoveryBuild === build) return scopedRecovery;
     scopedRecoveryBuild = build;
@@ -105,8 +108,11 @@
     // respondWith(). Browsers expose no "stop worker" API to websites. These
     // more-specific registrations take over the embed and proxied routes
     // without unregistering the old worker or clearing anyone's site data.
-    if (options.onState) options.onState('recovering-stream-held-worker', { build: build, scopes: ['/math/', '/embed.html'] });
-    scopedRecovery = Promise.all(['/math/', '/embed.html'].map(function (scope) {
+    // /math/ itself may already be a blocked recovery registration. Never
+    // recycle that scope: the build-specific route has no old streams/clients.
+    var scopes = [proxyScope(build), '/embed.html'];
+    if (options.onState) options.onState('recovering-stream-held-worker', { build: build, scopes: scopes });
+    scopedRecovery = Promise.all(scopes.map(function (scope) {
       var lookupTimer;
       var lookup = Promise.race([
         Promise.resolve().then(function () { return container.getRegistration(scope); }).catch(function () { return null; }),
@@ -145,7 +151,11 @@
     return lookup.then(function (existing) {
       clearTimeout(lookupTimer);
       if (existing && existing.scope === new URL('/embed.html', root.location.href).href) return recover(build, options);
-      return wait(registration, build, options).catch(function (error) {
+      return wait(registration, build, options).then(function () {
+        // Even a healthy root worker loses to a more-specific stale /math/
+        // worker. Install the current route before creating a browsing frame.
+        return recover(build, options);
+      }).catch(function (error) {
         if (registration.scope === new URL('/', root.location.href).href && isCurrent(registration.waiting, build)) {
           return recover(build, options);
         }
@@ -153,5 +163,5 @@
       });
     });
   }
-  root.NexusWorkerHandoff = { isCurrent: isCurrent, wait: wait, prepare: prepare, recover: recover };
+  root.NexusWorkerHandoff = { isCurrent: isCurrent, wait: wait, prepare: prepare, recover: recover, proxyScope: proxyScope };
 })(window);
