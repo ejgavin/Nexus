@@ -1,9 +1,10 @@
 // The user likely has overwritten all networking functions after importing bare-client
 // It is our responsibility to make sure components of Bare-Client are using native networking functions
 // These exports are provided to plugins by @rollup/plugin-inject
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v86';
-import { resumableAudio } from './audio-resume.mjs?build=nexus-v86';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v87';
+import { resumableMedia } from './audio-resume.mjs?build=nexus-v87';
 const fetch = createEncryptedFetch(globalThis.fetch.bind(globalThis));
+let mediaDiagnosticChannel;
 const WebSocket = globalThis.WebSocket;
 const WebSocketFields = {
     prototype: {
@@ -595,7 +596,7 @@ class ClientV3 extends Client {
             statusText: readResponse.statusText,
         };
         if (method !== 'GET' || audioResume || (originalEncoding && !/^identity$/i.test(originalEncoding))) return result;
-        return resumableAudio(result, async (start, end, validator) => {
+        return resumableMedia(result, async (start, end, validator) => {
             const headers = { ...requestHeaders };
             for (const name of Object.keys(headers)) {
                 if (/^(range|if-range)$/i.test(name)) delete headers[name];
@@ -604,7 +605,14 @@ class ClientV3 extends Client {
             headers['If-Range'] = validator;
             // This recursion guard is local only, never an upstream header.
             return this.request(remote, method, body, headers, signal, true);
-        }, signal);
+        }, signal, { onEvent: (event, details) => {
+            try {
+                mediaDiagnosticChannel ||= new BroadcastChannel('nexus-diagnostics');
+                mediaDiagnosticChannel.postMessage({ type: 'nexus-transport-diagnostic',
+                    source: 'Bare media', event: 'media.transfer.' + event, at: Date.now(), level: 'warn',
+                    details: { url: remote.origin + remote.pathname, ...details } });
+            } catch (_) {}
+        } });
     }
     async readBareResponse(response) {
         if (!response.ok && response.status !== 304) {

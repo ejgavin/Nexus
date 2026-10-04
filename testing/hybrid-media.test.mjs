@@ -122,3 +122,15 @@ test('a cancelled Bare request does not trigger a bridge retry', async () => {
   );
   assert.equal(hybrid.bareUnavailable, false);
 });
+
+test('failed Bare response releases its stream before bridge fallback', async () => {
+  const hybrid = transport();
+  let cancelled = false;
+  hybrid.bare.request = async () => ({ status: 502, headers: {},
+    body: new ReadableStream({ cancel() { cancelled = true; } }) });
+  hybrid.bridge.request = async () => {
+    assert.equal(cancelled, true);
+    return { status: 200, body: null, headers: {} };
+  };
+  assert.equal((await hybrid.request(new URL('https://example.com/api'), 'GET', null, {}, null)).status, 200);
+});

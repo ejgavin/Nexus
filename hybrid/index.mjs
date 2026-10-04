@@ -2,8 +2,9 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v86';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v86';
+import BareTransport from '../baremod/index.mjs?build=nexus-v87';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v87';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v87';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -225,6 +226,7 @@ export default class HybridTransport {
   }
 
   async request(remote, method, body, headers, signal) {
+    const startedAt = Date.now();
     const requestId = `http-${++hybridRequestSequence}`;
     hybridLog('request.start', { requestId, method, url: endpoint(remote.href) });
     const requestBody = await makeReplayableBody(body);
@@ -235,6 +237,21 @@ export default class HybridTransport {
       ? Object.fromEntries(headers.entries())
       : { ...(headers || {}) };
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
+    const observeMedia = (response, transport) => {
+      if (!mediaRequest) return response;
+      try {
+        const metadata = new Headers(response.headers);
+        hybridLog('media.headers', {
+          requestId, url: endpoint(remote.href), transport, status: response.status,
+          headersMs: Date.now() - startedAt, range: new Headers(requestHeaders).get('range'),
+          contentType: metadata.get('content-type'), contentLength: metadata.get('content-length'),
+          contentRange: metadata.get('content-range'), acceptRanges: metadata.get('accept-ranges'),
+        });
+      } catch (_) { /* Diagnostic metadata must not break playback. */ }
+      return observeMediaStream(response, (event, details) => {
+        emitHybridDiagnostic('media.body.' + event, { requestId, transport, ...details }, event === 'failed' ? 'error' : 'info');
+      }, startedAt);
+    };
 
     const bridgeRequest = async (reason, useSseReplacement = false) => {
       const controller = new AbortController();
@@ -256,7 +273,7 @@ export default class HybridTransport {
         if (useSseReplacement && response?.body instanceof ReadableStream) clearTimeout(timeoutId);
         hybridLog('request.httpbridge.complete', { requestId, status: response.status });
         this.markPageTransport('HTTP bridge', { requestId, status: response.status, reason });
-        return response;
+        return observeMedia(response, 'HTTP bridge');
       } finally {
         clearTimeout(timeoutId);
         if (signal) signal.removeEventListener('abort', abortBridge);
@@ -301,11 +318,14 @@ export default class HybridTransport {
         });
         // This fallback is outside the Bare try/catch. If the bridge fails,
         // do not mislabel Bare as unavailable or retry the same bridge twice.
+        // Release the failed response before opening the alternate transfer.
+        // Otherwise an unread error stream can occupy an upstream connection.
+        if (response.body?.cancel) response.body.cancel().catch(() => {});
         return bridgeFallback('Bare HTTP returned ' + response.status);
       }
       hybridLog('request.bare.complete', { requestId, status: response.status });
       this.markPageTransport('Bare HTTP', { requestId, status: response.status, reason });
-      return response;
+      return observeMedia(response, 'Bare HTTP');
     };
 
     const useSseReplacementForRequest = this.sseReplacement && requestLooksLikeSse(remote, requestHeaders);
@@ -335,7 +355,7 @@ export default class HybridTransport {
       }
       hybridLog('request.wisp.complete', { requestId, status: response.status });
       this.markPageTransport('Wisp', { requestId, status: response.status });
-      return response;
+      return observeMedia(response, 'Wisp');
     } catch (error) {
       this.wispUnavailable = true;
       hybridWarn('request.wisp.failed; trying Bare HTTP', { requestId, error: errorDetails(error) });

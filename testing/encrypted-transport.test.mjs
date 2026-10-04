@@ -117,12 +117,18 @@ test('backend integration: replay, expiry, CORS, concurrent copies, real Bare/br
     await assert.rejects(transport.decrypt(await sealRequest({ ...input, ...change }, keyInfo), origin));
   }
   const upstreamCalls = [];
+  let releaseFirstMedia, releaseFinalMedia;
   const upstream = createServer((req, res) => {
     let chunks = [];
     req.on('data', c => chunks.push(c));
     req.on('end', () => {
       upstreamCalls.push({ url: req.url, method: req.method, headers: req.headers, body: Buffer.concat(chunks) });
-      if (req.url === '/range') { res.writeHead(206, { 'Content-Range': 'bytes 1-3/5', 'Content-Type': 'audio/flac' }); res.end(Buffer.from([1, 2, 3])); }
+      if (req.url === '/header-first') {
+        res.writeHead(200, { 'Content-Type': 'audio/flac', 'Content-Length': '6', ETag: '"track"' });
+        res.flushHeaders();
+        releaseFirstMedia = () => { res.write('abc'); releaseFinalMedia = () => res.end('def'); };
+      }
+      else if (req.url === '/range') { res.writeHead(206, { 'Content-Range': 'bytes 1-3/5', 'Content-Type': 'audio/flac' }); res.end(Buffer.from([1, 2, 3])); }
       else if (req.url === '/stream') { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); res.write('first'); }
       else { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); res.end(Buffer.concat(chunks)); }
     });
@@ -162,8 +168,22 @@ test('backend integration: replay, expiry, CORS, concurrent copies, real Bare/br
     assert.equal(upstreamCalls.at(-1).headers.origin, 'https://aether.ist');
     const range = await fetcher(base + '/api/bare/v3/?nexus=stream', { headers: { 'x-bare-url': target + '/range', 'x-bare-headers': JSON.stringify({ Host: new URL(target).host, Range: 'bytes=1-3' }) } });
     assert.equal(range.headers.get('x-bare-status'), '206');
-    assert.equal(range.headers.get('cache-control'), 'no-store');
+    assert.equal(range.headers.get('cache-control'), 'no-store, no-transform');
+    assert.equal(range.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(range.headers.get('x-accel-buffering'), 'no');
+    assert.equal(JSON.parse(range.headers.get('x-bare-headers'))['Content-Type'], 'audio/flac');
     assert.deepEqual([...new Uint8Array(await range.arrayBuffer())], [1, 2, 3]);
+    const earlyHeaders = await fetcher(base + '/api/bare/v3/?nexus=stream', { signal: AbortSignal.timeout(5000),
+      headers: { 'x-bare-url': target + '/header-first', 'x-bare-headers': JSON.stringify({ Host: new URL(target).host }) } });
+    assert.equal(earlyHeaders.headers.get('x-nexus-sealed'), '1');
+    assert.equal(earlyHeaders.headers.get('cache-control'), 'no-store, no-transform');
+    assert.equal(typeof releaseFirstMedia, 'function', 'headers arrive before the upstream produces body bytes');
+    releaseFirstMedia();
+    const mediaReader = earlyHeaders.body.getReader();
+    assert.equal(Buffer.from((await mediaReader.read()).value).toString(), 'abc');
+    releaseFinalMedia();
+    assert.equal(Buffer.from((await mediaReader.read()).value).toString(), 'def');
+    assert.equal((await mediaReader.read()).done, true);
     const bridge = await fetcher(base + '/api/wsbridge/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: target + '/upload', method: 'POST', body: Buffer.from('hello').toString('base64') }) });
     const result = await bridge.json(); assert.equal(result.status, 200); assert.equal(Buffer.from(result.body, 'base64').toString(), 'hello');
     const open = await fetcher(base + '/api/pollbridge/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: target.replace('http:', 'ws:') + '/echo', protocols: [], headers: {} }) });
