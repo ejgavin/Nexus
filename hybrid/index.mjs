@@ -2,9 +2,9 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v96';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v96';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v96';
+import BareTransport from '../baremod/index.mjs?build=nexus-v97';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v97';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v97';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;

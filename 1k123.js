@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v96'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v97'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1777,6 +1777,23 @@ function hyperbeamResponseTarget(event) {
   return '';
 }
 
+function youtubeTimingBootstrap() {
+  var perf = globalThis.performance;
+  if (!perf || typeof perf.mark !== 'function' || perf.__nexusYouTubeTiming) return;
+  var nativeMark = perf.mark;
+  Object.defineProperty(perf, '__nexusYouTubeTiming', { value: true });
+  perf.mark = function (name, options) {
+    // Upstream server timestamps can precede this proxy document's time
+    // origin. YouTube must not abort initial-data/render tasks for telemetry.
+    // Preserve all other validation and never change the caller's options.
+    if (typeof name === 'string' && /^mark_/.test(name) && options &&
+        typeof options.startTime === 'number' && Number.isFinite(options.startTime) && options.startTime < 0) {
+      options = Object.assign({}, options, { startTime: 0 });
+    }
+    return nativeMark.call(perf, name, options);
+  };
+}
+
 function installHyperbeamRealmBootstrap(event) {
   var targetUrl = hyperbeamResponseTarget(event);
   if (!event || typeof event.responseBody !== 'string') return;
@@ -1800,6 +1817,16 @@ function installHyperbeamRealmBootstrap(event) {
   if (event.responseBody.indexOf(marker) !== -1) return;
 
   var bootstrap = '<script ' + marker + '="1">(function(){try{var p=Object.prototype,k="$scramjet$setrealm",s=Symbol.for("scramjet realm pollutant");if(typeof p[k]!=="function"){Object.defineProperty(p,k,{value:function(r){try{Object.defineProperty(this,s,{value:r,writable:false,configurable:true,enumerable:false})}catch(_){ }return this},writable:true,configurable:true,enumerable:false})}}catch(_){}})();<\/script>';
+  try {
+    var upstream = String(event.rawResponse && event.rawResponse.finalURL || event.url || '');
+    var parsed = new URL(upstream);
+    if (parsed.origin === self.location.origin && parsed.pathname.indexOf(self.__nexusProxyPrefix) === 0) {
+      upstream = self.__nexusCodecDecode(parsed.pathname.slice(self.__nexusProxyPrefix.length));
+    }
+    if (/(^|\.)youtube\.com$/i.test(new URL(upstream).hostname)) {
+      bootstrap += '<script data-nexus-youtube-timing="1">(' + youtubeTimingBootstrap.toString() + ')();<\/script>';
+    }
+  } catch (_) {}
   event.responseBody = bootstrap + event.responseBody;
 
   // The body is now longer than the upstream response. Remove a stale
