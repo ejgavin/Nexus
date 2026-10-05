@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v101'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v102'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -445,6 +445,25 @@ function loadScramjetBundle(request, url) {
   });
 }
 
+function patchScramjetUrlReader(source) {
+  // Reflected script/link URLs must expose the destination, not the proxy
+  // route. The bundled reader sliced its current prefix off *any* absolute
+  // URL, corrupting already-unwrapped URLs and routes from older deployments.
+  // Fix only reads: the URL writer and all network rewriting stay unchanged.
+  var needle = 'let r=a(e);if(!r)return e;let i=(0,n.P_)(r.hash.slice(1));return r.hash="",(0,n.P_)(r.href.slice(t.length)+(i?"#"+i:""))';
+  var replacement = 'let r=a(e);if(!r)return e;'
+    + 'if(r.origin!==location.origin)return e;'
+    + 'if(!r.href.startsWith(t)){'
+    + 'if(!n.$W.prefix.startsWith("/math/"))return e;'
+    + 'let p=/^\\/math\\/(?:_nexus-v[0-9]+\\/)?/.exec(r.pathname);'
+    + 'if(!p)return e;t=r.origin+p[0];}'
+    + 'let i=(0,n.P_)(r.hash.slice(1));return r.hash="",(0,n.P_)(r.href.slice(t.length)+(i?"#"+i:""))';
+  // Fail closed on a future engine bundle: never replace unrelated code.
+  var at = source.indexOf(needle);
+  if (at < 0 || source.indexOf(needle, at + needle.length) !== -1) return source;
+  return source.replace(needle, replacement);
+}
+
 async function quietScramjetRetryWarnings(response, url) {
   if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
   try {
@@ -454,7 +473,7 @@ async function quietScramjetRetryWarnings(response, url) {
     // truth; proxied localStorage is host-namespaced and may be stale.
     var bundleLogsEnabled = url.searchParams.get('scramjetlogs') === '1';
     var logGate = bundleLogsEnabled ? 'true' : 'false';
-    var quiet = source;
+    var quiet = patchScramjetUrlReader(source);
 
     // Some applications populate iframe.srcdoc with HTML that contains a
     // malformed URL-like value. Scramjet's srcdoc rewriter currently lets
