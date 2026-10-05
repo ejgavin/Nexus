@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v93'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v95'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -308,6 +308,25 @@ var _schemaReady = ensureScramjetSchema();
 var _exports = self[_lw]();
 var _engine;
 var pendingIframeReferrers = new Map();
+function repairTransportHeaders(input) {
+  if (!input || input instanceof Headers) return input;
+  var entries = Array.isArray(input) ? input : Object.entries(input);
+  return Object.fromEntries(entries.map(function (entry) {
+    var name = String(entry[0]), value = String(entry[1]);
+    if (/[^\u0000-\u00ff]/.test(value)) {
+      if (/^(referer|origin)$/i.test(name)) {
+        try { value = new URL(value).href; if (/^origin$/i.test(name)) value = new URL(value).origin; } catch (_) {}
+      } else if (/^cookie$/i.test(name)) {
+        value = value.replace(/[^\u0000-\u007f]+/gu, function (part) { return encodeURIComponent(part); });
+      } else {
+        // HTTP carries bytes, not JavaScript UTF-16. Keep the UTF-8 payload
+        // instead of dropping an entire custom header or replacing characters.
+        value = Array.from(new TextEncoder().encode(value), function (byte) { return String.fromCharCode(byte); }).join('');
+      }
+    }
+    return [name, value];
+  }));
+}
 var _engineReady = _schemaReady.then(function () {
   _engine = new _exports[_sw]();
   // Scramjet can receive an iframe navigation with no clientId. Its normal
@@ -317,6 +336,7 @@ var _engineReady = _schemaReady.then(function () {
   // instead, where headers represent the upstream HTTP request.
   var originalTransportFetch = _engine.client.fetch;
   _engine.client.fetch = function (target, options) {
+    if (options && options.headers) options = Object.assign({}, options, { headers: repairTransportHeaders(options.headers) });
     var key = String(target && target.href || target);
     var referrer = pendingIframeReferrers.get(key);
     if (!referrer || !options) return originalTransportFetch.call(this, target, options);
