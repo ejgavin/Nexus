@@ -1,8 +1,8 @@
 // The user likely has overwritten all networking functions after importing bare-client
 // It is our responsibility to make sure components of Bare-Client are using native networking functions
 // These exports are provided to plugins by @rollup/plugin-inject
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v91';
-import { resumableMedia } from './audio-resume.mjs?build=nexus-v91';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v93';
+import { resumableMedia } from './audio-resume.mjs?build=nexus-v93';
 const fetch = createEncryptedFetch(globalThis.fetch.bind(globalThis));
 let mediaDiagnosticChannel;
 const WebSocket = globalThis.WebSocket;
@@ -525,7 +525,14 @@ class ClientV3 extends Client {
             requestHeaders.host = remote.host;
         else
             requestHeaders.Host = remote.host;
-        options.headers = this.createBareHeaders(remote, requestHeaders);
+        // Bare forbids Content-Length inside destination metadata. Forward the
+        // actual upload length instead. The encrypted backend reconstructs this
+        // header from DECRYPTED bytes, never from the ciphertext envelope size.
+        // Without it Node sends finite POST media uploads chunked, which some
+        // video endpoints do not accept as an equivalent request.
+        const finiteBody = body instanceof ArrayBuffer || ArrayBuffer.isView(body) || typeof body === 'string' || body instanceof Blob;
+        options.headers = this.createBareHeaders(remote, requestHeaders,
+            finiteBody && !/^(GET|HEAD)$/i.test(method) ? ['content-length'] : []);
         // Some deployments place a cache in front of Bare and ignore the
         // browser's cache mode. Include the requested interval in the cache
         // token as a second line of defence so a prior 206 fragment can never

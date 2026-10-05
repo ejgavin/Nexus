@@ -12,6 +12,39 @@ function transport() {
   return new HybridTransport('', 'https://bare.example/api/bare/', 'https://bare.example/api/wsbridge/', '', '', 'bare-first');
 }
 
+test('destination DNS failures do not replay or disable healthy Bare origins', async () => {
+  const hybrid = transport();
+  let bridgeCalls = 0;
+  hybrid.bare.request = async remote => {
+    if (remote.hostname === 'missing.example') throw new Error('The specified host could not be resolved.');
+    return { status: 200, headers: {}, body: null };
+  };
+  hybrid.bridge.request = async () => { bridgeCalls++; throw new Error('unnecessary bridge'); };
+  await assert.rejects(hybrid.request(new URL('https://missing.example/api'), 'GET', null, {}, null), /could not be resolved/);
+  assert.equal((await hybrid.request(new URL('https://healthy.example/style.css'), 'GET', null, {}, null)).status, 200);
+  assert.equal(bridgeCalls, 0);
+  assert.equal(hybrid.bareUnavailable, false);
+});
+
+test('network cooldown is scoped to the failing origin and success clears it', async () => {
+  const hybrid = transport();
+  let fail = true, bridgeCalls = 0;
+  hybrid.bare.request = async remote => {
+    if (fail && remote.hostname === 'flaky.example') throw new TypeError('Failed to fetch');
+    return { status: 200, headers: {}, body: null };
+  };
+  hybrid.bridge.request = async () => { bridgeCalls++; return { status: 200, headers: {}, body: null }; };
+  await hybrid.request(new URL('https://flaky.example/api'), 'GET', null, {}, null);
+  await hybrid.request(new URL('https://healthy.example/app.js'), 'GET', null, {}, null);
+  assert.equal(bridgeCalls, 1);
+  await hybrid.request(new URL('https://flaky.example/api2'), 'GET', null, {}, null);
+  assert.equal(bridgeCalls, 2);
+  fail = false;
+  hybrid.bareOriginRetryAt.set('https://flaky.example', 0);
+  await hybrid.request(new URL('https://flaky.example/api3'), 'GET', null, {}, null);
+  assert.equal(hybrid.bareOriginRetryAt.has('https://flaky.example'), false);
+});
+
 test('buffered track fallback survives the shorter page deadline', async () => {
   const hybrid = transport();
   hybrid.bridgeTimeoutMs = 5;

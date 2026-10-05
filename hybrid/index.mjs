@@ -2,9 +2,9 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v91';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v91';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v91';
+import BareTransport from '../baremod/index.mjs?build=nexus-v93';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v93';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v93';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -133,6 +133,7 @@ export default class HybridTransport {
     this.wispUnavailable = this.bareFirst;
     this.bareUnavailable = false;
     this.bareRetryAt = 0;
+    this.bareOriginRetryAt = new Map();
     this.activePageTransport = null;
     this.bridgeTimeoutMs = 5000;
     // The JSON fallback buffers the complete file before returning. Its
@@ -295,7 +296,8 @@ export default class HybridTransport {
       // fast during a short cooldown, then probe Bare again automatically.
       // A failed metadata/API request should not force audio and video through
       // the buffering JSON bridge for the remainder of Bare's cooldown.
-      if (this.bareUnavailable && Date.now() < this.bareRetryAt && !mediaRequest) {
+      const originCooldown = this.bareOriginRetryAt.get(remote.origin) || 0;
+      if (((this.bareUnavailable && Date.now() < this.bareRetryAt) || Date.now() < originCooldown) && !mediaRequest) {
         return bridgeFallback('Bare HTTP retry cooldown after ' + reason);
       }
       this.bareUnavailable = false;
@@ -305,8 +307,16 @@ export default class HybridTransport {
         response = await this.bare.request(remote, method, requestBody, requestHeaders, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
-        this.bareUnavailable = true;
-        this.bareRetryAt = Date.now() + 5000;
+        // A destination DNS failure is not a Bare outage. Both transports
+        // resolve it on the same backend, so replay only adds latency.
+        if (/host could not be resolved|ENOTFOUND|EAI_AGAIN/i.test(error?.message || '')) {
+          hybridWarn('request.bare.destination-failed; not replaying DNS failure', { requestId, url: endpoint(remote.href), error: errorDetails(error) });
+          throw error;
+        }
+        // Do not redirect every other site's assets after one failed request.
+        // Bound the per-origin cooldown state for long-lived browsing sessions.
+        if (this.bareOriginRetryAt.size >= 64) this.bareOriginRetryAt.delete(this.bareOriginRetryAt.keys().next().value);
+        this.bareOriginRetryAt.set(remote.origin, Date.now() + 5000);
         hybridWarn('request.bare.failed; using HTTP bridge fallback', { requestId, error: errorDetails(error) });
         return bridgeFallback('Bare HTTP request failed');
       }
@@ -324,6 +334,7 @@ export default class HybridTransport {
         return bridgeFallback('Bare HTTP returned ' + response.status);
       }
       hybridLog('request.bare.complete', { requestId, status: response.status });
+      this.bareOriginRetryAt.delete(remote.origin);
       this.markPageTransport('Bare HTTP', { requestId, status: response.status, reason });
       return observeMedia(response, 'Bare HTTP');
     };

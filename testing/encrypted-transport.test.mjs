@@ -161,11 +161,13 @@ test('backend integration: replay, expiry, CORS, concurrent copies, real Bare/br
     const preflight = await fetch(base + '/api/nexus-secure/request', { method: 'OPTIONS', headers: { Origin: origin } });
     assert.equal(preflight.status, 204);
     const data = new Uint8Array([0, 5, 255, 12]);
-    const post = await fetcher(base + '/api/bare/v3/', { method: 'POST', headers: { 'x-bare-url': target + '/upload', 'x-bare-headers': JSON.stringify({ Host: new URL(target).host, 'Content-Type': 'application/octet-stream', Referer: 'https://aether.ist/player', Origin: 'https://aether.ist' }) }, body: data });
+    const post = await fetcher(base + '/api/bare/v3/', { method: 'POST', headers: { 'x-bare-forward-headers': 'content-length', 'x-bare-url': target + '/upload', 'x-bare-headers': JSON.stringify({ Host: new URL(target).host, 'Content-Type': 'application/octet-stream', Referer: 'https://aether.ist/player', Origin: 'https://aether.ist' }) }, body: data });
     assert.equal(post.headers.get('x-bare-status'), '200', `outer=${post.status}, body=${post.headers.has('x-bare-status') ? '(Bare)' : await post.text()}`);
     assert.deepEqual([...new Uint8Array(await post.arrayBuffer())], [...data]);
     assert.equal(upstreamCalls.at(-1).headers.referer, 'https://aether.ist/player');
     assert.equal(upstreamCalls.at(-1).headers.origin, 'https://aether.ist');
+    assert.equal(upstreamCalls.at(-1).headers['content-length'], String(data.length));
+    assert.equal(upstreamCalls.at(-1).headers['transfer-encoding'], undefined);
     const range = await fetcher(base + '/api/bare/v3/?nexus=stream', { headers: { 'x-bare-url': target + '/range', 'x-bare-headers': JSON.stringify({ Host: new URL(target).host, Range: 'bytes=1-3' }) } });
     assert.equal(range.headers.get('x-bare-status'), '206');
     assert.equal(range.headers.get('cache-control'), 'no-store, no-transform');

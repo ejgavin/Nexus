@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v91'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v93'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1298,18 +1298,14 @@ async function handleRequest(event) {
     // Primary source: the Referer header on this exact request.
     realPageUrl = decodeIfPrefixed(event.request.referrer);
 
-    // Fallback: the referer can be stale, truncated by a Referrer-Policy on
-    // the proxied site itself, or (as seen in practice) already corrupted
-    // from an earlier bad navigation. The live client list reflects the
-    // frame's actual current location and is more reliable — walk all open
-    // window clients and use the first one whose URL decodes to a real,
-    // non-self-referencing origin.
+    // Recover only against the initiating frame. Choosing the first unrelated
+    // open proxy client can route YouTube resources to another site's origin.
     if (!realPageUrl) {
       try {
-        var clients = await self.clients.matchAll({ type: 'window' });
-        for (var ci = 0; ci < clients.length; ci++) {
-          var candidate = decodeIfPrefixed(clients[ci].url);
-          if (candidate) { realPageUrl = candidate; break; }
+        var sourceId = event.clientId || event.resultingClientId;
+        if (sourceId) {
+          var sourceClient = await self.clients.get(sourceId);
+          if (sourceClient) realPageUrl = decodeIfPrefixed(sourceClient.url);
         }
       } catch (e) {}
     }
