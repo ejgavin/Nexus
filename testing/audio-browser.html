@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Nexus audio delivery check</title>
+<style>body{margin:0;font:14px system-ui}pre{height:180px;overflow:auto;margin:0;padding:12px;background:#101a28;color:#cce3ff}iframe{width:100%;height:75vh;border:0}</style>
+<pre id="events">Waiting for media activity…</pre>
+<iframe id="player" allow="autoplay; fullscreen" src="/embed.html?httpbridge=1&httpbridgews=1&longpollws=1&adblock=1&scramjetlogs=0&proxyobfuscate=0#https://monochrome.st/search/olivia%20dean"></iframe>
+<script>
+const rows = [], output = document.getElementById('events');
+function record(data) {
+  if (!/^media\./.test(data?.event || '')) return;
+  rows.push({ at: new Date().toISOString(), event: data.event, ...data.details });
+  if (rows.length > 50) rows.shift();
+  output.textContent = rows.map(row => JSON.stringify(row)).join('\n');
+}
+window.addEventListener('message', event => {
+  if (event.source === document.getElementById('player').contentWindow) record(event.data);
+});
+const channel = new BroadcastChannel('nexus-diagnostics');
+channel.onmessage = event => record(event.data);
+window.addEventListener('pagehide', () => channel.close(), { once: true });
+</script>

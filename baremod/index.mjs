@@ -1,8 +1,8 @@
 // The user likely has overwritten all networking functions after importing bare-client
 // It is our responsibility to make sure components of Bare-Client are using native networking functions
 // These exports are provided to plugins by @rollup/plugin-inject
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v87';
-import { resumableMedia } from './audio-resume.mjs?build=nexus-v87';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v91';
+import { resumableMedia } from './audio-resume.mjs?build=nexus-v91';
 const fetch = createEncryptedFetch(globalThis.fetch.bind(globalThis));
 let mediaDiagnosticChannel;
 const WebSocket = globalThis.WebSocket;
@@ -605,7 +605,12 @@ class ClientV3 extends Client {
             headers['If-Range'] = validator;
             // This recursion guard is local only, never an upstream header.
             return this.request(remote, method, body, headers, signal, true);
-        }, signal, { onEvent: (event, details) => {
+        }, signal, {
+          // Monochrome labels FLAC as octet-stream. Limit this buffering to
+          // known audio, not video, playlists or arbitrary binary resources.
+          readAheadBytes: remote.hostname === 'tracks.monochrome.st' && /^\/track\/\d+\/?$/.test(remote.pathname)
+              ? 512 * 1024 : /^audio\//i.test(new Headers(result.headers).get('content-type') || '') ? 256 * 1024 : 0,
+          onEvent: (event, details) => {
             try {
                 mediaDiagnosticChannel ||= new BroadcastChannel('nexus-diagnostics');
                 mediaDiagnosticChannel.postMessage({ type: 'nexus-transport-diagnostic',

@@ -23,6 +23,10 @@
   ]);
   var closedTabs = readJson(CLOSED_KEY, []);
   var restoring = false;
+  // A failed image is often a SPA's HTML fallback. Do not download that page
+  // again on every audio update or whenever a tab-manager row is recreated.
+  var faviconFailures = new Map();
+  var tabManagerSignature = '';
 
   var icons = {
     tabs: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5V3h8v2M8 9h8"/></svg>',
@@ -76,25 +80,36 @@
     var source = String(tab.favicon || '');
     var fallback = initials(tab);
     element.title = tab.url ? shortUrl(tab.url) : 'New tab';
-    if (element.__faviconSource === source && element.__faviconFallback === fallback) return;
+    if (element.__faviconSource === source) {
+      element.__faviconFallback = fallback;
+      if (!element.classList.contains('has-image')) element.textContent = fallback;
+      return;
+    }
     element.__faviconSource = source;
     element.__faviconFallback = fallback;
     element.classList.remove('has-image');
     element.textContent = fallback;
     if (!source) return;
+    var failedAt = faviconFailures.get(source);
+    if (failedAt != null && Date.now() - failedAt < 60000) return;
+    faviconFailures.delete(source);
     var image = document.createElement('img');
     image.alt = '';
     image.decoding = 'async';
     image.onload = function () {
       if (element.__faviconSource !== source) return;
+      faviconFailures.delete(source);
       element.textContent = '';
       element.appendChild(image);
       element.classList.add('has-image');
     };
     image.onerror = function () {
+      faviconFailures.delete(source);
+      faviconFailures.set(source, Date.now());
+      while (faviconFailures.size > 64) faviconFailures.delete(faviconFailures.keys().next().value);
       if (element.__faviconSource !== source) return;
       element.classList.remove('has-image');
-      element.textContent = fallback;
+      element.textContent = element.__faviconFallback;
     };
     image.src = source;
   }
@@ -485,11 +500,18 @@
   function renderTabManager() {
     var list = document.getElementById('nexus-tab-manager-list');
     if (!list) return;
+    var drawer = document.getElementById('nexus-tab-drawer');
+    if (!drawer || !drawer.classList.contains('open')) return;
     var query = String((document.getElementById('nexus-tab-search') || {}).value || '').toLowerCase().trim();
     var active = api.getActiveTab();
     var tabs = api.getTabs().filter(function (tab) {
       return !query || String(tab.title || '').toLowerCase().includes(query) || String(tab.url || '').toLowerCase().includes(query);
     });
+    var signature = JSON.stringify([query, active && active.id, groups, tabs.map(function (tab) {
+      return [tab.id, tab.title, tab.url, tab.favicon, !!(tab.meta && tab.meta.pinned), tab.meta && tab.meta.group];
+    })]);
+    if (signature === tabManagerSignature) return;
+    tabManagerSignature = signature;
     list.innerHTML = '';
     if (!tabs.length) { list.innerHTML = '<div class="nexus-empty">No open tabs match that search.</div>'; return; }
     var buckets = [{ id: '', name: 'Ungrouped', color: '#64748b' }].concat(groups);
@@ -1568,7 +1590,10 @@
       var eventTab = api.getTabForSource(event.source);
       if (data.type === 'nexus-adblocked') handleAdBlocked(data, event.source);
       if (data.type === 'nexus-diagnostic') addDiagnostic(data, eventTab);
-      if (data.type === 'nexus-nav' || data.type === 'nexus-audio') {
+      if (data.type === 'nexus-audio') {
+        if (eventTab) renderAudio(eventTab);
+      }
+      if (data.type === 'nexus-nav') {
         if (eventTab) { enhanceTab(eventTab); updateTabAppearance(eventTab); }
         scheduleSave(); renderTabManager(); updateAdUi();
       }

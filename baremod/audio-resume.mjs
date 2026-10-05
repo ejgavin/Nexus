@@ -30,8 +30,26 @@ export function resumableMedia(result, resume, signal, options = {}) {
   let reader = result.body.getReader(), delivered = 0, attempts = 0, cancelled = false;
   const expected = range.end - range.start + 1;
   const stallTimeoutMs = options.stallTimeoutMs ?? (/^video\//i.test(type) ? 15000 : 0);
+  // Audio decoders do not consume evenly. A small byte-counted queue lets the
+  // TCP download continue across those gaps instead of closing its receive
+  // window after every frame. Never use an unbounded full-track preload.
+  const readAheadBytes = Number.isSafeInteger(options.readAheadBytes)
+    ? Math.max(0, Math.min(options.readAheadBytes, 1024 * 1024)) : 0;
   const notify = (event, details) => { try { options.onEvent?.(event, details); } catch (_) {} };
-  let readTimer;
+  let readTimer, retryTimer, finishRetry;
+  function waitForReconnect() {
+    return new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(retryTimer);
+        signal?.removeEventListener('abort', finish);
+        finishRetry = null;
+        resolve();
+      };
+      finishRetry = finish;
+      signal?.addEventListener('abort', finish, { once: true });
+      retryTimer = setTimeout(finish, 500);
+    });
+  }
   function read() {
     if (!stallTimeoutMs) return reader.read();
     // Time only a pending consumer read, never a paused/backpressured player.
@@ -63,11 +81,34 @@ export function resumableMedia(result, resume, signal, options = {}) {
             return;
           }
           if (delivered === expected) { reader.releaseLock(); controller.close(); return; }
-          if (++attempts > 2) throw new Error('Media transfer remained incomplete after two resumptions');
           const previousReader = reader;
           previousReader.cancel().catch(() => {}).finally(() => previousReader.releaseLock());
-          notify('resume', { attempt: attempts, start: range.start + delivered, end: range.end, bytesReceived: delivered });
-          const next = await resume(range.start + delivered, range.end, validator[1]);
+          let next;
+          for (;;) {
+            if (++attempts > 2) throw new Error('Media transfer remained incomplete after two resumptions');
+            notify('resume', { attempt: attempts, start: range.start + delivered, end: range.end, bytesReceived: delivered });
+            try {
+              next = await resume(range.start + delivered, range.end, validator[1]);
+              break;
+            } catch (error) {
+              if (cancelled) return;
+              if (signal?.aborted) throw signal.reason || error;
+              // A transient fetch failure during recovery used to permanently
+              // kill the decoder even when the next request could succeed.
+              // Share the existing TWO-request budget; never retry invalid
+              // ranges, changed files, HTTP rejection, or user cancellation.
+              if (!['TypeError', 'TimeoutError'].includes(error?.name)) throw error;
+              notify('resume-failed', { attempt: attempts, start: range.start + delivered, reason: error.name, message: error.message });
+              if (cancelled) return;
+              if (attempts < 2) {
+                // Do not immediately reuse a connection that just failed.
+                // Cancellation must release this wait without another fetch.
+                await waitForReconnect();
+                if (cancelled) return;
+                if (signal?.aborted) throw signal.reason || error;
+              }
+            }
+          }
           if (cancelled || signal?.aborted) {
             await next.body?.cancel().catch(() => {});
             if (cancelled) return;
@@ -75,6 +116,14 @@ export function resumableMedia(result, resume, signal, options = {}) {
           }
           const nextRange = interval(next.headers);
           if (!next.body || next.status !== 206 || !nextRange || nextRange.start !== range.start + delivered || nextRange.end !== range.end || nextRange.total !== range.total || header(next.headers, validator[0]) !== validator[1] || header(next.headers, 'content-type') !== type || ![null, 'identity'].includes(header(next.headers, 'content-encoding'))) {
+            notify('resume-rejected', {
+              attempt: attempts, status: next.status,
+              expectedRange: `bytes ${range.start + delivered}-${range.end}/${range.total}`,
+              receivedRange: header(next.headers, 'content-range'),
+              validatorMatched: header(next.headers, validator[0]) === validator[1],
+              expectedContentType: type, receivedContentType: header(next.headers, 'content-type'),
+              contentEncoding: header(next.headers, 'content-encoding'), hasBody: !!next.body,
+            });
             await next.body?.cancel().catch(() => {});
             throw new Error('Audio resumption did not match the original byte interval');
           }
@@ -86,10 +135,10 @@ export function resumableMedia(result, resume, signal, options = {}) {
       }
     },
     cancel(reason) {
-      cancelled = true; clearTimeout(readTimer);
+      cancelled = true; clearTimeout(readTimer); finishRetry?.();
       // During a resumption the previous reader may already be released.
       return reader.cancel(reason).catch(() => {}).finally(() => reader.releaseLock());
     },
-  }, { highWaterMark: 0 });
+  }, { highWaterMark: readAheadBytes, size: chunk => chunk.byteLength });
   return { ...result, body };
 }
