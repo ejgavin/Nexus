@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v106'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v107'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1719,8 +1719,15 @@ function restoreYouTubeRequestContext(e) {
       !(page.hostname === 'youtube.com' || page.hostname.endsWith('.youtube.com'))) return;
   var target;
   try { target = new URL(String(e.url)); } catch (_) { return; }
+  // Scramjet's YouTube exception is based on the initiating page, not the
+  // destination. It also skips context translation for the player's Google
+  // verification requests. Those must receive the same page context as media.
+  var verificationApi = target.hostname === 'jnn-pa.googleapis.com' ||
+    target.hostname === 'deviceintegritytokens-pa.googleapis.com';
+  var verificationScript = target.hostname === 'www.google.com' && target.pathname.indexOf('/js/bg/') === 0;
   if (!(target.hostname === 'youtube.com' || target.hostname.endsWith('.youtube.com') ||
-        target.hostname === 'googlevideo.com' || target.hostname.endsWith('.googlevideo.com'))) return;
+        target.hostname === 'googlevideo.com' || target.hostname.endsWith('.googlevideo.com') ||
+        verificationApi || verificationScript)) return;
   // Preserve signed URLs, cookies, attestation values and body bytes. Only
   // translate browser-facing context using this exact initiating client.
   var headers = new Headers(e.requestHeaders || {});
@@ -1728,6 +1735,10 @@ function restoreYouTubeRequestContext(e) {
   headers.set('Referer', page.href);
   headers.set('Origin', page.origin);
   e.requestHeaders = Object.fromEntries(headers.entries());
+  if (verificationApi || verificationScript) postWorkspaceEvent({
+    type: 'nexus-diagnostic', source: 'YouTube compatibility', event: 'youtube.verification.context', level: 'info',
+    details: { host: target.hostname, kind: verificationApi ? 'api' : 'script', translated: true },
+  });
 }
 
 function handleEngineRequest(e) {

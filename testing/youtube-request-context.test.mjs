@@ -4,9 +4,9 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const worker = readFileSync(new URL('../1k123.js', import.meta.url), 'utf8');
-const prefix = '/math/_nexus-v106/';
+const prefix = '/math/_nexus-v107/';
 const context = {
-  URL, Headers, _engine: { config: {} }, playgroundData: null,
+  URL, Headers, _engine: { config: {} }, playgroundData: null, postWorkspaceEvent() {},
   decodedApplicationTarget(value) {
     try {
       const url = new URL(value);
@@ -45,6 +45,22 @@ test('API requests support Headers without duplicate context fields', () => {
   assert.equal(new Headers(event.requestHeaders).get('origin'), 'https://www.youtube.com');
 });
 
+test('verification API and interpreter requests inherit the real YouTube page context', () => {
+  for (const target of ['https://jnn-pa.googleapis.com/$rpc/example',
+    'https://deviceintegritytokens-pa.googleapis.com/example', 'https://www.google.com/js/bg/example.js']) {
+    const body = new Uint8Array([1, 2, 3]);
+    const event = { client: client('https://www.youtube.com/watch?v=example'), url: new URL(target),
+      body, requestHeaders: { origin: 'https://nexus.test', referer: 'https://nexus.test/', 'x-goog-api-key': 'unchanged' } };
+    context.handleEngineRequest(event);
+    const headers = new Headers(event.requestHeaders);
+    assert.equal(headers.get('origin'), 'https://www.youtube.com');
+    assert.equal(headers.get('referer'), 'https://www.youtube.com/watch?v=example');
+    assert.equal(headers.get('x-goog-api-key'), 'unchanged');
+    assert.equal(event.body, body);
+    assert.equal(event.url.href, target);
+  }
+});
+
 test('missing, unrelated and lookalike clients or targets are untouched', () => {
   for (const [page, target] of [
     [null, 'https://rr1.googlevideo.com/videoplayback'],
@@ -52,6 +68,8 @@ test('missing, unrelated and lookalike clients or targets are untouched', () => 
     ['https://other.test/', 'https://www.youtube.com/youtubei/v1/player'],
     ['https://www.youtube.com/watch', 'https://googlevideo.com.attacker.test/'],
     ['https://www.youtube.com/watch', 'https://other.test/'],
+    ['https://www.youtube.com/watch', 'https://jnn-pa.googleapis.com.attacker.test/'],
+    ['https://www.youtube.com/watch', 'https://www.google.com/unrelated'],
   ]) {
     const headers = { Origin: 'unchanged' };
     const event = { client: page ? client(page) : null, url: new URL(target), requestHeaders: headers };

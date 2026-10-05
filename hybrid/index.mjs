@@ -2,11 +2,11 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v106';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v106';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v106';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v106';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v106';
+import BareTransport from '../baremod/index.mjs?build=nexus-v107';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v107';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v107';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v107';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v107';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -248,7 +248,19 @@ export default class HybridTransport {
       ? Object.fromEntries(headers.entries())
       : { ...(headers || {}) };
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
+    const verificationRequest = remote.hostname === 'jnn-pa.googleapis.com' ||
+      remote.hostname === 'deviceintegritytokens-pa.googleapis.com' ||
+      (remote.hostname === 'www.google.com' && remote.pathname.startsWith('/js/bg/'));
+    if (verificationRequest) emitHybridDiagnostic('youtube.verification.request', {
+      requestId, host: remote.hostname, method,
+      // Do not log challenge URLs, body bytes, cookies or token values.
+      youtubeOrigin: new Headers(requestHeaders).get('origin') === 'https://www.youtube.com',
+    }, 'info');
     const observeMedia = (response, transport) => {
+      if (verificationRequest) emitHybridDiagnostic('youtube.verification.response', {
+        requestId, host: remote.hostname, status: response.status, transport,
+        latencyMs: Date.now() - startedAt,
+      }, response.status >= 400 ? 'error' : 'info');
       if (!mediaRequest) return response;
       let inspector;
       try {

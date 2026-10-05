@@ -7,8 +7,10 @@ body{margin:0;background:#10151e;color:#e5eaf2;font:14px system-ui}main{max-widt
 <p>The proxy only starts when you press Start. Play the video beyond 60 seconds to check the 44–45 second failure.</p>
 <form id="controls"><label for="video">YouTube watch URL</label><input id="video" type="url" value="https://www.youtube.com/watch?v=VI0NDsh2b8k" required><button id="start">Start</button><button id="stop" type="button" disabled>Stop</button></form>
 <div id="status" role="status" aria-live="polite">Ready — press Start. No player has been loaded.</div>
+<div id="playback" role="status">Playback position: not observed.</div>
 <iframe id="player" title="Nexus YouTube player" allow="autoplay; fullscreen"></iframe>
 <details open><summary>Playback and protocol events</summary><pre id="events">No events yet.</pre></details>
+<details open><summary>YouTube verification and protection status</summary><pre id="protocol">No protocol events yet.</pre></details>
 <details><summary>Test page runtime errors</summary><pre id="runtime">No errors observed.</pre></details>
 <script src="youtube-playback-harness.js"></script>
 </main></body></html>
