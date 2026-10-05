@@ -156,7 +156,11 @@
         // worker. Install the current route before creating a browsing frame.
         return recover(build, options);
       }).catch(function (error) {
-        if (registration.scope === new URL('/', root.location.href).href && isCurrent(registration.waiting, build)) {
+        // A stuck update may never reach `waiting` (the browser can retain
+        // an installing/activating worker behind an old fetch). Independent
+        // scopes do not need that root update to finish first.
+        if (registration.scope === new URL('/', root.location.href).href) {
+          if (options.onState) options.onState('root-recovery', { message: String(error), scope: registration.scope });
           return recover(build, options);
         }
         throw error;

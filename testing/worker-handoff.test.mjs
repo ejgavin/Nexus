@@ -169,6 +169,24 @@ test('current recovery workers are reused without registering again', async () =
   assert.equal(recovered, registrations.get('/embed.html'));
   assert.equal(s.timers.size, 0);
 });
+test('root activation timeout recovers even when the replacement never reaches waiting', async () => {
+  const s = setup('old', null);
+  s.registration.scope = 'https://nexus.test/';
+  s.registration.installing = new Target('new', 'installing');
+  s.container.getRegistration = async () => null;
+  const scopes = [];
+  s.container.register = async (script, options) => {
+    scopes.push(options.scope);
+    const registration = new EventTarget();
+    Object.assign(registration, { scope: new URL(options.scope, s.window.location).href, active: new Target('new') });
+    return registration;
+  };
+  const recovered = await s.window.NexusWorkerHandoff.prepare(s.registration, 'new', { timeoutMs: 30 });
+  assert.equal(recovered.scope, 'https://nexus.test/embed.html');
+  assert.deepEqual(scopes, ['/math/_new/', '/embed.html']);
+  assert.equal(s.registration.updates, 0);
+  assert.equal(s.timers.size, 0);
+});
 test('hung recovery lookup does not hold up registration indefinitely', async () => {
   const s = setup();
   s.container.getRegistration = () => new Promise(() => {});
@@ -215,7 +233,7 @@ test('page engine, worker URL repair and registration agree on the deployment ro
   const context = { self: {}, URL };
   vm.runInNewContext(readFileSync(new URL('../config.js', import.meta.url), 'utf8'), context);
   const s = setup();
-  assert.equal(context.self.__scramjet$config.prefix, s.window.NexusWorkerHandoff.proxyScope('nexus-v95'));
+  assert.equal(context.self.__scramjet$config.prefix, s.window.NexusWorkerHandoff.proxyScope('nexus-v96'));
   assert.match(workerSource, /var _pref = self\.__nexusProxyPrefix;/);
   const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
   assert.match(html, /var SJ_CONFIG = \{\s*prefix: self\.__nexusProxyPrefix,/);
@@ -230,7 +248,7 @@ test('native gateway passthrough is limited to configured transport paths; desti
 test('workspace and direct embeds share the handoff, with old-worker-safe asset loading', () => {
   for (const file of ['index.html', 'embed.html']) {
     const html = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v95&nexusasset=1/);
+    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v96&nexusasset=1/);
     assert.match(html, /NexusWorkerHandoff\.(?:prepare|wait)\(/);
     assert.doesNotMatch(html, /Close all Nexus tabs/);
   }
