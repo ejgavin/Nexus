@@ -32,8 +32,25 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/assets/handoff-pending') {
     return setTimeout(() => { if (!res.destroyed) res.end('pending request finished'); }, 3000);
   }
+  if (url.pathname === '/m4thx/worker.js' && process.env.NEXUS_FAIL_WORKER_IMPORT === '1') {
+    // Fail imports only inside the SharedWorker, leaving page module loading
+    // healthy. This reproduces the split worker/page controller failure.
+    res.setHeader('Content-Type', 'text/javascript');
+    return res.end(fs.readFileSync(path.join(root, 'm4thx/worker.js'), 'utf8') + `\n
+      const nativeConnect = self.onconnect;
+      self.onconnect = event => {
+        nativeConnect(event);
+        const port = event.ports[0], receive = port.onmessage;
+        port.onmessage = event => {
+          if(event.data.message.type === 'set' && event.data.message.client.function !== 'bare-mux-remote') {
+            event.data.port.postMessage({type:'error',error:new TypeError('Failed to fetch dynamically imported module: fixture')});
+          } else receive(event);
+        };
+      };
+    `);
+  }
   const embedPath = ['/embed', '/embed/', '/embed.html'].includes(url.pathname);
-  const pathname = embedPath && url.searchParams.has('handofffixture') ? '/testing/worker-handoff-browser.html' : embedPath ? '/embed.html' : url.pathname;
+  const pathname = embedPath && url.searchParams.has('handofffixture') ? '/testing/worker-handoff-browser.html' : embedPath ? '/embed.html' : url.pathname === '/' ? '/index.html' : url.pathname;
   if (url.pathname === '/math/fixture-client' || (url.pathname.startsWith('/math/_fixture-') && url.pathname.endsWith('/probe'))) {
     res.setHeader('Content-Type', 'text/html');
     return res.end(`<script>parent.postMessage({type:'route-probe',build:new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get('build')},location.origin)</script>Current route controlled.`);
