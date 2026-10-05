@@ -98,6 +98,11 @@
   function proxyScope(build) {
     return '/math/_' + encodeURIComponent(build) + '/';
   }
+  function embedScope() {
+    // Static hosts may serve embed.html at /embed or /embed/. Scope matching
+    // uses the address in the browser, not the underlying rewritten filename.
+    return /^\/embed(?:\/|$)/.test(root.location.pathname) ? '/embed' : '/embed.html';
+  }
   function recover(build, options) {
     if (scopedRecovery && scopedRecoveryBuild === build) return scopedRecovery;
     scopedRecoveryBuild = build;
@@ -110,7 +115,7 @@
     // without unregistering the old worker or clearing anyone's site data.
     // /math/ itself may already be a blocked recovery registration. Never
     // recycle that scope: the build-specific route has no old streams/clients.
-    var scopes = [proxyScope(build), '/embed.html'];
+    var scopes = [proxyScope(build), embedScope()];
     if (options.onState) options.onState('recovering-stream-held-worker', { build: build, scopes: scopes });
     scopedRecovery = Promise.all(scopes.map(function (scope) {
       var lookupTimer;
@@ -145,12 +150,12 @@
     // than waiting again for an old streaming root worker to retire.
     var lookupTimer;
     var lookup = Promise.race([
-      Promise.resolve().then(function () { return root.navigator.serviceWorker.getRegistration('/embed.html'); }).catch(function () { return null; }),
+      Promise.resolve().then(function () { return root.navigator.serviceWorker.getRegistration(embedScope()); }).catch(function () { return null; }),
       new Promise(function (resolve) { lookupTimer = setTimeout(function () { resolve(null); }, 250); })
     ]);
     return lookup.then(function (existing) {
       clearTimeout(lookupTimer);
-      if (existing && existing.scope === new URL('/embed.html', root.location.href).href) return recover(build, options);
+      if (existing && existing.scope === new URL(embedScope(), root.location.href).href) return recover(build, options);
       return wait(registration, build, options).then(function () {
         // Even a healthy root worker loses to a more-specific stale /math/
         // worker. Install the current route before creating a browsing frame.
@@ -167,5 +172,5 @@
       });
     });
   }
-  root.NexusWorkerHandoff = { isCurrent: isCurrent, wait: wait, prepare: prepare, recover: recover, proxyScope: proxyScope };
+  root.NexusWorkerHandoff = { isCurrent: isCurrent, wait: wait, prepare: prepare, recover: recover, proxyScope: proxyScope, embedScope: embedScope };
 })(window);

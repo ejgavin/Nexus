@@ -32,7 +32,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/assets/handoff-pending') {
     return setTimeout(() => { if (!res.destroyed) res.end('pending request finished'); }, 3000);
   }
-  const pathname = url.pathname === '/embed.html' && url.searchParams.has('handofffixture') ? '/testing/worker-handoff-browser.html' : url.pathname;
+  const embedPath = ['/embed', '/embed/', '/embed.html'].includes(url.pathname);
+  const pathname = embedPath && url.searchParams.has('handofffixture') ? '/testing/worker-handoff-browser.html' : embedPath ? '/embed.html' : url.pathname;
   if (url.pathname === '/math/fixture-client' || (url.pathname.startsWith('/math/_fixture-') && url.pathname.endsWith('/probe'))) {
     res.setHeader('Content-Type', 'text/html');
     return res.end(`<script>parent.postMessage({type:'route-probe',build:new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get('build')},location.origin)</script>Current route controlled.`);

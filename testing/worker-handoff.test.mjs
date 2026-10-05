@@ -205,8 +205,37 @@ test('hung recovery lookup does not hold up registration indefinitely', async ()
 test('embed registration lookup uses the effective scope, including recovered installs', () => {
   const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
   const attempt = html.slice(html.indexOf('function registerServiceWorkerAttempt('), html.indexOf('async function registerServiceWorkerWithRecovery('));
-  assert.match(attempt, /getRegistration\('\/embed\.html'\)/);
+  assert.match(attempt, /NexusWorkerHandoff\.embedScope\(\)/);
+  assert.match(attempt, /getRegistration\(lookupScope\)/);
   assert.doesNotMatch(attempt, /getRegistration\('\/'\)/);
+});
+test('extensionless direct embeds recover a worker whose scope actually covers the displayed URL', async () => {
+  for (const pathname of ['/embed', '/embed/']) {
+    const s = setup();
+    s.window.location = new URL('https://nexus.test' + pathname + '?codec=nx1&restrict=b64#target');
+    s.container.getRegistration = async () => null;
+    const scopes = [];
+    s.container.register = async (script, options) => {
+      scopes.push(options.scope);
+      const registration = new EventTarget();
+      const active = new Target('new');
+      Object.assign(registration, { scope: new URL(options.scope, s.window.location).href, active });
+      active.receive = data => {
+        if (data.type === 'nexus-worker-claim') {
+          assert.ok(s.window.location.href.startsWith(registration.scope));
+          s.container.controller = active;
+          queueMicrotask(() => s.container.dispatchEvent(new Event('controllerchange')));
+        }
+      };
+      return registration;
+    };
+    const recovered = await s.window.NexusWorkerHandoff.recover('new');
+    assert.deepEqual(scopes, ['/math/_new/', '/embed']);
+    assert.equal(recovered.scope, 'https://nexus.test/embed');
+    await s.window.NexusWorkerHandoff.wait(recovered, 'new', { timeoutMs: 100 });
+    assert.equal(s.container.controller, recovered.active);
+    assert.equal(s.timers.size, 0);
+  }
 });
 test('stuck /math/ recovery cannot block a current embed or a healthy root worker', async () => {
   const s = setup('new', null); s.registration.scope = 'https://nexus.test/';
@@ -233,7 +262,7 @@ test('page engine, worker URL repair and registration agree on the deployment ro
   const context = { self: {}, URL };
   vm.runInNewContext(readFileSync(new URL('../config.js', import.meta.url), 'utf8'), context);
   const s = setup();
-  assert.equal(context.self.__scramjet$config.prefix, s.window.NexusWorkerHandoff.proxyScope('nexus-v97'));
+  assert.equal(context.self.__scramjet$config.prefix, s.window.NexusWorkerHandoff.proxyScope('nexus-v98'));
   assert.match(workerSource, /var _pref = self\.__nexusProxyPrefix;/);
   const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
   assert.match(html, /var SJ_CONFIG = \{\s*prefix: self\.__nexusProxyPrefix,/);
@@ -248,7 +277,7 @@ test('native gateway passthrough is limited to configured transport paths; desti
 test('workspace and direct embeds share the handoff, with old-worker-safe asset loading', () => {
   for (const file of ['index.html', 'embed.html']) {
     const html = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v97&nexusasset=1/);
+    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v98&nexusasset=1/);
     assert.match(html, /NexusWorkerHandoff\.(?:prepare|wait)\(/);
     assert.doesNotMatch(html, /Close all Nexus tabs/);
   }
