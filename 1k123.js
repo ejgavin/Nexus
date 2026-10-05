@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v99'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v101'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1794,6 +1794,24 @@ function youtubeTimingBootstrap() {
   };
 }
 
+function insertDocumentBootstrap(html, bootstrap) {
+  // Executable markup before the doctype makes the browser ignore it and
+  // enter quirks mode. Preserve the prolog and put compatibility code before
+  // application scripts, inside the real head whenever one is present.
+  var head = /<head\b[^>]*>/i.exec(html);
+  if (head) {
+    var headEnd = head.index + head[0].length;
+    return html.slice(0, headEnd) + bootstrap + html.slice(headEnd);
+  }
+  var root = /<html\b[^>]*>/i.exec(html);
+  if (root) {
+    var rootEnd = root.index + root[0].length;
+    return html.slice(0, rootEnd) + bootstrap + html.slice(rootEnd);
+  }
+  var prolog = /^(?:\uFEFF)?\s*(?:(?:<!--[^]*?-->|<!doctype\b[^>]*>)\s*)*/i.exec(html)[0];
+  return prolog + bootstrap + html.slice(prolog.length);
+}
+
 function installHyperbeamRealmBootstrap(event) {
   var targetUrl = hyperbeamResponseTarget(event);
   if (!event || typeof event.responseBody !== 'string') return;
@@ -1827,7 +1845,7 @@ function installHyperbeamRealmBootstrap(event) {
       bootstrap += '<script data-nexus-youtube-timing="1">(' + youtubeTimingBootstrap.toString() + ')();<\/script>';
     }
   } catch (_) {}
-  event.responseBody = bootstrap + event.responseBody;
+  event.responseBody = insertDocumentBootstrap(event.responseBody, bootstrap);
 
   // The body is now longer than the upstream response. Remove a stale
   // content-length header so the browser does not treat the HTML as truncated.

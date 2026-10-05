@@ -4,8 +4,8 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v99';
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v99';
+import BareTransport from '../baremod/index.mjs?build=nexus-v101';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v101';
 const fetch = createEncryptedFetch((...args) => globalThis.fetch(...args));
 
 function toBase64(bytes) {
@@ -69,6 +69,12 @@ export function requestLooksLikeSse(remote, headers) {
 export function requestLooksLikeMedia(remote, headers, method = 'GET') {
   const requestHeaders = headerObject(headers);
   const normalizedMethod = String(method || 'GET').toUpperCase();
+  // YouTube's SABR media is a binary POST, not a GET with a Range header.
+  // Include it in media timeouts and body diagnostics without changing it.
+  try {
+    const url = remote instanceof URL ? remote : new URL(String(remote || ''));
+    if (normalizedMethod === 'POST' && /(^|\.)googlevideo\.com$/i.test(url.hostname) && url.pathname === '/videoplayback') return true;
+  } catch (_) {}
   if (normalizedMethod !== 'GET' && normalizedMethod !== 'HEAD') return false;
   if (Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'range')) return true;
   if (/(?:video|audio|image|font)\//i.test(headerValue(requestHeaders, 'accept'))) return true;

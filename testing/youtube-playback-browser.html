@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><title>YouTube playback diagnostics</title>
+<style>body{margin:0;background:#10151e;color:#ddd;font:14px system-ui}header{padding:12px}iframe{width:100%;height:70vh;border:0}pre{white-space:pre-wrap;padding:12px;max-height:25vh;overflow:auto}</style></head><body>
+<header>Isolated YouTube playback test — only numeric media/protocol diagnostics are collected.</header>
+<iframe id="player" allow="autoplay; fullscreen"></iframe><pre id="events">Waiting for media diagnostics</pre>
+<script>
+const events = [], output = document.getElementById('events');
+const channel = new BroadcastChannel('nexus-diagnostics');
+channel.onmessage = ({data}) => {
+  if (!/^(?:media\.|youtube\.ump\.)/.test(data.event || '')) return;
+  events.unshift(data); events.length = Math.min(events.length,100);
+  output.textContent = JSON.stringify(events,null,2);
+};
+document.getElementById('player').src='/embed.html?httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=0&adblock=0&scramjetlogs=1#https://www.youtube.com/watch?v=hh1WeQxfCX0';
+</script></body></html>

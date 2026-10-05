@@ -2,9 +2,10 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v99';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v99';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v99';
+import BareTransport from '../baremod/index.mjs?build=nexus-v101';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v101';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v101';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v101';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -240,8 +241,13 @@ export default class HybridTransport {
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
     const observeMedia = (response, transport) => {
       if (!mediaRequest) return response;
+      let inspector;
       try {
         const metadata = new Headers(response.headers);
+        if (/POST/i.test(method) && /(^|\.)googlevideo\.com$/i.test(remote.hostname) && remote.pathname === '/videoplayback' && /(?:yt-ump|octet-stream)/i.test(metadata.get('content-type') || '')) {
+          inspector = createUmpObserver((event, details) => emitHybridDiagnostic('youtube.ump.' + event,
+            { requestId, transport, ...details }, event === 'server-error' ? 'error' : 'info'));
+        }
         hybridLog('media.headers', {
           requestId, url: endpoint(remote.href), transport, status: response.status,
           headersMs: Date.now() - startedAt, range: new Headers(requestHeaders).get('range'),
@@ -251,7 +257,7 @@ export default class HybridTransport {
       } catch (_) { /* Diagnostic metadata must not break playback. */ }
       return observeMediaStream(response, (event, details) => {
         emitHybridDiagnostic('media.body.' + event, { requestId, transport, ...details }, event === 'failed' ? 'error' : 'info');
-      }, startedAt);
+      }, startedAt, inspector);
     };
 
     const bridgeRequest = async (reason, useSseReplacement = false) => {

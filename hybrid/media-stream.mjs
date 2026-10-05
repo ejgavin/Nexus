@@ -1,6 +1,6 @@
 // No cloning, full-file buffering, or per-chunk messages. Preserve cancellation
 // and backpressure while distinguishing headers from an actual body transfer.
-export function observeMediaStream(response, report, startedAt = Date.now()) {
+export function observeMediaStream(response, report, startedAt = Date.now(), inspector) {
   if (!response.body?.getReader) return response;
   const reader = response.body.getReader();
   let bytes = 0, first = true, ended = false;
@@ -17,12 +17,14 @@ export function observeMediaStream(response, report, startedAt = Date.now()) {
         largestReadWaitMs = Math.max(largestReadWaitMs, Date.now() - readStartedAt);
         if (chunk.done) {
           ended = true;
+          try { inspector?.finish(); } catch (_) {}
           emit('complete');
           reader.releaseLock();
           controller.close();
           return;
         }
         bytes += chunk.value.byteLength;
+        try { inspector?.feed(chunk.value); } catch (_) {}
         const now = Date.now();
         if (first) {
           first = false;
