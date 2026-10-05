@@ -4,8 +4,8 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v104"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v104"/>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v105"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v105"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -13,7 +13,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v104';
+    window.__nexusSwBuild = 'nexus-v105';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -202,10 +202,10 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v104"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v104"></script>
-  <script src="/config.js?build=nexus-v104&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v104&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v105"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v105"></script>
+  <script src="/config.js?build=nexus-v105&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v105&nexusasset=1"></script>
 </head>
 <body>
 <div id="status"><p>Loading…</p></div>
@@ -1958,10 +1958,74 @@
     event.stopImmediatePropagation();
   }
 
+  // MC188 marks its own Open button with a stable data attribute. Open the
+  // blank tab synchronously from this trusted click while the browser's
+  // activation is still live; postMessage hops lose that direct click context.
+  function mc188OpenButtonHandler(event) {
+    var button = event.target;
+    while (button && button.nodeType === 1 && !button.hasAttribute('data-mc188-open')) {
+      button = button.parentElement;
+    }
+    if (!button || button.nodeType !== 1 || !button.hasAttribute('data-mc188-open')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    var status = button.closest('#mc-open-dialog') &&
+      button.closest('#mc-open-dialog').querySelector('.mc-open-status');
+    function setStatus(message) {
+      if (status) status.textContent = message;
+    }
+    if (!event.isTrusted) {
+      setStatus('Click Open to launch the game in a new tab.');
+      return;
+    }
+
+    var sourceUrl;
+    try { sourceUrl = new URL(frame && frame.url && frame.url.href || ''); } catch (_) {}
+    var isMc188Host = sourceUrl && (
+      sourceUrl.hostname === 'somestuffv2.netlify.app' ||
+      sourceUrl.hostname === 'localhost' ||
+      sourceUrl.hostname === '127.0.0.1'
+    );
+    if (!isMc188Host || !/^\/mc188(?:\/|$)/i.test(sourceUrl.pathname) ||
+        !isUrlAllowed(sourceUrl.href)) {
+      setStatus('Nexus only opens this tab for the allowed MC188 page.');
+      return;
+    }
+
+    var popup = null;
+    try { popup = window.open('about:blank', '_blank'); } catch (_) {}
+    if (!popup || popup.closed) {
+      setStatus('This embed blocked the new tab. Allow popups and click Open again.');
+      return;
+    }
+    try {
+      var doc = popup.document;
+      doc.title = 'Google Classroom';
+      doc.body.style.cssText = 'margin:0;height:100%;overflow:hidden;background:#000';
+      var icon = doc.createElement('link');
+      icon.rel = 'icon';
+      icon.href = 'https://ssl.gstatic.com/classroom/favicon.png';
+      doc.head.appendChild(icon);
+      var gameFrame = doc.createElement('iframe');
+      gameFrame.title = 'Game';
+      gameFrame.src = 'https://sparkly-bunny-a6142a.netlify.app/embed?adblock=1&codec=nx1&httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=1&restrict=aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8%3D&sseproxy=1#aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8=';
+      gameFrame.allow = 'pointer-lock; fullscreen *; autoplay *; gamepad *';
+      gameFrame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;margin:0';
+      doc.body.appendChild(gameFrame);
+      try { popup.opener = null; } catch (_) {}
+      setStatus('Opened in a new tab.');
+    } catch (_) {
+      try { popup.close(); } catch (__) {}
+      setStatus('Could not open the game. Allow popups and try again.');
+    }
+  }
+
   function installPopupDocumentGuards(doc) {
     if (!doc) return;
     try { if (doc.__nexusPopupDocumentGuardInstalled) return; } catch (_) {}
     try { doc.__nexusPopupDocumentGuardInstalled = true; } catch (_) {}
+    doc.addEventListener('click', mc188OpenButtonHandler, true);
     doc.addEventListener('click', newTabGuardHandler, true);
     doc.addEventListener('submit', popupSubmitHandler, true);
     // Some ad scripts open a named/blank context from a pointer or keyboard
@@ -2470,8 +2534,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v104',
-      all:  '/q9vx/sj.all.js?build=nexus-v104&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v105',
+      all:  '/q9vx/sj.all.js?build=nexus-v105&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2502,7 +2566,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v104';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v105';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2623,10 +2687,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v104';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v105';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v104';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v105';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -3713,7 +3777,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v104', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v105', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -3748,7 +3812,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v104',
+        script: '/1k123.js?build=nexus-v105',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3782,7 +3846,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v104&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v105&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3811,77 +3875,12 @@
     }
   });
 
-  // MC188 owns its Continue/Open interface. Its proxied page cannot call
-  // window.open because Nexus blocks popups in the proxied realm, so this
-  // narrowly scoped handoff opens the same about:blank cloak from the shell.
-  function handleMc188OpenRequest(event) {
-    var data = event.data || {};
-    if (data.type !== 'nexus-mc188-open') return false;
-    if (!frame || !frame.frame || event.source !== frame.frame.contentWindow) return true;
-
-    var requestId = String(data.requestId || '');
-    function reply(ok, message) {
-      try {
-        event.source.postMessage({
-          type: 'nexus-mc188-open-result',
-          requestId: requestId,
-          ok: !!ok,
-          message: message || '',
-        }, '*');
-      } catch (_) {}
-    }
-
-    var sourceUrl;
-    try { sourceUrl = new URL(frame.url && frame.url.href || ''); } catch (_) {}
-    var isMc188Host = sourceUrl && (
-      sourceUrl.hostname === 'somestuffv2.netlify.app' ||
-      sourceUrl.hostname === 'localhost' ||
-      sourceUrl.hostname === '127.0.0.1'
-    );
-    if (!isMc188Host || !/^\/mc188(?:\/|$)/i.test(sourceUrl.pathname) ||
-        !isUrlAllowed(sourceUrl.href)) {
-      reply(false, 'Nexus only opens this tab for the allowed MC188 page.');
-      return true;
-    }
-
-    var popup = window.open('about:blank', '_blank');
-    if (!popup || popup.closed) {
-      reply(false, 'This embed blocked the new tab. Allow popups and click Open again.');
-      return true;
-    }
-    try {
-      var doc = popup.document;
-      doc.title = 'Google Classroom';
-      doc.body.style.cssText = 'margin:0;height:100%;overflow:hidden;background:#000';
-      var icon = doc.createElement('link');
-      icon.rel = 'icon';
-      icon.href = 'https://ssl.gstatic.com/classroom/favicon.png';
-      doc.head.appendChild(icon);
-      var gameFrame = doc.createElement('iframe');
-      gameFrame.title = 'Game';
-      gameFrame.src = 'https://sparkly-bunny-a6142a.netlify.app/embed?adblock=1&codec=nx1&httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=1&restrict=aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8%3D&sseproxy=1#aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8=';
-      gameFrame.allow = 'pointer-lock; fullscreen *; autoplay *; gamepad *';
-      gameFrame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;margin:0';
-      doc.body.appendChild(gameFrame);
-      try { popup.opener = null; } catch (_) {}
-      reply(true, '');
-    } catch (_) {
-      try { popup.close(); } catch (__) {}
-      reply(false, 'Could not open the game. Allow popups and try again.');
-    }
-    return true;
-  }
-
   // The WebRTC probe runs inside the Scramjet page context, so relay its
   // structured events through this embed to the workspace diagnostics panel.
   // Restrict this relay to the probe's source; page postMessage traffic must
   // never be forwarded wholesale.
   window.addEventListener('message', function (event) {
     var data = event.data || {};
-    if (data.type === 'nexus-mc188-open') {
-      handleMc188OpenRequest(event);
-      return;
-    }
     if (data.type === 'nexus-diagnostic' && data.source === 'WebRTC monitor') {
       try { window.parent.postMessage(data, '*'); } catch (_) {}
     }
@@ -3949,7 +3948,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v104',
+        script: '/1k123.js?build=nexus-v105',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3971,7 +3970,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v104',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v105',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

@@ -2,10 +2,11 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v104';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v104';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v104';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v104';
+import BareTransport from '../baremod/index.mjs?build=nexus-v105';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v105';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v105';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v105';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v105';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -135,6 +136,8 @@ export default class HybridTransport {
     this.bareUnavailable = false;
     this.bareRetryAt = 0;
     this.bareOriginRetryAt = new Map();
+    this.destinationDnsFailures = new Map();
+    this.metadataRequests = new MetadataRequests();
     this.activePageTransport = null;
     this.bridgeTimeoutMs = 5000;
     // The JSON fallback buffers the complete file before returning. Its
@@ -227,7 +230,13 @@ export default class HybridTransport {
     });
   }
 
-  async request(remote, method, body, headers, signal) {
+  async request(remote, method, body, headers, signal, unshared = false) {
+    const key = !unshared && metadataKey(remote, method, body, headers);
+    if (key) {
+      if (this.metadataRequests.pending.has(key)) hybridLog('request.metadata.shared', { url: endpoint(remote.href) });
+      return this.metadataRequests.request(key,
+        sharedSignal => this.request(remote, method, body, headers, sharedSignal, true), signal);
+    }
     const startedAt = Date.now();
     const requestId = `http-${++hybridRequestSequence}`;
     hybridLog('request.start', { requestId, method, url: endpoint(remote.href) });
@@ -297,6 +306,13 @@ export default class HybridTransport {
     };
 
     const bareRequest = async (reason) => {
+      const dnsFailure = this.destinationDnsFailures.get(remote.hostname);
+      if (dnsFailure && dnsFailure.until > Date.now()) {
+        if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+        hybridLog('request.bare.destination-cooldown', { requestId, url: endpoint(remote.href) });
+        throw new Error(dnsFailure.message);
+      }
+      this.destinationDnsFailures.delete(remote.hostname);
       // A browser CORS/preflight race or a single upstream failure must not
       // permanently poison Bare for the whole tab. Keep the bridge fallback
       // fast during a short cooldown, then probe Bare again automatically.
@@ -316,6 +332,13 @@ export default class HybridTransport {
         // A destination DNS failure is not a Bare outage. Both transports
         // resolve it on the same backend, so replay only adds latency.
         if (/host could not be resolved|ENOTFOUND|EAI_AGAIN/i.test(error?.message || '')) {
+          // A short, bounded negative cache avoids repeating the same dead
+          // provider lookup for every result. Temporary resolver errors are
+          // not cached; retry after five seconds rather than disabling Bare.
+          if (!/EAI_AGAIN/i.test(error?.message || '')) {
+            if (this.destinationDnsFailures.size >= 64) this.destinationDnsFailures.delete(this.destinationDnsFailures.keys().next().value);
+            this.destinationDnsFailures.set(remote.hostname, { until: Date.now() + 5000, message: error.message });
+          }
           hybridWarn('request.bare.destination-failed; not replaying DNS failure', { requestId, url: endpoint(remote.href), error: errorDetails(error) });
           throw error;
         }

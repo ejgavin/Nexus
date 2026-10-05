@@ -45,6 +45,18 @@ test('network cooldown is scoped to the failing origin and success clears it', a
   assert.equal(hybrid.bareOriginRetryAt.has('https://flaky.example'), false);
 });
 
+test('repeated dead-provider lookups fail fast, then retry after the short DNS cooldown', async () => {
+  const hybrid = transport(); let calls = 0;
+  hybrid.bare.request = async () => { calls++; throw new Error('The specified host could not be resolved.'); };
+  const url = new URL('https://missing.example/api');
+  await assert.rejects(hybrid.request(url, 'GET', null, {}, null), /could not be resolved/);
+  await assert.rejects(hybrid.request(url, 'GET', null, {}, null), /could not be resolved/);
+  assert.equal(calls, 1);
+  hybrid.destinationDnsFailures.get(url.hostname).until = 0;
+  await assert.rejects(hybrid.request(url, 'GET', null, {}, null), /could not be resolved/);
+  assert.equal(calls, 2);
+});
+
 test('buffered track fallback survives the shorter page deadline', async () => {
   const hybrid = transport();
   hybrid.bridgeTimeoutMs = 5;
