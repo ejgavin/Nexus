@@ -3811,12 +3811,77 @@
     }
   });
 
+  // MC188 owns its Continue/Open interface. Its proxied page cannot call
+  // window.open because Nexus blocks popups in the proxied realm, so this
+  // narrowly scoped handoff opens the same about:blank cloak from the shell.
+  function handleMc188OpenRequest(event) {
+    var data = event.data || {};
+    if (data.type !== 'nexus-mc188-open') return false;
+    if (!frame || !frame.frame || event.source !== frame.frame.contentWindow) return true;
+
+    var requestId = String(data.requestId || '');
+    function reply(ok, message) {
+      try {
+        event.source.postMessage({
+          type: 'nexus-mc188-open-result',
+          requestId: requestId,
+          ok: !!ok,
+          message: message || '',
+        }, '*');
+      } catch (_) {}
+    }
+
+    var sourceUrl;
+    try { sourceUrl = new URL(frame.url && frame.url.href || ''); } catch (_) {}
+    var isMc188Host = sourceUrl && (
+      sourceUrl.hostname === 'somestuffv2.netlify.app' ||
+      sourceUrl.hostname === 'localhost' ||
+      sourceUrl.hostname === '127.0.0.1'
+    );
+    if (!isMc188Host || !/^\/mc188(?:\/|$)/i.test(sourceUrl.pathname) ||
+        !isUrlAllowed(sourceUrl.href)) {
+      reply(false, 'Nexus only opens this tab for the allowed MC188 page.');
+      return true;
+    }
+
+    var popup = window.open('about:blank', '_blank');
+    if (!popup || popup.closed) {
+      reply(false, 'This embed blocked the new tab. Allow popups and click Open again.');
+      return true;
+    }
+    try {
+      var doc = popup.document;
+      doc.title = 'Google Classroom';
+      doc.body.style.cssText = 'margin:0;height:100%;overflow:hidden;background:#000';
+      var icon = doc.createElement('link');
+      icon.rel = 'icon';
+      icon.href = 'https://ssl.gstatic.com/classroom/favicon.png';
+      doc.head.appendChild(icon);
+      var gameFrame = doc.createElement('iframe');
+      gameFrame.title = 'Game';
+      gameFrame.src = 'https://sparkly-bunny-a6142a.netlify.app/embed?adblock=1&codec=nx1&httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=1&restrict=aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8%3D&sseproxy=1#aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8=';
+      gameFrame.allow = 'pointer-lock; fullscreen *; autoplay *; gamepad *';
+      gameFrame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;margin:0';
+      doc.body.appendChild(gameFrame);
+      try { popup.opener = null; } catch (_) {}
+      reply(true, '');
+    } catch (_) {
+      try { popup.close(); } catch (__) {}
+      reply(false, 'Could not open the game. Allow popups and try again.');
+    }
+    return true;
+  }
+
   // The WebRTC probe runs inside the Scramjet page context, so relay its
   // structured events through this embed to the workspace diagnostics panel.
   // Restrict this relay to the probe's source; page postMessage traffic must
   // never be forwarded wholesale.
   window.addEventListener('message', function (event) {
     var data = event.data || {};
+    if (data.type === 'nexus-mc188-open') {
+      handleMc188OpenRequest(event);
+      return;
+    }
     if (data.type === 'nexus-diagnostic' && data.source === 'WebRTC monitor') {
       try { window.parent.postMessage(data, '*'); } catch (_) {}
     }

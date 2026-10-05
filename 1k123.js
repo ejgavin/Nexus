@@ -464,20 +464,6 @@ function patchScramjetUrlReader(source) {
   return source.replace(needle, replacement);
 }
 
-function patchScramjetYouTubeRequestContext(source) {
-  // Scramjet skips translating the browser-facing Referer/Origin when the
-  // initiating page is YouTube. In the proxy, those browser values describe
-  // Nexus instead of the upstream YouTube page. Use the same upstream context
-  // Scramjet already applies to other proxied sites, rather than forwarding
-  // Nexus's origin or omitting the referrer on YouTube media requests.
-  var needle = 'e.toString().includes("youtube.com")||(m.set("Referer",e.href),m.set("Origin",e.origin))';
-  var at = source.indexOf(needle);
-  // Fail closed if this upstream bundle changes or contains an ambiguous
-  // match; don't rewrite unrelated request construction.
-  if (at < 0 || source.indexOf(needle, at + needle.length) !== -1) return source;
-  return source.replace(needle, '(m.set("Referer",e.href),m.set("Origin",e.origin))');
-}
-
 async function quietScramjetRetryWarnings(response, url) {
   if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
   try {
@@ -488,11 +474,6 @@ async function quietScramjetRetryWarnings(response, url) {
     var bundleLogsEnabled = url.searchParams.get('scramjetlogs') === '1';
     var logGate = bundleLogsEnabled ? 'true' : 'false';
     var quiet = patchScramjetUrlReader(source);
-    var withYoutubeRequestContext = patchScramjetYouTubeRequestContext(quiet);
-    if (withYoutubeRequestContext !== quiet && bundleLogsEnabled) {
-      L.log('restored upstream Referer/Origin context for proxied YouTube requests');
-    }
-    quiet = withYoutubeRequestContext;
 
     // Some applications populate iframe.srcdoc with HTML that contains a
     // malformed URL-like value. Scramjet's srcdoc rewriter currently lets
@@ -1726,7 +1707,27 @@ self.addEventListener('message', function (msg) {
   }
 });
 
+function restoreYouTubeRequestContext(e) {
+  // This must run in the worker's real request event, before BareMux fetch.
+  // Patching the browser-served bundle does not affect importScripts here.
+  var page = decodedApplicationTarget(e.client && e.client.url);
+  if (!page || !/^https?:$/.test(page.protocol) ||
+      !(page.hostname === 'youtube.com' || page.hostname.endsWith('.youtube.com'))) return;
+  var target;
+  try { target = new URL(String(e.url)); } catch (_) { return; }
+  if (!(target.hostname === 'youtube.com' || target.hostname.endsWith('.youtube.com') ||
+        target.hostname === 'googlevideo.com' || target.hostname.endsWith('.googlevideo.com'))) return;
+  // Preserve signed URLs, cookies, attestation values and body bytes. Only
+  // translate browser-facing context using this exact initiating client.
+  var headers = new Headers(e.requestHeaders || {});
+  page.hash = '';
+  headers.set('Referer', page.href);
+  headers.set('Origin', page.origin);
+  e.requestHeaders = Object.fromEntries(headers.entries());
+}
+
 function handleEngineRequest(e) {
+  restoreYouTubeRequestContext(e);
   if (_engine.config && _engine.config.adblockEnabled && e.url && _isBlockedAdRequest(e.url.href)) {
     var blockedHeaders = { 'content-type': 'text/plain' };
     // A 204 response cannot have a body. Passing an empty string makes
