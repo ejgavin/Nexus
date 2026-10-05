@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v102'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v103'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -464,6 +464,20 @@ function patchScramjetUrlReader(source) {
   return source.replace(needle, replacement);
 }
 
+function patchScramjetYouTubeRequestContext(source) {
+  // Scramjet skips translating the browser-facing Referer/Origin when the
+  // initiating page is YouTube. In the proxy, those browser values describe
+  // Nexus instead of the upstream YouTube page. Use the same upstream context
+  // Scramjet already applies to other proxied sites, rather than forwarding
+  // Nexus's origin or omitting the referrer on YouTube media requests.
+  var needle = 'e.toString().includes("youtube.com")||(m.set("Referer",e.href),m.set("Origin",e.origin))';
+  var at = source.indexOf(needle);
+  // Fail closed if this upstream bundle changes or contains an ambiguous
+  // match; don't rewrite unrelated request construction.
+  if (at < 0 || source.indexOf(needle, at + needle.length) !== -1) return source;
+  return source.replace(needle, '(m.set("Referer",e.href),m.set("Origin",e.origin))');
+}
+
 async function quietScramjetRetryWarnings(response, url) {
   if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
   try {
@@ -474,6 +488,11 @@ async function quietScramjetRetryWarnings(response, url) {
     var bundleLogsEnabled = url.searchParams.get('scramjetlogs') === '1';
     var logGate = bundleLogsEnabled ? 'true' : 'false';
     var quiet = patchScramjetUrlReader(source);
+    var withYoutubeRequestContext = patchScramjetYouTubeRequestContext(quiet);
+    if (withYoutubeRequestContext !== quiet && bundleLogsEnabled) {
+      L.log('restored upstream Referer/Origin context for proxied YouTube requests');
+    }
+    quiet = withYoutubeRequestContext;
 
     // Some applications populate iframe.srcdoc with HTML that contains a
     // malformed URL-like value. Scramjet's srcdoc rewriter currently lets
