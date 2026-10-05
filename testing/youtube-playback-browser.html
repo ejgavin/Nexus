@@ -1,14 +1,14 @@
-<!doctype html><html><head><meta charset="utf-8"><title>YouTube playback diagnostics</title>
-<style>body{margin:0;background:#10151e;color:#ddd;font:14px system-ui}header{padding:12px}iframe{width:100%;height:70vh;border:0}pre{white-space:pre-wrap;padding:12px;max-height:25vh;overflow:auto}</style></head><body>
-<header>Isolated YouTube playback test — only numeric media/protocol diagnostics are collected.</header>
-<iframe id="player" allow="autoplay; fullscreen"></iframe><pre id="events">Waiting for media diagnostics</pre>
-<script>
-const events = [], output = document.getElementById('events');
-const channel = new BroadcastChannel('nexus-diagnostics');
-channel.onmessage = ({data}) => {
-  if (!/^(?:media\.|youtube\.ump\.)/.test(data.event || '')) return;
-  events.unshift(data); events.length = Math.min(events.length,100);
-  output.textContent = JSON.stringify(events,null,2);
-};
-document.getElementById('player').src='/embed.html?httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=0&adblock=0&scramjetlogs=1#https://www.youtube.com/watch?v=hh1WeQxfCX0';
-</script></body></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YouTube playback test</title>
+<style>
+body{margin:0;background:#10151e;color:#e5eaf2;font:14px system-ui}main{max-width:1200px;margin:auto;padding:20px}h1{font-size:22px}p{color:#acb9cc}form{display:flex;gap:8px;flex-wrap:wrap}input{flex:1;min-width:240px}input,button{padding:10px;border:1px solid #415069;border-radius:6px;background:#1c283a;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}#status{padding:14px;margin:16px 0;background:#1c283a;border-radius:6px}#player{display:block;width:100%;height:65vh;border:1px solid #415069;background:#10151e}#player:not([src]){display:none}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#0a1019;max-height:250px;overflow:auto}summary{cursor:pointer;padding:10px}label{display:block;margin-bottom:8px}
+</style></head><body><main>
+<h1>YouTube playback test</h1>
+<p>The proxy only starts when you press Start. Play the video beyond 60 seconds to check the 44–45 second failure.</p>
+<form id="controls"><label for="video">YouTube watch URL</label><input id="video" type="url" value="https://www.youtube.com/watch?v=VI0NDsh2b8k" required><button id="start">Start</button><button id="stop" type="button" disabled>Stop</button></form>
+<div id="status" role="status" aria-live="polite">Ready — press Start. No player has been loaded.</div>
+<iframe id="player" title="Nexus YouTube player" allow="autoplay; fullscreen"></iframe>
+<details open><summary>Playback and protocol events</summary><pre id="events">No events yet.</pre></details>
+<details><summary>Test page runtime errors</summary><pre id="runtime">No errors observed.</pre></details>
+<script src="youtube-playback-harness.js"></script>
+</main></body></html>

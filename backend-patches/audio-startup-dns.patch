@@ -1,0 +1,133 @@
+diff --git a/bare.js b/bare.js
+index dddfd98..18954dc 100644
+--- a/bare.js
++++ b/bare.js
+@@ -5,6 +5,7 @@ const { SocksProxyAgent } = require('socks-proxy-agent');
+ const dns = require('node:dns').promises;
+ const net = require('node:net');
+ const { gzip } = require('node:zlib');
++const { cachedLookup } = require('./bare-dns-cache');
+ 
+ const BRIDGE_PREFIX = '/api/wsbridge/';
+ const SSE_BRIDGE_PREFIX = '/api/ssebridge/';
+@@ -51,20 +52,30 @@ function bareOptions(extra = {}) {
+   return { ...extra, connectionLimiter: connectionLimiter() };
+ }
+ 
++function createOptimizedBare(extra = {}) {
++  const server = createBareServer('/api/bare/', bareOptions(extra));
++  // Reuse the library's safe resolver instead of overriding blockLocal.
++  // All request routes retain the same options object and use this resolver.
++  if (typeof server.options.lookup === 'function') {
++    server.options.lookup = cachedLookup(server.options.lookup);
++  }
++  return server;
++}
++
+ function socksEnabled(req) {
+   return new URL(req.url || '/', 'http://nexus.invalid').searchParams.get('socks') === '1';
+ }
+ 
+ function getBare(useSocks = false) {
+   if (!useSocks) {
+-    if (!bare) bare = createBareServer('/api/bare/', bareOptions());
++    if (!bare) bare = createOptimizedBare();
+     return bare;
+   }
+   const proxyUrl = process.env.SOCKS_PROXY_URL;
+-  if (!proxyUrl) return bare || (bare = createBareServer('/api/bare/', bareOptions()));
++  if (!proxyUrl) return bare || (bare = createOptimizedBare());
+   if (!socksBare) {
+     const agent = new SocksProxyAgent(proxyUrl);
+-    socksBare = createBareServer('/api/bare/', bareOptions({ httpAgent: agent, httpsAgent: agent }));
++    socksBare = createOptimizedBare({ httpAgent: agent, httpsAgent: agent });
+     console.log('[bare] SOCKS routing enabled for requests with ?socks=1');
+   }
+   return socksBare;
+
+diff --git a/bare-dns-cache.js b/bare-dns-cache.js
+new file mode 100644
+index 0000000..07160ec
+--- /dev/null
++++ b/bare-dns-cache.js
+@@ -0,0 +1,35 @@
++// Wrap the existing Bare resolver AFTER it installs its private-IP checks.
++// DNS and request decryption share libuv's worker pool; don't enqueue a new
++// lookup for every parallel asset or audio reconnection to the same host.
++function cachedLookup(lookup, { ttl = 30000, negativeTtl = 3000, maxEntries = 256, now = Date.now } = {}) {
++  const cache = new Map();
++  const pending = new Map();
++  const copy = value => Array.isArray(value) ? value.map(address => ({ ...address })) : value;
++  return function (hostname, options, callback) {
++    if (typeof options === 'function') { callback = options; options = {}; }
++    if (typeof options === 'number') options = { family: options };
++    options ||= {};
++    const key = JSON.stringify([hostname.toLowerCase(), options.family || 0, options.hints || 0,
++      !!options.all, options.verbatim, options.order]);
++    const hit = cache.get(key);
++    if (hit && hit.until > now()) return process.nextTick(callback, hit.error, copy(hit.address), hit.family);
++    cache.delete(key);
++    if (pending.has(key)) { pending.get(key).push(callback); return; }
++    // Keep unusual host bursts bounded; don't evict an in-flight lookup.
++    if (pending.size >= maxEntries) return lookup(hostname, options, callback);
++    pending.set(key, [callback]);
++    const finish = (error, address, family) => {
++      const waiters = pending.get(key); pending.delete(key);
++      // Never turn forbidden-IP/security failures or temporary DNS errors
++      // into cached addresses. Preserve the resolver's error unchanged.
++      const lifetime = !error ? ttl : error.code === 'ENOTFOUND' ? negativeTtl : 0;
++      if (lifetime > 0) {
++        if (cache.size >= maxEntries) cache.delete(cache.keys().next().value);
++        cache.set(key, { error, address: copy(address), family, until: now() + lifetime });
++      }
++      for (const waiter of waiters) process.nextTick(waiter, error, copy(address), family);
++    };
++    try { lookup(hostname, options, finish); } catch (error) { finish(error); }
++  };
++}
++module.exports = { cachedLookup };
+
+diff --git a/testing/bare-dns-cache.test.cjs b/testing/bare-dns-cache.test.cjs
+new file mode 100644
+index 0000000..47858eb
+--- /dev/null
++++ b/testing/bare-dns-cache.test.cjs
+@@ -0,0 +1,38 @@
++const test = require('node:test');
++const assert = require('node:assert/strict');
++const { cachedLookup } = require('../bare-dns-cache');
++const request = (lookup, host = 'tracks.test', options = { all: true }) => new Promise((resolve, reject) =>
++  lookup(host, options, (error, address, family) => error ? reject(error) : resolve({ address, family })));
++
++test('100 concurrent same-host requests need one lookup; cached results are independent', async () => {
++  let calls = 0, time = 0;
++  const lookup = cachedLookup((host, options, done) => {
++    calls++; setImmediate(done, null, [{ address: '8.8.8.8', family: 4 }]);
++  }, { now: () => time });
++  const values = await Promise.all(Array.from({ length: 100 }, () => request(lookup)));
++  assert.equal(calls, 1); values[0].address[0].address = 'mutated';
++  assert.equal(values[1].address[0].address, '8.8.8.8');
++  assert.equal((await request(lookup)).address[0].address, '8.8.8.8');
++  time = 30001; await request(lookup); assert.equal(calls, 2);
++});
++test('DNS family/options are not mixed', async () => {
++  let calls = 0;
++  const lookup = cachedLookup((host, options, done) => { calls++; done(null, options.family === 6 ? '2606:4700::1111' : '8.8.8.8', options.family || 4); });
++  assert.equal((await request(lookup, 'tracks.test', 4)).family, 4);
++  assert.equal((await request(lookup, 'tracks.test', 6)).family, 6);
++  assert.equal(calls, 2);
++});
++test('private-IP checks remain effective and their failures are not cached', async () => {
++  let calls = 0;
++  const lookup = cachedLookup((host, options, done) => { calls++; done(new RangeError('Forbidden IP')); });
++  await assert.rejects(request(lookup), /Forbidden IP/);
++  await assert.rejects(request(lookup), /Forbidden IP/);
++  assert.equal(calls, 2);
++});
++test('negative entries expire and temporary resolver failures are immediately retried', async () => {
++  let calls = 0, time = 0, code = 'ENOTFOUND';
++  const lookup = cachedLookup((host, options, done) => { calls++; done(Object.assign(new Error('DNS'), { code })); }, { now: () => time });
++  await assert.rejects(request(lookup)); await assert.rejects(request(lookup)); assert.equal(calls, 1);
++  time = 3001; code = 'EAI_AGAIN';
++  await assert.rejects(request(lookup)); await assert.rejects(request(lookup)); assert.equal(calls, 3);
++});

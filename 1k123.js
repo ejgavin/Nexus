@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v105'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v106'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -397,6 +397,10 @@ function isAppShellRequest(request, url) {
       path === '/fonts/plusjakartasans-obf.woff' ||
       path === '/fonts/plusjakartasans-obf.woff2') return true;
   if (path.indexOf('/assets/') === 0) return true;
+  // Local diagnostic pages belong to Nexus, not the destination website.
+  // Sending their navigation into leaked-URL recovery can request BareMux
+  // before an embed exists and strand the test page at startup.
+  if (path.indexOf('/testing/') === 0) return true;
   if (path.indexOf('/q9vx/') === 0) return true;
   if (path.indexOf('/m4thx/') === 0) return true;
   if (path.indexOf('/baremod/') === 0) return true;

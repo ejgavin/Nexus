@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const worker = readFileSync(new URL('../1k123.js', import.meta.url), 'utf8');
-const prefix = '/math/_nexus-v105/';
+const prefix = '/math/_nexus-v106/';
 const context = {
   URL, Headers, _engine: { config: {} }, playgroundData: null,
   decodedApplicationTarget(value) {
