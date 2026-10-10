@@ -1,0 +1,255 @@
+diff --git a/bare.js b/bare.js
+index dddfd98..6bb7907 100644
+--- a/bare.js
++++ b/bare.js
+@@ -1,5 +1,6 @@
+ // Bare transport plus the optional HTTP-stream WebSocket bridge.
+ const { createBareServer } = require('@tomphttp/bare-server-node');
++const { guardResponseStreams } = require('./bare-stream-safety');
+ const WebSocket = require('ws');
+ const { SocksProxyAgent } = require('socks-proxy-agent');
+ const dns = require('node:dns').promises;
+@@ -830,7 +831,16 @@ module.exports = function bareHandler(req, res) {
+     return true;
+   }
+   const b = getBare(socksEnabled(req));
+-  if (b.shouldRoute(req)) return b.routeRequest(req, res);
++  if (b.shouldRoute(req)) {
++    guardResponseStreams(res);
++    return Promise.resolve(b.routeRequest(req, res)).catch(error => {
++      if (res.headersSent) {
++        res.destroy();
++        return;
++      }
++      throw error;
++    });
++  }
+   res.status(400).end('Bad request');
+ };
+ module.exports.getBare = getBare;
+diff --git a/bare-stream-safety.js b/bare-stream-safety.js
+new file mode 100644
+index 0000000..43668b7
+--- /dev/null
++++ b/bare-stream-safety.js
+@@ -0,0 +1,53 @@
++'use strict';
++
++const guarded = Symbol('nexus.responseStreamGuard');
++
++// Bare 2.x uses Readable.fromWeb(body).pipe(res), not pipeline(). Errors
++// emitted AFTER routeRequest resolves must be handled on that Readable.
++// The Writable's synchronous `pipe` event gives us the source before it flows.
++function guardResponseStreams(res) {
++  if (res[guarded]) return;
++  res[guarded] = true;
++  const sources = new Map();
++
++  function stopSources() {
++    for (const source of sources.keys()) {
++      source.unpipe(res);
++      if (!source.destroyed) source.destroy();
++    }
++  }
++
++  function onPipe(source) {
++    if (sources.has(source)) return;
++    const onError = () => {
++      source.unpipe(res);
++      // Headers may already describe a successful media response. Never
++      // append an error document or pretend a truncated body is complete.
++      if (!res.destroyed) res.destroy();
++      stopSources();
++    };
++    const onClose = () => {
++      source.removeListener('error', onError);
++      sources.delete(source);
++    };
++    sources.set(source, { onError, onClose });
++    source.on('error', onError);
++    source.once('close', onClose);
++    if (res.destroyed || res.writableEnded) {
++      source.unpipe(res);
++      if (!source.destroyed) source.destroy();
++    }
++  }
++
++  res.on('pipe', onPipe);
++  res.on('error', stopSources);
++  res.once('close', () => {
++    stopSources();
++    res.removeListener('pipe', onPipe);
++    res.removeListener('error', stopSources);
++    // Keep each source's error handler until its close event: destroy() can
++    // schedule an error on the next tick even after the client has gone away.
++  });
++}
++
++module.exports = { guardResponseStreams };
+diff --git a/testing/bare-stream-safety.test.cjs b/testing/bare-stream-safety.test.cjs
+new file mode 100644
+index 0000000..ada0f93
+--- /dev/null
++++ b/testing/bare-stream-safety.test.cjs
+@@ -0,0 +1,160 @@
++'use strict';
++
++const test = require('node:test');
++const assert = require('node:assert/strict');
++const { Readable, Writable } = require('node:stream');
++const { once } = require('node:events');
++const { guardResponseStreams } = require('../bare-stream-safety');
++
++function output(options = {}) {
++  const chunks = [];
++  const res = new Writable({
++    highWaterMark: options.highWaterMark || 16384,
++    write(chunk, encoding, callback) {
++      chunks.push(Buffer.from(chunk));
++      if (options.slow) setImmediate(callback);
++      else callback();
++    },
++  });
++  guardResponseStreams(res);
++  return { res, chunks };
++}
++
++test('Web response ECONNRESET after initial bytes does not crash Node', async () => {
++  let controller;
++  const web = new ReadableStream({ start(c) { controller = c; } });
++  const source = Readable.fromWeb(web);
++  const { res, chunks } = output();
++  const closed = once(res, 'close');
++  source.pipe(res);
++  controller.enqueue(new Uint8Array([1, 2, 3]));
++  await new Promise(resolve => setImmediate(resolve));
++  controller.error(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
++  await closed;
++  assert.equal(res.destroyed, true);
++  assert.equal(res.writableFinished, false);
++  assert.deepEqual(Buffer.concat(chunks), Buffer.from([1, 2, 3]));
++  // A later request still succeeds in the same process.
++  const next = output();
++  const finished = once(next.res, 'finish');
++  Readable.from(['healthy']).pipe(next.res);
++  await finished;
++  assert.equal(Buffer.concat(next.chunks).toString(), 'healthy');
++});
++
++test('downstream disconnect cancels the Web response', async () => {
++  let cancelled = false;
++  const source = Readable.fromWeb(new ReadableStream({
++    start(c) { c.enqueue(new Uint8Array([1])); },
++    cancel() { cancelled = true; },
++  }));
++  const { res } = output();
++  source.pipe(res);
++  const closed = once(source, 'close');
++  res.destroy();
++  await closed;
++  assert.equal(cancelled, true);
++  assert.equal(source.listenerCount('error'), 0);
++});
++
++test('late cancellation error remains handled until source close', async () => {
++  const source = new Readable({
++    read() {},
++    destroy(error, callback) {
++      setImmediate(() => callback(Object.assign(new Error('aborted'), { code: 'ECONNRESET' })));
++    },
++  });
++  const { res } = output();
++  source.pipe(res);
++  // events.once(source, close) would reject on error, unlike our production guard.
++  const closed = new Promise(resolve => source.once('close', resolve));
++  res.destroy();
++  await closed;
++  assert.equal(source.listenerCount('error'), 0);
++});
++
++test('normal large response preserves bytes and bounded pipe backpressure', async () => {
++  const expected = Buffer.alloc(1024 * 1024, 23);
++  let offset = 0;
++  const source = new Readable({
++    highWaterMark: 4096,
++    read() {
++      if (offset === expected.length) return this.push(null);
++      const end = Math.min(offset + 4096, expected.length);
++      this.push(expected.subarray(offset, end));
++      offset = end;
++    },
++  });
++  const { res, chunks } = output({ slow: true, highWaterMark: 4096 });
++  const closed = once(res, 'close');
++  source.pipe(res);
++  await new Promise(resolve => setImmediate(resolve));
++  assert.ok(offset < expected.length, 'must not eagerly buffer the entire body');
++  await closed;
++  assert.deepEqual(Buffer.concat(chunks), expected);
++  assert.equal(res.writableFinished, true);
++  assert.equal(res.listenerCount('pipe'), 0);
++  assert.equal(source.listenerCount('error'), 0);
++});
++
++test('guard is idempotent and handles piping into an already closed client', async () => {
++  const { res } = output();
++  guardResponseStreams(res);
++  assert.equal(res.listenerCount('pipe'), 1);
++  res.destroy();
++  const source = new Readable({ read() {} });
++  const closed = once(source, 'close');
++  source.pipe(res);
++  await closed;
++  assert.equal(source.destroyed, true);
++});
++
++test('100 concurrent aborted responses stay request-scoped', async () => {
++  await Promise.all(Array.from({ length: 100 }, async (_, index) => {
++    const { res, chunks } = output();
++    const source = new Readable({ read() {} });
++    const closed = once(res, 'close');
++    source.pipe(res);
++    source.push(Buffer.from(String(index)));
++    source.destroy(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
++    await closed;
++    assert.equal(res.writableFinished, false);
++    assert.equal(source.destroyed, true);
++  }));
++});
++
++test('actual Bare handler catches asynchronous body failure after routeRequest returns', async () => {
++  const bare = require('../bare');
++  const instance = bare.getBare();
++  const checkRateLimit = instance.checkRateLimit;
++  instance.checkRateLimit = async () => ({ allowed: true });
++  let controller;
++  instance.routes.set('/stream-error-test', async () => new Response(new ReadableStream({
++    start(c) { controller = c; },
++  }), { headers: { 'content-type': 'application/octet-stream' } }));
++  // Do not preinstall the guard: the production handler must install it.
++  const raw = new Writable({ write(chunk, encoding, cb) { cb(); } });
++  const headers = new Map();
++  raw.setHeader = (name, value) => headers.set(name.toLowerCase(), value);
++  raw.getHeader = name => headers.get(name.toLowerCase());
++  raw.writeHead = (status, statusText, values) => {
++    raw.statusCode = status;
++    raw.headersSent = true;
++    for (const [name, value] of Object.entries(values || {})) raw.setHeader(name, value);
++  };
++  const closed = once(raw, 'close');
++  try {
++    await bare({ url: '/api/bare/stream-error-test', method: 'GET', headers: {
++      origin: 'https://sparkly-bunny-a6142a.netlify.app',
++    } }, raw);
++    assert.equal(raw.statusCode, 200);
++    controller.error(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
++    await closed;
++    assert.equal(raw.destroyed, true);
++    assert.equal(raw.writableFinished, false);
++  } finally {
++    instance.routes.delete('/stream-error-test');
++    instance.checkRateLimit = checkRateLimit;
++    instance.close();
++  }
++});
+

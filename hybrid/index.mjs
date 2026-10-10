@@ -2,11 +2,11 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v107';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v107';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v107';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v107';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v107';
+import BareTransport from '../baremod/index.mjs?build=nexus-v109';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v109';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v109';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v109';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v109';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -250,6 +250,8 @@ export default class HybridTransport {
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
     const verificationRequest = remote.hostname === 'jnn-pa.googleapis.com' ||
       remote.hostname === 'deviceintegritytokens-pa.googleapis.com' ||
+      ((remote.hostname === 'youtube.com' || remote.hostname.endsWith('.youtube.com')) &&
+        /^\/youtubei\/v1\/att\/(?:get|log)$/.test(remote.pathname)) ||
       (remote.hostname === 'www.google.com' && remote.pathname.startsWith('/js/bg/'));
     if (verificationRequest) emitHybridDiagnostic('youtube.verification.request', {
       requestId, host: remote.hostname, method,

@@ -1,11 +1,13 @@
 <!doctype html>
+<script src="/nexus-access-gate.js"></script>
+<noscript><meta http-equiv="refresh" content="0;url=/access-denied.html"></noscript>
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v107"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v107"/>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v109"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v109"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -13,7 +15,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v107';
+    window.__nexusSwBuild = 'nexus-v109';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -202,10 +204,10 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v107"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v107"></script>
-  <script src="/config.js?build=nexus-v107&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v107&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v109"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v109"></script>
+  <script src="/config.js?build=nexus-v109&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v109&nexusasset=1"></script>
 </head>
 <body>
 <div id="status"><p>Loading…</p></div>
@@ -2534,8 +2536,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v107',
-      all:  '/q9vx/sj.all.js?build=nexus-v107&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v109',
+      all:  '/q9vx/sj.all.js?build=nexus-v109&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2566,7 +2568,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v107';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v109';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2687,10 +2689,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v107';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v109';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v107';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v109';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -3777,7 +3779,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v107', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v109', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -3812,7 +3814,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v107',
+        script: '/1k123.js?build=nexus-v109',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3846,7 +3848,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v107&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v109&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3948,7 +3950,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v107',
+        script: '/1k123.js?build=nexus-v109',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -3970,7 +3972,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v107',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v109',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

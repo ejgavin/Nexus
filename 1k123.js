@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v107'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v109'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -392,6 +392,7 @@ function isAppShellRequest(request, url) {
       path === '/cache-mgr.js' || path === '/logo.png' || path === '/favicon.ico' ||
       path === '/nexus-enhancements.js' || path === '/nexus-enhancements.css' ||
       path === '/nexus-font-obfuscation.js' || path === '/nexus-worker-handoff.js' ||
+      path === '/nexus-access-gate.js' || path === '/access-denied.html' ||
       path === '/plusjakartasans-obf-mappings.json' ||
       path === '/plusjakartasans-obf-reverse-mappings.json' ||
       path === '/fonts/plusjakartasans-obf.woff' ||
@@ -468,6 +469,16 @@ function patchScramjetUrlReader(source) {
   return source.replace(needle, replacement);
 }
 
+function patchScramjetPromiseCatch(source) {
+  // Error capture is observational. A catch callback's returned value or
+  // promise must reach the chain; swallowing it breaks async fallbacks.
+  var needle = 'e.Proxy("Promise.prototype.catch",{apply(e){e.args[0]&&(e.args[0]=new Proxy(e.args[0],{apply(e,t,r){Reflect.apply(e,t,r)}}))}})';
+  var fixed = 'e.Proxy("Promise.prototype.catch",{apply(e){e.args[0]&&(e.args[0]=new Proxy(e.args[0],{apply(e,t,r){return Reflect.apply(e,t,r)}}))}})';
+  var at = source.indexOf(needle);
+  if (at < 0 || source.indexOf(needle, at + needle.length) !== -1) return source;
+  return source.replace(needle, fixed);
+}
+
 async function quietScramjetRetryWarnings(response, url) {
   if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
   try {
@@ -477,7 +488,7 @@ async function quietScramjetRetryWarnings(response, url) {
     // truth; proxied localStorage is host-namespaced and may be stale.
     var bundleLogsEnabled = url.searchParams.get('scramjetlogs') === '1';
     var logGate = bundleLogsEnabled ? 'true' : 'false';
-    var quiet = patchScramjetUrlReader(source);
+    var quiet = patchScramjetPromiseCatch(patchScramjetUrlReader(source));
 
     // Some applications populate iframe.srcdoc with HTML that contains a
     // malformed URL-like value. Scramjet's srcdoc rewriter currently lets
@@ -1515,6 +1526,17 @@ async function createScramjetWasmScript(request) {
 }
 
 self.addEventListener('fetch', function (event) {
+  // A top-level navigation has destination "document"; iframe navigations
+  // have destination "iframe" (or "frame"). Do not gate asset fetches.
+  if (event.request.mode === 'navigate' && event.request.destination === 'document' &&
+      new URL(event.request.url).pathname !== '/access-denied.html' &&
+      !/twitterbot/i.test(event.request.headers.get('user-agent') || '')) {
+    event.respondWith(new Response('<!doctype html><meta charset="utf-8"><title>Access unavailable</title><p>This site is only available inside an iframe.</p>', {
+      status: 403,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
+    }));
+    return;
+  }
   try {
     var url = new URL(event.request.url);
     if (isNexusTransportRequest(url)) return;
