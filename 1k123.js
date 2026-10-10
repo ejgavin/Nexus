@@ -1531,7 +1531,7 @@ self.addEventListener('fetch', function (event) {
   if (event.request.mode === 'navigate' && event.request.destination === 'document' &&
       new URL(event.request.url).pathname !== '/access-denied.html' &&
       !/twitterbot/i.test(event.request.headers.get('user-agent') || '')) {
-    event.respondWith(new Response('<!doctype html><meta charset="utf-8"><title>Access unavailable</title><p>This site is only available inside an iframe.</p>', {
+    event.respondWith(new Response('<!doctype html><meta charset="utf-8"><title>Access denied</title><p>Access denied</p>', {
       status: 403,
       headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
     }));
