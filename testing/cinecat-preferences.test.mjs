@@ -16,6 +16,23 @@ test('first visit seeds both real welcome choices before navigation', () => {
   assert.equal(JSON.parse(s.getItem('beta.cinecat.eu@__MW::uiVariant')).state.variant, 'new');
   assert.equal(s.getItem('beta.cinecat.eu@__MW::languageWelcome.v1'), 'done');
 });
+test('requested playback preferences replace old values on Cinecat hosts only', () => {
+  const s = storage();
+  s.setItem('beta.cinecat.eu@__MW::preferences', '{"state":{"enableAutoplay":true}}');
+  s.setItem('aether.ist@__MW::preferences', 'untouched');
+  seed(s, 'https://beta.cinecat.eu/');
+  const value = JSON.parse(s.getItem('beta.cinecat.eu@__MW::preferences'));
+  assert.equal(value.version, 0);
+  assert.equal(Object.keys(value.state).length, 51);
+  assert.equal(value.state.enableAutoplay, false);
+  assert.equal(value.state.enableLowPerformanceMode, true);
+  assert.equal(value.state.enableSourceOrder, true);
+  assert.deepEqual(value.state.sourceOrder, ['apollo','zcdn','nesterov','teapot','velora','vienna','chase','stellar','tokyo','shibuya','aphrodite']);
+  assert.deepEqual(value.state.keyboardShortcuts.randomCaption, { modifier: 'Shift', key: 'C' });
+  assert.equal(s.getItem('aether.ist@__MW::preferences'), 'untouched');
+  seed(s, 'https://cinecat.eu/');
+  assert.deepEqual(JSON.parse(s.getItem('cinecat.eu@__MW::preferences')), value);
+});
 test('saved language and Classic choice survive repeated visits', () => {
   const s = storage();
   const locale = JSON.stringify({ state: { language: 'fr', other: 42 }, version: 1 });
