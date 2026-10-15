@@ -50,13 +50,13 @@ test('diagnostics are bounded and omit URLs, tokens and response bodies', () => 
   assert.equal(t.elements.get('events').textContent.includes('secret'), false);
 });
 test('test pages and scripts bypass proxy routing, not externally hosted lookalikes', () => {
-  const scope = { self: { location: { origin: 'https://nexus.test' } }, _pref: '/math/_nexus-v113/' };
+  const scope = { self: { location: { origin: 'https://nexus.test' } }, _pref: '/math/_nexus-v114/' };
   vm.runInNewContext(worker.slice(worker.indexOf('function isAppShellRequest('), worker.indexOf('// The page-side Scramjet')), scope);
   for (const path of ['/testing/youtube-playback-browser.html','/testing/youtube-playback-harness.js']) {
     assert.equal(scope.isAppShellRequest({}, new URL('https://nexus.test' + path)), true);
     assert.equal(scope.isAppShellRequest({}, new URL('https://other.test' + path)), false);
   }
-  assert.equal(scope.isAppShellRequest({}, new URL('https://nexus.test/math/_nexus-v113/https%3A%2F%2Fexample.com%2Ftesting%2F')), false);
+  assert.equal(scope.isAppShellRequest({}, new URL('https://nexus.test/math/_nexus-v114/https%3A%2F%2Fexample.com%2Ftesting%2F')), false);
 });
 test('download events never claim playback; only advancing video time passes the test', () => {
   const t = setup(); t.start();

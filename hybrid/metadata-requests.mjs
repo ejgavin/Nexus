@@ -11,7 +11,7 @@ export class MetadataRequests {
       owner = true;
       entry = { controller: new AbortController(), users: 0 };
       this.pending.set(key, entry);
-      entry.promise = this.snapshot(load, entry.controller.signal, key).finally(() => {
+      entry.promise = this.snapshot(load, entry.controller.signal).finally(() => {
         entry.settled = true;
         if (this.pending.get(key) === entry) this.pending.delete(key);
       });
@@ -37,8 +37,7 @@ export class MetadataRequests {
     const response = await load(signal);
     const headers = new Headers(response.headers);
     const limit = 512 * 1024;
-    if (response.status !== 200 || (this.canSnapshot && !this.canSnapshot(response, headers)) ||
-        !(this.contentTypePattern || /\bjson\b/i).test(headers.get('content-type') || '') ||
+    if (response.status !== 200 || !/\bjson\b/i.test(headers.get('content-type') || '') ||
         Number(headers.get('content-length')) > limit || !response.body?.getReader) return { response };
     const reader = response.body.getReader();
     const chunks = []; let size = 0;

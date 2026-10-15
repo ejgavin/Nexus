@@ -93,10 +93,8 @@ export async function sealRequest(payload, keyInfo) {
   padded.set(plain, 4);
   try {
     const aes = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);
-    const [wrapped, encrypted] = await Promise.all([
-      crypto.subtle.encrypt({ name: 'RSA-OAEP' }, keyInfo.key, keyBytes),
-      crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(`nexus-request-v1:${keyInfo.kid}`), tagLength: 128 }, aes, padded),
-    ]);
+    const wrapped = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, keyInfo.key, keyBytes);
+    const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(`nexus-request-v1:${keyInfo.kid}`), tagLength: 128 }, aes, padded);
     return { v: 1, kid: keyInfo.kid, key: b64(new Uint8Array(wrapped)), iv: b64(iv), data: b64(new Uint8Array(encrypted)) };
   } finally { keyBytes.fill(0); padded.fill(0); }
 }
