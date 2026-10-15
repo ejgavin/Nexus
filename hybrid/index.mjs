@@ -2,11 +2,12 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v109';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v109';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v109';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v109';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v109';
+import BareTransport from '../baremod/index.mjs?build=nexus-v110';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v110';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v110';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v110';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v110';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v110';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -138,6 +139,7 @@ export default class HybridTransport {
     this.bareOriginRetryAt = new Map();
     this.destinationDnsFailures = new Map();
     this.metadataRequests = new MetadataRequests();
+    this.mediaScheduler = new MediaScheduler();
     this.activePageTransport = null;
     this.bridgeTimeoutMs = 5000;
     // The JSON fallback buffers the complete file before returning. Its
@@ -230,7 +232,28 @@ export default class HybridTransport {
     });
   }
 
-  async request(remote, method, body, headers, signal, unshared = false) {
+  async request(remote, method, body, headers, signal, unshared = false, scheduled = false) {
+    if (!scheduled && body == null && isMediaSegment(remote, method)) {
+      const queuedAt = Date.now();
+      const release = await this.mediaScheduler.acquire(remote.origin, signal);
+      try {
+        if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+        const response = await this.request(remote, method, body, headers, signal, unshared, true);
+        if (response.status === 429) {
+          const retryAfterMs = this.mediaScheduler.rateLimited(remote.origin, response.headers);
+          emitHybridDiagnostic('media.rate-limited', {
+            url: endpoint(remote.href), status: 429, retryAfterMs,
+            message: 'Upstream media server rate limited this request; no transport replay',
+          }, 'warn');
+          // Error bodies must not hold a segment slot while the player retries.
+          release();
+          return response;
+        }
+        const queuedMs = Date.now() - queuedAt;
+        hybridLog('media.segment.response', { url: endpoint(remote.href), status: response.status, queuedAndHeadersMs: queuedMs });
+        return releaseWithBody(response, release, signal);
+      } catch (error) { release(); throw error; }
+    }
     const key = !unshared && metadataKey(remote, method, body, headers);
     if (key) {
       if (this.metadataRequests.pending.has(key)) hybridLog('request.metadata.shared', { url: endpoint(remote.href) });

@@ -12,6 +12,46 @@ function transport() {
   return new HybridTransport('', 'https://bare.example/api/bare/', 'https://bare.example/api/wsbridge/', '', '', 'bare-first');
 }
 
+test('extensionless media avoids JSON cooldown fallback and holds a slot until consumed', async () => {
+  const hybrid = transport();
+  hybrid.mediaScheduler.limit = 1;
+  hybrid.bareOriginRetryAt.set('https://justice.aether.ist', Date.now() + 5000);
+  let calls = 0;
+  hybrid.bridge.request = async () => { throw new Error('media must stay on Bare'); };
+  hybrid.bare.request = async () => {
+    calls++;
+    return { status: 200, headers: { 'content-type': 'video/mp2t' },
+      body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1, 2])); c.close(); } }) };
+  };
+  const first = await hybrid.request(new URL('https://justice.aether.ist/media?id=one'), 'GET', null, {}, null);
+  const second = hybrid.request(new URL('https://justice.aether.ist/media?id=two'), 'GET', null, {}, null);
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  assert.deepEqual([...new Uint8Array(await new Response(first.body).arrayBuffer())], [1, 2]);
+  const response = await second;
+  assert.equal(calls, 2);
+  await response.body.cancel();
+  assert.equal(hybrid.mediaScheduler.origins.get('https://justice.aether.ist').active, 0);
+});
+
+test('media 429 retains status, headers and body with no automatic retry or bridge replay', async () => {
+  const hybrid = transport();
+  let calls = 0;
+  hybrid.bare.request = async () => {
+    calls++;
+    return { status: 429, headers: { 'retry-after': '2' }, body: new Uint8Array([7]) };
+  };
+  hybrid.bridge.request = async () => { throw new Error('do not evade upstream rate limits'); };
+  const response = await hybrid.request(new URL('https://justice.aether.ist/media?token=secret'), 'GET', null, {}, null);
+  assert.equal(response.status, 429);
+  assert.equal(response.headers['retry-after'], '2');
+  assert.deepEqual([...response.body], [7]);
+  assert.equal(calls, 1);
+  const state = hybrid.mediaScheduler.origins.get('https://justice.aether.ist');
+  assert.equal(state.active, 0);
+  assert.ok(state.until > Date.now());
+});
+
 test('destination DNS failures do not replay or disable healthy Bare origins', async () => {
   const hybrid = transport();
   let bridgeCalls = 0;

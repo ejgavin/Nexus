@@ -4,8 +4,8 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v109';
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v109';
+import BareTransport from '../baremod/index.mjs?build=nexus-v110';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v110';
 const fetch = createEncryptedFetch((...args) => globalThis.fetch(...args));
 
 function toBase64(bytes) {
@@ -81,7 +81,7 @@ export function requestLooksLikeMedia(remote, headers, method = 'GET') {
   if (/(?:application\/vnd\.apple\.mpegurl|application\/x-mpegurl|application\/dash\+xml|application\/ogg|application\/octet-stream|application\/wasm)/i.test(headerValue(requestHeaders, 'accept'))) return true;
   try {
     const url = remote instanceof URL ? remote : new URL(String(remote || ''));
-    const value = `${url.pathname} ${url.search}`;
+    const value = `${url.pathname}${url.search}`;
     let decoded = value;
     try { decoded = decodeURIComponent(value); } catch (_) {}
     return /\.(?:m3u8|m3u|mpd|mp4|m4v|webm|m4s|ts|mts|m2ts|mov|avi|flv|mkv|wmv|asf|mpeg|mpg|3gp|3g2|aac|ac3|flac|mp3|m4a|oga|ogg|opus|wav|weba|aiff|jpg|jpeg|png|gif|webp|avif|bmp|ico|svg|woff|woff2|ttf|otf|eot|wasm|bin)(?:$|[\s?#&])/i.test(decoded) ||
