@@ -1,8 +1,14 @@
 // Bound simultaneous segment transfers, not entire movies or live playlists.
 // No shared response bodies, full-file buffering, prefetching or automatic retries.
 export function isMediaSegment(remote, method) {
-  return method === 'GET' && (/\.(?:ts|mts|m2ts|m4s|aac)(?:$)/i.test(remote.pathname) ||
-    /\/(?:media|segments?|chunks?)(?:\/|$)/i.test(remote.pathname));
+  if (method !== 'GET') return false;
+  if (/\.(?:ts|mts|m2ts|m4s|aac)$/i.test(remote.pathname)) return true;
+  // "chunks" is also the standard name for application JS bundles. Never
+  // put those imports/preloads in the body-lifetime media semaphore: their
+  // graph can otherwise wait for slots held by other pending imports.
+  // Extensionless media gateways remain supported, regardless of query names.
+  if (/\.[^/]+$/.test(remote.pathname)) return false;
+  return /\/(?:media|segments?|chunks?)(?:\/|$)/i.test(remote.pathname);
 }
 
 export class MediaScheduler {

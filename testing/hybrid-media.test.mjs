@@ -12,6 +12,17 @@ function transport() {
   return new HybridTransport('', 'https://bare.example/api/bare/', 'https://bare.example/api/wsbridge/', '', '', 'bare-first');
 }
 
+test('a full media queue cannot hold up Cinecat JavaScript imports', async () => {
+  const hybrid = transport();
+  hybrid.mediaScheduler.acquire = async () => { throw new Error('script entered media queue'); };
+  let calls = 0;
+  hybrid.bare.request = async () => { calls++; return { status: 200, headers: { 'content-type': 'application/javascript' }, body: new Uint8Array([1]) }; };
+  const urls = Array.from({ length: 20 }, (_, i) => new URL('https://beta.cinecat.eu/_app/immutable/chunks/bundle-' + i + '.js'));
+  const results = await Promise.all(urls.map(url => hybrid.request(url, 'GET', null, {}, null)));
+  assert.equal(calls, 20);
+  assert.ok(results.every(result => result.status === 200));
+});
+
 test('extensionless media avoids JSON cooldown fallback and holds a slot until consumed', async () => {
   const hybrid = transport();
   hybrid.mediaScheduler.limit = 1;

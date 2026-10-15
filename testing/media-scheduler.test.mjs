@@ -14,6 +14,24 @@ test('query-based extensionless media is recognized without rewriting signed que
   assert.equal(isMediaSegment(url, 'POST'), false);
 });
 
+test('Cinecat/Svelte application chunks never enter the media queue', () => {
+  for (const path of [
+    '/_app/immutable/chunks/Co3KyjLu.js',
+    '/_app/immutable/chunks/De8WpL0P.js',
+    '/_app/immutable/chunks/Id_adhrM.js',
+    '/_app/immutable/nodes/0.bXaQfgAy.js',
+    '/chunks/module.mjs', '/chunks/styles.css', '/segments/config.json',
+    '/media/player.js', '/chunks/player.js.map', '/chunks/runtime.wasm'
+  ]) {
+    const url = new URL(path + '?type=module', 'https://beta.cinecat.eu');
+    assert.equal(isMediaSegment(url, 'GET'), false, path);
+    if (!path.endsWith('.wasm')) assert.equal(requestLooksLikeMedia(url, {}, 'GET'), false, path);
+  }
+  for (const path of ['/chunks/video.m4s', '/segments/audio.aac', '/media', '/chunk/123']) {
+    assert.equal(isMediaSegment(new URL(path + '?url=signed', 'https://cdn.test'), 'GET'), true, path);
+  }
+});
+
 test('slot is held through streamed body completion, not just headers', async () => {
   const scheduler = new MediaScheduler({ limit: 1 });
   const release = await scheduler.acquire('origin');

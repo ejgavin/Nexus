@@ -4,8 +4,8 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v114';
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v114';
+import BareTransport from '../baremod/index.mjs?build=nexus-v115';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v115';
 const fetch = createEncryptedFetch((...args) => globalThis.fetch(...args));
 
 function toBase64(bytes) {
@@ -77,6 +77,10 @@ export function requestLooksLikeMedia(remote, headers, method = 'GET') {
   } catch (_) {}
   if (normalizedMethod !== 'GET' && normalizedMethod !== 'HEAD') return false;
   if (Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'range')) return true;
+  try {
+    const assetUrl = remote instanceof URL ? remote : new URL(String(remote || ''));
+    if (/\.(?:[cm]?js|css|json|map)$/i.test(assetUrl.pathname)) return false;
+  } catch (_) {}
   if (/(?:video|audio|image|font)\//i.test(headerValue(requestHeaders, 'accept'))) return true;
   if (/(?:application\/vnd\.apple\.mpegurl|application\/x-mpegurl|application\/dash\+xml|application\/ogg|application\/octet-stream|application\/wasm)/i.test(headerValue(requestHeaders, 'accept'))) return true;
   try {
