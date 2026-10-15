@@ -2,12 +2,12 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v110';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v110';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v110';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v110';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v110';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v110';
+import BareTransport from '../baremod/index.mjs?build=nexus-v111';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v111';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v111';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v111';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v111';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v111';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;

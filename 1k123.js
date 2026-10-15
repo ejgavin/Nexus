@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v110'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v111'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -393,6 +393,7 @@ function isAppShellRequest(request, url) {
       path === '/nexus-enhancements.js' || path === '/nexus-enhancements.css' ||
       path === '/nexus-font-obfuscation.js' || path === '/nexus-worker-handoff.js' ||
       path === '/nexus-access-gate.js' || path === '/access-denied.html' ||
+      path === '/cinecat-preferences.js' ||
       path === '/plusjakartasans-obf-mappings.json' ||
       path === '/plusjakartasans-obf-reverse-mappings.json' ||
       path === '/fonts/plusjakartasans-obf.woff' ||
