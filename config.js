@@ -122,9 +122,63 @@ function nexusCodecDecode(value) {
 self.__nexusLegacyCodecEncode = nexusLegacyCodecEncode;
 self.__nexusNx1CodecEncode = nexusNx1CodecEncode;
 self.__nexusCodecDecode = nexusCodecDecode;
+
+function nexusInstallProxyUserAgent(target) {
+  var userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
+  var brands = [
+    { brand: 'Google Chrome', version: '155' },
+    { brand: 'Chromium', version: '155' },
+    { brand: 'Not_A Brand', version: '99' },
+  ];
+  var fullVersionList = [
+    { brand: 'Google Chrome', version: '155.0.0.0' },
+    { brand: 'Chromium', version: '155.0.0.0' },
+    { brand: 'Not_A Brand', version: '99.0.0.0' },
+  ];
+  try {
+    var nav = target && target.navigator;
+    if (!nav) return false;
+    var highEntropy = {
+      architecture: 'x86', bitness: '64', brands: brands,
+      fullVersionList: fullVersionList, mobile: false, model: '',
+      platform: 'Windows', platformVersion: '10.0.0',
+      uaFullVersion: '155.0.0.0', wow64: false,
+    };
+    var userAgentData = {
+      brands: brands, mobile: false, platform: 'Windows',
+      getHighEntropyValues: function (hints) {
+        var result = { brands: brands, mobile: false, platform: 'Windows' };
+        if (Array.isArray(hints)) hints.forEach(function (hint) {
+          if (Object.prototype.hasOwnProperty.call(highEntropy, hint)) result[hint] = highEntropy[hint];
+        });
+        return Promise.resolve(result);
+      },
+      toJSON: function () { return { brands: brands, mobile: false, platform: 'Windows' }; },
+    };
+    function override(name, value) {
+      try {
+        Object.defineProperty(nav, name, { configurable: true, enumerable: true, get: function () { return value; } });
+        return true;
+      } catch (_) {
+        try {
+          Object.defineProperty(Object.getPrototypeOf(nav), name, { configurable: true, get: function () { return value; } });
+          return true;
+        } catch (_) { return false; }
+      }
+    }
+    var ok = override('userAgent', userAgent);
+    override('appVersion', userAgent.replace(/^Mozilla\//, ''));
+    override('platform', 'Win32');
+    override('vendor', 'Google Inc.');
+    override('userAgentData', userAgentData);
+    return ok;
+  } catch (_) { return false; }
+}
+
+self.__nexusInstallProxyUserAgent = nexusInstallProxyUserAgent;
 // Give each deployment an independent proxy-route registration. A streaming
 // worker left on /math/ cannot hold the next deployment's activation hostage.
-self.__nexusProxyPrefix = '/math/_nexus-v115/';
+self.__nexusProxyPrefix = '/math/_nexus-v116/';
 self.__scramjet$config = {
   prefix: self.__nexusProxyPrefix,
   codec: {
@@ -132,8 +186,8 @@ self.__scramjet$config = {
     decode: nexusCodecDecode,
   },
   files: {
-    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v115',
-    all:  '/q9vx/sj.all.js?build=nexus-v115',
+    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v116',
+    all:  '/q9vx/sj.all.js?build=nexus-v116',
     sync: '/q9vx/sj.sync.js',
   }
 };

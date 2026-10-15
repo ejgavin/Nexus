@@ -4,8 +4,9 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v115';
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v115';
+import BareTransport from '../baremod/index.mjs?build=nexus-v116';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v116';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v116';
 const fetch = createEncryptedFetch((...args) => globalThis.fetch(...args));
 
 function toBase64(bytes) {
@@ -379,7 +380,7 @@ export default class HttpBridgeTransport {
 
   async request(remote, method, body, headers, signal, requestOptions = {}) {
     const bytes = await toBytes(body);
-    const requestHeaders = headerObject(headers);
+    const requestHeaders = withNexusProxyUserAgent(headerObject(headers));
     // Keep byte ranges aligned with the representation returned by the
     // upstream. Fetch decodes compressed bodies, while a Range/Content-Range
     // pair refers to the encoded byte stream; asking for identity avoids
@@ -523,6 +524,7 @@ export default class HttpBridgeTransport {
   }
 
   connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
+    requestHeaders = withNexusProxyUserAgent(requestHeaders);
     const state = {
       id: `client-${Date.now().toString(36)}-${++bridgeSocketSequence}`,
       upstreamId: null,
@@ -640,7 +642,7 @@ export default class HttpBridgeTransport {
         const openResponse = await fetchWithTimeout(`${socketBase}/open`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: url.href, protocols }),
+          body: JSON.stringify({ url: url.href, protocols, headers: requestHeaders }),
         }, BRIDGE_OPEN_TIMEOUT_MS, 'HTTP bridge open');
         bridgeLog('WebSocket bridge lifecycle: open.response', { id: state.id, status: openResponse.status, ok: openResponse.ok, contentType: openResponse.headers.get('content-type') || '' });
         const opened = await openResponse.json();

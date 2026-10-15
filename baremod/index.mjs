@@ -1,8 +1,9 @@
 // The user likely has overwritten all networking functions after importing bare-client
 // It is our responsibility to make sure components of Bare-Client are using native networking functions
 // These exports are provided to plugins by @rollup/plugin-inject
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v115';
-import { resumableMedia } from './audio-resume.mjs?build=nexus-v115';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v116';
+import { resumableMedia } from './audio-resume.mjs?build=nexus-v116';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v116';
 const fetch = createEncryptedFetch(globalThis.fetch.bind(globalThis));
 let mediaDiagnosticChannel;
 const WebSocket = globalThis.WebSocket;
@@ -421,6 +422,7 @@ class ClientV3 extends Client {
         this.ready = true;
     }
     connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
+        requestHeaders = withNexusProxyUserAgent(requestHeaders);
         const ws = new WebSocket(this.ws);
         requestHeaders["Host"] = url.host;
         requestHeaders["Upgrade"] = "websocket";
@@ -478,9 +480,7 @@ class ClientV3 extends Client {
         // fragment that never completes. Ask the upstream for identity only
         // when the page actually sent a range request; normal documents keep
         // their usual compression behavior.
-        const requestHeaders = headers instanceof Headers
-            ? Object.fromEntries(headers.entries())
-            : { ...(headers || {}) };
+        const requestHeaders = withNexusProxyUserAgent(headers);
         const hasRange = Object.keys(requestHeaders)
             .some((name) => name.toLowerCase() === "range");
         // HLS/DASH playlists often contain short-lived signed segment URLs.

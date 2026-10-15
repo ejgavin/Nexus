@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v115'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v116'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1912,6 +1912,10 @@ function installHyperbeamRealmBootstrap(event) {
   if (event.responseBody.indexOf(marker) !== -1) return;
 
   var bootstrap = '<script ' + marker + '="1">(function(){try{var p=Object.prototype,k="$scramjet$setrealm",s=Symbol.for("scramjet realm pollutant");if(typeof p[k]!=="function"){Object.defineProperty(p,k,{value:function(r){try{Object.defineProperty(this,s,{value:r,writable:false,configurable:true,enumerable:false})}catch(_){ }return this},writable:true,configurable:true,enumerable:false})}}catch(_){}})();<\/script>';
+  if (typeof self.__nexusInstallProxyUserAgent === 'function') {
+    bootstrap += '<script data-nexus-proxy-user-agent="1">(' +
+      self.__nexusInstallProxyUserAgent.toString() + ')(globalThis);<\/script>';
+  }
   try {
     var upstream = String(event.rawResponse && event.rawResponse.finalURL || event.url || '');
     var parsed = new URL(upstream);

@@ -2,12 +2,13 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v115';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v115';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v115';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v115';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v115';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v115';
+import BareTransport from '../baremod/index.mjs?build=nexus-v116';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v116';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v116';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v116';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v116';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v116';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v116';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -267,9 +268,7 @@ export default class HybridTransport {
     // Bare-Mux normally supplies a plain object, but Scramjet integrations can
     // pass a Headers instance. Normalize once so Bare can JSON-encode the
     // destination headers and every fallback receives the same set.
-    const requestHeaders = headers instanceof Headers
-      ? Object.fromEntries(headers.entries())
-      : { ...(headers || {}) };
+    const requestHeaders = withNexusProxyUserAgent(headers);
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
     const verificationRequest = remote.hostname === 'jnn-pa.googleapis.com' ||
       remote.hostname === 'deviceintegritytokens-pa.googleapis.com' ||
@@ -441,6 +440,7 @@ export default class HybridTransport {
   }
 
   connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
+    requestHeaders = withNexusProxyUserAgent(requestHeaders);
     const socketId = `hybrid-ws-${++hybridSocketSequence}`;
     const websocketTransport = this.bridge.heartbeatStream ? 'Heartbeat binary stream → HTTP polling' : (this.pollOnly ? 'HTTP long polling' : (this.bridge.pollBase ? 'SSE → HTTP polling fallback' : (this.bridge.websocketBase !== this.bridge.base ? 'SSE bridge' : 'HTTP bridge')));
     hybridLog('websocket.route', {
