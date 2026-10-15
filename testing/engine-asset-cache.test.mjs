@@ -38,7 +38,7 @@ test('log modes and new builds are isolated; development URLs never get pinned',
   await scope.loadScramjetBundle({}, new URL(bundleUrl.replace('build=test', 'build=next')));
   await scope.loadScramjetBundle({}, new URL('https://nexus.test/q9vx/sj.all.js'));
   await scope.loadScramjetBundle({}, new URL('https://nexus.test/q9vx/sj.all.js'));
-  assert.equal(calls, 5);
+  assert.equal(calls, 4);
   assert.ok(scope.nexusEngineAssets.size <= 4);
 });
 

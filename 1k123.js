@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v112'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v113'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -445,9 +445,17 @@ function loadScramjetBundle(request, url) {
     return quietScramjetRetryWarnings(response, url);
   });
   var key = 'bundle:' + url.href;
-  if (request.cache === 'reload' || request.cache === 'no-store') nexusEngineAssets.delete(key);
+  var sourceUrl = new URL(url.href);
+  sourceUrl.searchParams.delete('scramjetlogs');
+  sourceUrl.searchParams.delete('nexusasset');
+  var sourceKey = 'rawbundle:' + sourceUrl.href;
+  if (request.cache === 'reload' || request.cache === 'no-store') {
+    nexusEngineAssets.delete(key);
+    nexusEngineAssets.delete(sourceKey);
+  }
   return cachedEngineAsset(key, function () {
-    return fetch(request).then(function (response) { return quietScramjetRetryWarnings(response, url); });
+    return cachedEngineAsset(sourceKey, function () { return fetch(request); })
+      .then(function (response) { return quietScramjetRetryWarnings(response, url); });
   });
 }
 

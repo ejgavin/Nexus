@@ -2,12 +2,13 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v112';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v112';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v112';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v112';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v112';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v112';
+import BareTransport from '../baremod/index.mjs?build=nexus-v113';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v113';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v113';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v113';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v113';
+import { ImmutableAssets, immutableAssetKey } from './immutable-assets.mjs?build=nexus-v113';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v113';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -139,6 +140,7 @@ export default class HybridTransport {
     this.bareOriginRetryAt = new Map();
     this.destinationDnsFailures = new Map();
     this.metadataRequests = new MetadataRequests();
+    this.immutableAssets = new ImmutableAssets();
     this.mediaScheduler = new MediaScheduler();
     this.activePageTransport = null;
     this.bridgeTimeoutMs = 5000;
@@ -232,7 +234,10 @@ export default class HybridTransport {
     });
   }
 
-  async request(remote, method, body, headers, signal, unshared = false, scheduled = false) {
+  async request(remote, method, body, headers, signal, unshared = false, scheduled = false, assetLoaded = false) {
+    const assetKey = !assetLoaded && immutableAssetKey(remote, method, body, headers);
+    if (assetKey) return this.immutableAssets.request(assetKey,
+      sharedSignal => this.request(remote, method, body, headers, sharedSignal, unshared, scheduled, true), signal);
     if (!scheduled && body == null && isMediaSegment(remote, method)) {
       const queuedAt = Date.now();
       const release = await this.mediaScheduler.acquire(remote.origin, signal);
