@@ -116,3 +116,29 @@ test('service-worker wrapper and relative-module repairs understand nx1 paths', 
   const repair = context.relativeApplicationTarget({ request: { referrer: wrapped } }, brokenModule);
   assert.equal(repair.target.href, 'https://example.com/app.js?type=module');
 });
+
+test('nested relative WASM paths unwrap against the proxied game page in both codecs', () => {
+  const worker = readFileSync(join(root, '1k123.js'), 'utf8');
+  const context = vm.createContext({
+    self: { ...scope, location: { origin: 'https://nexus.example' } },
+    _pref: '/math/_nexus-v116/',
+    URL,
+  });
+  const helpersStart = worker.indexOf('function decodeApplicationPath(');
+  const helpersEnd = worker.indexOf('var _hydrated = false;', helpersStart);
+  vm.runInContext(worker.slice(helpersStart, helpersEnd), context);
+  const unwrapStart = worker.indexOf('function unwrapAppUrl(');
+  const unwrapEnd = worker.indexOf('var _requestBodyStreamsTransfer', unwrapStart);
+  vm.runInContext(worker.slice(unwrapStart, unwrapEnd), context);
+
+  const gamePage = 'https://telatro.tomcat.sh/game/';
+  const alreadyProxiedWasm = 'https://nexus.example/math/_nexus-v116/love.wasm';
+  for (const encode of [legacyEncode, nx1Encode]) {
+    const nested = 'https://nexus.example/math/_nexus-v116/' + encode(alreadyProxiedWasm);
+    const requestPath = '/math/_nexus-v116/' + encode(nested);
+    assert.equal(
+      context.unwrapAppUrl(requestPath, gamePage),
+      'https://telatro.tomcat.sh/game/love.wasm',
+    );
+  }
+});

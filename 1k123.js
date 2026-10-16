@@ -954,7 +954,7 @@ async function applyConfigMessage(data) {
   NEXUS_VERBOSE_LOGS = !!(_engine.config && _engine.config.flags && _engine.config.flags.rewriterLogs);
 }
 
-function unwrapAppUrl(pathname) {
+function unwrapAppUrl(pathname, relativeBaseUrl) {
   // Detects recursively re-encoded application URLs, e.g.:
   //   /math/http%3A%2F%2Flocalhost%3A3000%2Fmath%2Fhttps%253A%252F%252Fgithub.com...
   // This happens if the engine ever resolves a relative URL against the
@@ -985,6 +985,18 @@ function unwrapAppUrl(pathname) {
     } else {
       break;
     }
+  }
+  // Some Emscripten/Love2D loaders request a bare asset name (for example,
+  // `love.wasm`). If Scramjet wraps the already-proxied path, the nested
+  // decode ends at that relative name. Resolve it against the real proxied
+  // page/script URL rather than re-encoding the filename as another proxy
+  // destination. Only use a decoded HTTP(S) page as the base, and never turn
+  // a protocol-relative URL into a different origin here.
+  if (current !== decoded && relativeBaseUrl && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(current)) {
+    try {
+      var relativeBase = new URL(relativeBaseUrl);
+      if (/^https?:$/.test(relativeBase.protocol)) current = new URL(current, relativeBase.href).href;
+    } catch (_) {}
   }
   return current !== decoded ? current : null;
 }
@@ -1401,12 +1413,21 @@ async function handleRequest(event) {
   // _engine.route()/_engine.fetch() calls used below — same interface,
   // same behavior, just a corrected URL.
   if (url.pathname.indexOf(_pref) === 0) {
-    var realUrl = unwrapAppUrl(url.pathname);
+    var unwrapBase = decodedApplicationTarget(event.request && event.request.referrer);
+    if (!unwrapBase) {
+      try {
+        var sourceClientId = event.clientId || event.resultingClientId;
+        var sourceClient = sourceClientId ? await self.clients.get(sourceClientId) : null;
+        unwrapBase = decodedApplicationTarget(sourceClient && sourceClient.url);
+      } catch (_) {}
+    }
+    var realUrl = unwrapAppUrl(url.pathname, unwrapBase && unwrapBase.href);
     if (realUrl) {
       var fixedUrl = encodeApplicationUrl(realUrl, url.href);
       L.warn('recursively-wrapped application URL detected, unwrapping', {
         from: url.pathname,
         to: fixedUrl,
+        base: unwrapBase ? unwrapBase.href : null,
         method: event.request.method,
         hasBody: !!event.request.body,
         bodyType: event.request.body?.constructor?.name || null
