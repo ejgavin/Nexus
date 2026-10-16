@@ -61,7 +61,7 @@
 .nexus-tab-search-wrap{height:38px;display:flex;align-items:center;gap:9px;padding:0 11px;border:1px solid rgba(90,150,255,.18);border-radius:9px;background:#0d1930;margin-bottom:14px}
 .nexus-tab-search-wrap:focus-within{border-color:rgba(96,165,250,.54);box-shadow:0 0 0 3px rgba(59,126,246,.09)}
 .nexus-tab-search-wrap svg{width:15px;height:15px;fill:none;stroke:#5f789f;stroke-width:1.8;stroke-linecap:round}
-.nexus-tab-search-wrap input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#dbeafe;font:500 12px/1.2 inherit}
+.nexus-tab-search-wrap input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#dbeafe;font:inherit;font-size:12px;font-weight:500;line-height:1.2}
 .nexus-tab-search-wrap input::placeholder{color:#526b91}
 #nexus-tab-manager-list{flex:1;min-height:0;overflow:auto;padding-right:4px;scrollbar-color:#233b63 transparent;scrollbar-width:thin}
 .nexus-tab-manager-group{margin-bottom:14px}
