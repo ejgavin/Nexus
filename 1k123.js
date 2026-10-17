@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v120'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v121'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1347,6 +1347,31 @@ function proxiedIframeReferrer(request) {
   } catch (_) { return ''; }
 }
 
+function routeApplicationRequest(event, url) {
+  var applicationRequest = url.origin === self.location.origin && url.pathname.indexOf(_pref) === 0;
+  if (applicationRequest && configReady(_engine.config) && _engine.config.prefix !== _pref) {
+    var previousPrefix = _engine.config.prefix;
+    // loadConfig() gives Scramjet's internal configuration and this.config
+    // the SAME object. Mutate that object rather than replacing it, so URL
+    // decoding, rewriting and route() all see the repaired prefix. Keep the
+    // repair local to this worker: old tabs may still use another build's
+    // route while sharing the same IndexedDB configuration record.
+    _engine.config.prefix = _pref;
+    postWorkspaceEvent({
+      type: 'nexus-diagnostic', source: 'Service worker', event: 'proxy-prefix-recovered', level: 'warn',
+      details: { previousPrefix: previousPrefix, prefix: _pref, worker: self.location.href,
+        scope: self.registration.scope },
+    }, event.clientId || event.resultingClientId);
+  }
+  var routed = _engine.route(event);
+  if (applicationRequest && !routed) {
+    // A proxy URL is never a static application asset. Fetching it from the
+    // hosting service disguises an engine routing failure as a site's 404.
+    throw new Error('Application engine rejected the current proxy route');
+  }
+  return routed;
+}
+
 async function handleRequest(event) {
   var url;
   try {
@@ -1532,7 +1557,7 @@ async function handleRequest(event) {
   }
 
   try {
-    if (_engine.route(event)) {
+    if (routeApplicationRequest(event, url)) {
       var referrer = proxiedIframeReferrer(event.request);
       var targetUrl = '';
       if (referrer && event.request.method === 'GET') {
@@ -1540,7 +1565,14 @@ async function handleRequest(event) {
         if (targetUrl) pendingIframeReferrers.set(targetUrl, referrer);
       }
       try {
-        return repairReconstructedResponse(await _engine.fetch(event));
+        var upstreamResponse = await _engine.fetch(event);
+        if (upstreamResponse.status >= 400) postWorkspaceEvent({
+          type: 'nexus-diagnostic', source: 'Service worker', event: 'proxy-engine-http-error', level: 'error',
+          details: { url: event.request.url, status: upstreamResponse.status, routeMatched: true,
+            worker: self.location.href, scope: self.registration.scope, prefix: _engine.config.prefix,
+            server: upstreamResponse.headers.get('server'), contentType: upstreamResponse.headers.get('content-type') },
+        }, event.clientId || event.resultingClientId);
+        return repairReconstructedResponse(upstreamResponse);
       } finally {
         if (targetUrl) pendingIframeReferrers.delete(targetUrl);
       }
@@ -1697,7 +1729,11 @@ self.addEventListener('fetch', function (event) {
     if (tracked) postWorkspaceEvent({
       type: 'nexus-diagnostic', source: 'Service worker', event: 'request-complete',
       level: response.status >= 400 ? 'error' : 'info',
-      details: { url: trackedUrl, method: event.request.method, status: response.status, latency: Date.now() - startedAt },
+      details: { url: trackedUrl, method: event.request.method, status: response.status, latency: Date.now() - startedAt,
+        worker: self.location.href, scope: self.registration.scope, prefix: _pref,
+        enginePrefix: _engine && _engine.config ? _engine.config.prefix : null,
+        responseUrl: response.url || null, contentType: response.headers.get('content-type'),
+        server: response.status >= 400 ? response.headers.get('server') : null },
     }, event.clientId || event.resultingClientId);
     return repairReconstructedResponse(response);
   }).catch(function (error) {

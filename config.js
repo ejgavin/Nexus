@@ -178,7 +178,7 @@ function nexusInstallProxyUserAgent(target) {
 self.__nexusInstallProxyUserAgent = nexusInstallProxyUserAgent;
 // Give each deployment an independent proxy-route registration. A streaming
 // worker left on /math/ cannot hold the next deployment's activation hostage.
-self.__nexusProxyPrefix = '/math/_nexus-v120/';
+self.__nexusProxyPrefix = '/math/_nexus-v121/';
 self.__scramjet$config = {
   prefix: self.__nexusProxyPrefix,
   codec: {
@@ -186,8 +186,8 @@ self.__scramjet$config = {
     decode: nexusCodecDecode,
   },
   files: {
-    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v120',
-    all:  '/q9vx/sj.all.js?build=nexus-v120',
+    wasm: '/q9vx/sj.wasm.wasm?build=nexus-v121',
+    all:  '/q9vx/sj.all.js?build=nexus-v121',
     sync: '/q9vx/sj.sync.js',
   }
 };
