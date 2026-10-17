@@ -12,6 +12,20 @@ function transport() {
   return new HybridTransport('', 'https://bare.example/api/bare/', 'https://bare.example/api/wsbridge/', '', '', 'bare-first');
 }
 
+test('script fallback survives the former five-second cutoff', async () => {
+  const hybrid = transport();
+  assert.equal(hybrid.bridgeTimeoutMs, 30000);
+  hybrid.bare.request = async () => { throw new Error('Bare unavailable'); };
+  hybrid.bridge.request = async (remote, method, body, headers, signal) => {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 5100);
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+    });
+    return { status: 200, headers: { 'content-type': 'application/javascript' }, body: null };
+  };
+  assert.equal((await hybrid.request(new URL('https://site.example/chunk.js'), 'GET', null, {}, null)).status, 200);
+});
+
 test('a full media queue cannot hold up Cinecat JavaScript imports', async () => {
   const hybrid = transport();
   hybrid.mediaScheduler.acquire = async () => { throw new Error('script entered media queue'); };

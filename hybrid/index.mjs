@@ -2,13 +2,13 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v125';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v125';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v125';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v125';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v125';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v125';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v125';
+import BareTransport from '../baremod/index.mjs?build=nexus-v126';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v126';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v126';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v126';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v126';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v126';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v126';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -142,7 +142,10 @@ export default class HybridTransport {
     this.metadataRequests = new MetadataRequests();
     this.mediaScheduler = new MediaScheduler();
     this.activePageTransport = null;
-    this.bridgeTimeoutMs = 5000;
+    // This fallback buffers ordinary replies, including JavaScript modules.
+    // Five seconds can expire during an upstream cold start or asset burst,
+    // turning otherwise valid imports into permanent page-load failures.
+    this.bridgeTimeoutMs = 30000;
     // The JSON fallback buffers the complete file before returning. Its
     // deadline must not be the short page/API setup timeout.
     this.mediaBridgeTimeoutMs = 60000;
