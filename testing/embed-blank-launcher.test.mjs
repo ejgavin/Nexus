@@ -4,7 +4,21 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
-const source = html.slice(html.indexOf('  function launchCurrentEmbedInBlank('), html.indexOf("  document.getElementById('embed-blank-launch').addEventListener"));
+const source = html.slice(html.indexOf('  function launchCurrentEmbedInBlank('), html.indexOf('  function isAlreadyBlankCloaked('));
+
+test('cloak button hides only inside an accessible about:blank ancestor', () => {
+  const helper = html.slice(html.indexOf('  function isAlreadyBlankCloaked('), html.indexOf('  var cloakButton ='));
+  const context = vm.createContext({});
+  vm.runInContext(helper, context);
+  const top = { location: { href: 'about:blank' } }; top.parent = top;
+  const child = { parent: top };
+  assert.equal(context.isAlreadyBlankCloaked(child), true);
+  top.location.href = 'https://example.com/';
+  assert.equal(context.isAlreadyBlankCloaked(child), false);
+  assert.equal(context.isAlreadyBlankCloaked(top), false);
+  const inaccessible = { parent: { get location() { throw new Error('cross origin'); } } };
+  assert.equal(context.isAlreadyBlankCloaked(inaccessible), false);
+});
 function setup({ blocked = false, allowed = true, current = 'https://example.com/current?q=hello#section' } = {}) {
   const children = [], messages = [], calls = [];
   const doc = { title: '', documentElement: { style: {} }, body: { style: {}, appendChild: e => children.push(e) },
