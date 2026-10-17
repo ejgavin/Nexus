@@ -4223,6 +4223,46 @@
   }
 
   // ── navigation ─────────────────────────────────────────────────────────────
+  var cinecatRenderCleanup = null;
+  function dismissRenderedPageLoader(frameWindow, targetUrl) {
+    var isCinecat = false;
+    try { isCinecat = /(^|\.)cinecat\.eu$/i.test(new URL(targetUrl).hostname); } catch (_) {}
+    if (!isCinecat) { setStatus(''); return; }
+    if (cinecatRenderCleanup) return;
+    var timer, stopped = false, stableSince = 0;
+    function cleanup() { stopped = true; clearTimeout(timer); cinecatRenderCleanup = null; }
+    cinecatRenderCleanup = cleanup;
+    function check() {
+      if (stopped) return;
+      var rendered = false;
+      try {
+        var doc = frameWindow.document;
+        // A loaded HTML shell is not a hydrated app. Require visible site
+        // content/controls, not just a spinner or a background container.
+        var elements = doc.querySelectorAll('main, nav, h1, h2, button, a[href], video, [role="alert"]');
+        for (var i = 0; i < elements.length; i++) {
+          var el = elements[i], rect = el.getBoundingClientRect();
+          if (rect.width < 2 || rect.height < 2) continue;
+          var style = frameWindow.getComputedStyle(el);
+          if (style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
+          var text = (el.innerText || '').trim();
+          if (/^(loading|preparing|please wait)[\s.…!]*$/i.test(text)) continue;
+          if (el.tagName === 'VIDEO' ? el.readyState >= 1 : text.length >= 2) { rendered = true; break; }
+        }
+      } catch (_) {}
+      if (!rendered) stableSince = 0;
+      else if (!stableSince) stableSince = Date.now();
+      if (stableSince && Date.now() - stableSince >= 600) {
+        cleanup();
+        window.__nexusDiagnostic('cinecat-content-rendered', { url: targetUrl }, 'success');
+        setStatus('');
+        return;
+      }
+      timer = setTimeout(check, 150);
+    }
+    check();
+  }
+
   function observeProxiedDocumentReady(frameWindow, callback, targetUrl) {
     var waitForFullLoad = false;
     try { waitForFullLoad = /(^|\.)cinecat\.eu$/i.test(new URL(targetUrl).hostname); } catch (_) {}
@@ -4263,6 +4303,7 @@
   }
 
   async function loadUrl(url) {
+    if (cinecatRenderCleanup) cinecatRenderCleanup();
     if (frameLoadWatchdog) clearTimeout(frameLoadWatchdog);
     frameLoadWatchdog = 0;
     if (frameReadinessCleanup) { frameReadinessCleanup(); frameReadinessCleanup = null; }
@@ -4450,7 +4491,7 @@
           // Some sites render once their DOM is interactive while a script,
           // media request, or long-lived connection keeps iframe load pending.
           // DOM readiness is enough to stop showing Nexus's startup overlay.
-          setStatus('');
+          dismissRenderedPageLoader(contextWindow, realUrl);
         }, url);
       }
       try {
@@ -4515,7 +4556,7 @@
           frameUrl: frameHref,
         }, 'success');
         window.__nexusDiagnostic('navigation-complete', { url: realUrl, title: title || '' }, 'success');
-        setStatus('');
+        dismissRenderedPageLoader(thisFrame.frame.contentWindow, realUrl);
 
         var titleEl = thisFrame.frame.contentDocument.querySelector('title');
         var mo = null;
