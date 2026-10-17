@@ -1573,8 +1573,18 @@
       }
       return null;
     })();
+    var documentReady = latestEvent('navigation-document-ready');
     var frameLoaded = latestEvent('navigation-frame-loaded');
     var navigationStall = latestEvent('navigation-stalled');
+    var navigationStartedAt = navigationStart ? navigationStart.at : 0;
+    function belongsToCurrentNavigation(event) {
+      return !!event && (!navigationStartedAt || event.at >= navigationStartedAt);
+    }
+    if (!belongsToCurrentNavigation(documentReady)) documentReady = null;
+    if (!belongsToCurrentNavigation(frameLoaded)) frameLoaded = null;
+    if (!belongsToCurrentNavigation(navigationStall)) navigationStall = null;
+    var frameReadyOrLoaded = [documentReady, frameLoaded].filter(Boolean).sort(function (a, b) { return b.at - a.at; })[0] || null;
+    var latestNavigationOutcome = [documentReady, frameLoaded, navigationStall].filter(Boolean).sort(function (a, b) { return b.at - a.at; })[0] || null;
     var lastEvent = events.length ? events[0] : null;
     var now = Date.now();
     var report = {
@@ -1589,15 +1599,19 @@
         navigationStartedAt: navigationStart ? navigationStart.at : 0,
         navigationAgeMs: navigationStart ? Math.max(0, now - navigationStart.at) : null,
         navigationStalledAt: navigationStall ? navigationStall.at : 0,
+        frameDocumentReadyAt: documentReady ? documentReady.at : 0,
         frameCreatedAt: frameCreated ? frameCreated.at : 0,
         frameLoadedAt: frameLoaded ? frameLoaded.at : 0,
         frame: {
           requestedUrl: frameCreated && frameCreated.details ? frameCreated.details.url || '' : '',
-          frameUrl: frameLoaded && frameLoaded.details ? frameLoaded.details.frameUrl || '' : (navigationStall && navigationStall.details ? navigationStall.details.frameUrl || '' : ''),
-          readyState: frameLoaded && frameLoaded.details ? frameLoaded.details.readyState || '' : (navigationStall && navigationStall.details ? navigationStall.details.readyState || '' : ''),
-          elapsedMs: frameLoaded && frameLoaded.details ? frameLoaded.details.elapsedMs : (navigationStall && navigationStall.details ? navigationStall.details.elapsedMs : null),
+          frameUrl: frameReadyOrLoaded && frameReadyOrLoaded.details ? frameReadyOrLoaded.details.frameUrl || '' : (navigationStall && navigationStall.details ? navigationStall.details.frameUrl || '' : ''),
+          readyState: frameReadyOrLoaded && frameReadyOrLoaded.details ? frameReadyOrLoaded.details.readyState || '' : (navigationStall && navigationStall.details ? navigationStall.details.readyState || '' : ''),
+          elapsedMs: frameReadyOrLoaded && frameReadyOrLoaded.details ? frameReadyOrLoaded.details.elapsedMs : (navigationStall && navigationStall.details ? navigationStall.details.elapsedMs : null),
         },
-        status: navigationStall && navigationStall.details ? navigationStall.details.status || 'Still loading' : (latestPhase && latestPhase.details && latestPhase.details.phase ? latestPhase.details.phase : '—'),
+        status: latestNavigationOutcome && latestNavigationOutcome.event === 'navigation-stalled'
+          ? (latestNavigationOutcome.details && latestNavigationOutcome.details.status || 'Still loading')
+          : latestNavigationOutcome ? (latestNavigationOutcome.event === 'navigation-document-ready' ? 'Document ready' : 'Loaded')
+            : (latestPhase && latestPhase.details && latestPhase.details.phase ? latestPhase.details.phase : '—'),
         lastEvent: lastEvent ? lastEvent.event : '—',
         lastEventAt: lastEvent ? lastEvent.at : 0,
       },

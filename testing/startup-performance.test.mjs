@@ -6,6 +6,7 @@ import Hybrid from '../hybrid/index.mjs';
 const source = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
 const ackHelper = source.slice(source.indexOf('  function waitForConfigAck('), source.indexOf('  function waitForServiceWorkerActive('));
 const sender = source.slice(source.indexOf('  async function sendConfigAndWait('), source.indexOf('  async function ensureReady('));
+const readinessHelper = source.slice(source.indexOf('  function observeProxiedDocumentReady('), source.indexOf('  async function loadUrl('));
 
 function startup(engineInit) {
   const listeners = new Set(), timers = new Set();
@@ -57,6 +58,61 @@ test('page loading overlay is not cleared before the proxied frame loads and sta
   assert.doesNotMatch(source, /setTimeout\(function \(\) \{ setStatus\(''\); \}, 600\)/);
   assert.match(source, /navigation-stalled/);
   assert.match(source, /phase: 'proxied-frame-load'/);
+  assert.match(source, /navigation-document-ready/);
+  assert.match(source, /observeProxiedDocumentReady\(contextWindow/);
+});
+
+test('proxied document readiness clears the startup overlay without waiting for all subresources', () => {
+  const context = vm.createContext({});
+  vm.runInContext(readinessHelper + '\nthis.observeReady = observeProxiedDocumentReady;', context);
+  function target() {
+    const listeners = new Map();
+    return {
+      listeners,
+      addEventListener(type, callback) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(callback);
+      },
+      removeEventListener(type, callback) { listeners.get(type)?.delete(callback); },
+      emit(type) { for (const callback of [...(listeners.get(type) || [])]) callback({ type }); },
+    };
+  }
+  const doc = target();
+  doc.readyState = 'loading';
+  const frameWindow = target();
+  frameWindow.document = doc;
+  const signals = [];
+  context.observeReady(frameWindow, (signal, state) => signals.push([signal, state]));
+  assert.equal(signals.length, 0);
+  doc.readyState = 'interactive';
+  doc.emit('readystatechange');
+  assert.deepEqual(signals, [['readystatechange', 'interactive']]);
+  assert.equal(doc.listeners.get('DOMContentLoaded').size, 0);
+  assert.equal(doc.listeners.get('readystatechange').size, 0);
+  assert.equal(frameWindow.listeners.get('load').size, 0);
+  doc.readyState = 'complete';
+  frameWindow.emit('load');
+  assert.equal(signals.length, 1);
+});
+
+test('already-interactive proxied documents are recognized immediately', () => {
+  const context = vm.createContext({});
+  vm.runInContext(readinessHelper + '\nthis.observeReady = observeProxiedDocumentReady;', context);
+  const listeners = new Map();
+  const doc = {
+    readyState: 'interactive',
+    addEventListener(type, callback) { listeners.set(type, callback); },
+    removeEventListener(type) { listeners.delete(type); },
+  };
+  const frameWindow = {
+    document: doc,
+    addEventListener(type, callback) { listeners.set('window:' + type, callback); },
+    removeEventListener(type) { listeners.delete('window:' + type); },
+  };
+  let result;
+  context.observeReady(frameWindow, (signal, state) => { result = [signal, state]; });
+  assert.deepEqual(result, ['already-ready', 'interactive']);
+  assert.equal(listeners.size, 0);
 });
 
 test('default Bare-first startup never initializes Wisp and concurrent init is single-flight', async () => {
