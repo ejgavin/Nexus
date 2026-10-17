@@ -6,9 +6,9 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <script src="/cinecat-preferences.js?build=nexus-v123&nexusasset=1"></script>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v123"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v123"/>
+  <script src="/cinecat-preferences.js?build=nexus-v124&nexusasset=1"></script>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v124"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v124"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -16,7 +16,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v123';
+    window.__nexusSwBuild = 'nexus-v124';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -25,6 +25,15 @@
     body,html{margin:0;padding:0;width:100vw;height:100vh;overflow:hidden;background:#020810}
     #container{width:100%;height:100%}
     #container iframe{width:100%;height:100%;border:none;background:#fff}
+    #embed-blank-launch{position:fixed;top:10px;left:10px;z-index:8;width:28px;height:28px;display:grid;place-items:center;
+      padding:0;border:1px solid #ffffff26;border-radius:8px;background:#101722cc;color:#c4cfdf;
+      box-shadow:0 2px 10px #0003;cursor:pointer;opacity:.65;transition:opacity .15s,background .15s}
+    #embed-blank-launch:hover,#embed-blank-launch:focus-visible{opacity:1;background:#202c3c}
+    #embed-blank-launch:focus-visible{outline:2px solid #93baff;outline-offset:3px}
+    #embed-blank-launch:disabled{opacity:.3;cursor:default}
+    #embed-blank-feedback{position:fixed;top:45px;left:10px;z-index:8;max-width:min(290px,80vw);margin:0;
+      padding:8px 11px;border-radius:8px;background:#101722ed;color:#dce6f5;font:12px/1.5 system-ui,sans-serif;pointer-events:none}
+    #embed-blank-feedback:empty{display:none}
     #status{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;overflow:hidden;
       z-index:2;background:radial-gradient(ellipse at 50% 53%,#29150f 0%,#100d16 38%,#060810 75%);
       transition:opacity .3s,visibility 0s}
@@ -229,12 +238,16 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v123"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v123"></script>
-  <script src="/config.js?build=nexus-v123&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v123&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v124"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v124"></script>
+  <script src="/config.js?build=nexus-v124&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v124&nexusasset=1"></script>
 </head>
 <body>
+<button id="embed-blank-launch" type="button" title="Open in about:blank" aria-label="Open current page in about:blank" disabled>
+  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"></rect><path d="M3 8h14"></path></svg>
+</button>
+<p id="embed-blank-feedback" role="status" aria-live="polite"></p>
 <div id="status" role="status" aria-live="polite" aria-atomic="true">
   <div class="pumpkin-loading">
     <div class="pumpkin-scene" aria-hidden="true">
@@ -2593,8 +2606,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v123',
-      all:  '/q9vx/sj.all.js?build=nexus-v123&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v124',
+      all:  '/q9vx/sj.all.js?build=nexus-v124&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2625,7 +2638,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v123';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v124';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2746,10 +2759,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v123';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v124';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v123';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v124';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -3360,6 +3373,8 @@
 
     window.__nexusActivePageUrl = realUrl;
     lastAllowedUrl = realUrl;
+    var blankLauncher = document.getElementById('embed-blank-launch');
+    if (blankLauncher) blankLauncher.disabled = false;
     var reportedTitle = title || '';
     var favicon = pageFaviconUrl(realUrl);
     if (lastReportedNav.url === realUrl && lastReportedNav.title === reportedTitle && lastReportedNav.favicon === favicon) return;
@@ -3850,7 +3865,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v123', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v124', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -3885,7 +3900,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v123',
+        script: '/1k123.js?build=nexus-v124',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3919,7 +3934,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v123&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v124&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -4038,7 +4053,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v123',
+        script: '/1k123.js?build=nexus-v124',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -4060,7 +4075,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v123',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v124',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
@@ -4567,6 +4582,67 @@
     }
   });
 
+  var embedBlankFeedbackTimer = 0;
+  function showEmbedBlankFeedback(message) {
+    var notice = document.getElementById('embed-blank-feedback');
+    if (!notice) return;
+    clearTimeout(embedBlankFeedbackTimer);
+    notice.textContent = message;
+    if (message) embedBlankFeedbackTimer = setTimeout(function () { notice.textContent = ''; }, 5000);
+  }
+
+  function launchCurrentEmbedInBlank(event) {
+    if (!event || !event.isTrusted) return;
+    var target = lastAllowedUrl;
+    try { if (frame && frame.url) target = frame.url.href || String(frame.url); } catch (_) {}
+    try {
+      target = new URL(target);
+      if (!/^https?:$/.test(target.protocol) || !isUrlAllowed(target.href)) throw new Error('No current page');
+    } catch (_) {
+      showEmbedBlankFeedback('Open a page first.');
+      return;
+    }
+    // Open synchronously in the trusted button click, as gmes/cloak.js does.
+    // A postMessage or awaited operation here would lose popup permission.
+    var popup;
+    try { popup = window.open('about:blank', '_blank'); } catch (_) {}
+    if (!popup || popup.closed) {
+      showEmbedBlankFeedback('Allow popups for this site, then try again.');
+      return;
+    }
+    try {
+      var embedUrl = new URL(location.href);
+      embedUrl.pathname = '/embed.html';
+      // Preserve transport/restriction options, but use the live page URL,
+      // including SPA navigation, rather than the embed's original hash.
+      embedUrl.hash = 'b64.' + btoa(Array.from(new TextEncoder().encode(target.href), function (byte) {
+        return String.fromCharCode(byte);
+      }).join(''));
+      var doc = popup.document;
+      doc.title = document.title || 'IXL';
+      doc.documentElement.style.cssText = 'width:100%;height:100%;overflow:hidden';
+      doc.body.style.cssText = 'margin:0;width:100%;height:100%;overflow:hidden;background:#020810';
+      var originalIcon = document.querySelector('link[rel="icon"]');
+      if (originalIcon) {
+        var icon = doc.createElement('link');
+        icon.rel = 'icon'; icon.href = originalIcon.href; doc.head.appendChild(icon);
+      }
+      var browser = doc.createElement('iframe');
+      browser.title = 'Nexus browser';
+      browser.src = embedUrl.href;
+      browser.allow = 'fullscreen *; autoplay *; gamepad *';
+      browser.allowFullscreen = true;
+      browser.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;margin:0';
+      doc.body.appendChild(browser);
+      try { popup.opener = null; } catch (_) {}
+      showEmbedBlankFeedback('');
+    } catch (_) {
+      try { popup.close(); } catch (__) {}
+      showEmbedBlankFeedback('Could not open this page. Please try again.');
+    }
+  }
+
+  document.getElementById('embed-blank-launch').addEventListener('click', launchCurrentEmbedInBlank);
   window.addEventListener('hashchange', loadFromHash);
   window.addEventListener('load', loadFromHash);
 })();
