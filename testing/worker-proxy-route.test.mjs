@@ -76,3 +76,21 @@ test('an unexpected engine route rejection cannot fall through to static hosting
   assert.equal((await s.context.handleRequest(s.event)).status, 502);
   assert.deepEqual(s.counts(), { nativeRequests: 0, proxyRequests: 0 });
 });
+
+test('first iframe navigation never waits for the client its response will create', async () => {
+  const s = setup('/math/_current/');
+  s.event.clientId = '';
+  s.event.resultingClientId = 'future-frame';
+  let lookups = 0;
+  s.context.self.clients = { get() { lookups++; return new Promise(() => {}); } };
+  let timer;
+  try {
+    const response = await Promise.race([
+      s.context.handleRequest(s.event),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('iframe navigation deadlocked waiting for future WindowClient')), 500); }),
+    ]);
+    assert.equal(response.status, 200);
+    assert.equal(lookups, 0);
+    assert.deepEqual(s.counts(), { nativeRequests: 0, proxyRequests: 1 });
+  } finally { clearTimeout(timer); }
+});

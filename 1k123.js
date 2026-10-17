@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v121'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v122'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1450,7 +1450,10 @@ async function handleRequest(event) {
     // open proxy client can route YouTube resources to another site's origin.
     if (!realPageUrl) {
       try {
-        var sourceId = event.clientId || event.resultingClientId;
+        // resultingClientId belongs to the document this response will
+        // create. Looking it up before responding can wait for that same
+        // navigation to finish and deadlock a first iframe load.
+        var sourceId = event.clientId;
         if (sourceId) {
           var sourceClient = await self.clients.get(sourceId);
           if (sourceClient) realPageUrl = decodeIfPrefixed(sourceClient.url);
@@ -1494,16 +1497,21 @@ async function handleRequest(event) {
   // _engine.route()/_engine.fetch() calls used below — same interface,
   // same behavior, just a corrected URL.
   if (url.pathname.indexOf(_pref) === 0) {
-    var unwrapBase = decodedApplicationTarget(event.request && event.request.referrer);
-    if (!unwrapBase) {
-      try {
-        var sourceClientId = event.clientId || event.resultingClientId;
-        var sourceClient = sourceClientId ? await self.clients.get(sourceClientId) : null;
-        unwrapBase = decodedApplicationTarget(sourceClient && sourceClient.url);
-      } catch (_) {}
-    }
-    var realUrl = unwrapAppUrl(url.pathname, unwrapBase && unwrapBase.href);
+    var unwrapBase = null;
+    var realUrl = unwrapAppUrl(url.pathname);
     if (realUrl) {
+      // Ordinary encoded destinations need no client lookup. Only a nested
+      // relative resource needs the initiating document's URL as its base.
+      if (!/^[a-z][a-z\d+.-]*:/i.test(realUrl)) {
+        unwrapBase = decodedApplicationTarget(event.request && event.request.referrer);
+        if (!unwrapBase && event.clientId) {
+          try {
+            var sourceClient = await self.clients.get(event.clientId);
+            unwrapBase = decodedApplicationTarget(sourceClient && sourceClient.url);
+          } catch (_) {}
+        }
+        realUrl = unwrapAppUrl(url.pathname, unwrapBase && unwrapBase.href);
+      }
       var fixedUrl = encodeApplicationUrl(realUrl, url.href);
       L.warn('recursively-wrapped application URL detected, unwrapping', {
         from: url.pathname,
