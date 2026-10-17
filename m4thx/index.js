@@ -142,11 +142,12 @@
   function currentNexusMuxPath(fallback) {
     try { return a['bare-mux-path'] || fallback; } catch (_) { return fallback; }
   }
-  function nextNexusMuxPath(path) {
+  function nextNexusMuxPath(path, recoveryId) {
     const original = path || '/m4thx/worker.js';
     try {
       const url = new URL(original, globalThis.location?.href || 'http://localhost/');
-      url.searchParams.set('muxRecovery', `${Date.now()}-${++nexusMuxRecoverySequence}`);
+      if (globalThis.__nexusSwBuild) url.searchParams.set('build', globalThis.__nexusSwBuild);
+      url.searchParams.set('muxRecovery', recoveryId ? String(recoveryId).slice(0, 120) : `${Date.now()}-${++nexusMuxRecoverySequence}`);
       return url.origin === globalThis.location?.origin ? url.pathname + url.search : url.href;
     } catch (_) {
       return original + (original.includes('?') ? '&' : '?') + 'muxRecovery=' + Date.now() + '-' + (++nexusMuxRecoverySequence);
@@ -202,6 +203,15 @@
     return (
       t &&
         o.addEventListener('message', async (t) => {
+          if ('nexus-mux-recover' === t.data.type && t.data.port) {
+            const recoveryPath = nextNexusMuxPath(currentNexusMuxPath(e), t.data.recoveryId || t.data.requestId);
+            nexusMuxLog('service worker requested a fresh SharedWorker port', { attempt: t.data.attempt || 0 });
+            try { a['bare-mux-path'] = recoveryPath; } catch (_) {}
+            const worker = createNexusMuxWorker(recoveryPath);
+            try { worker.port.start(); } catch (_) {}
+            s.call(t.data.port, worker.port, [worker.port]);
+            return;
+          }
           if ('getPort' === t.data.type && t.data.port) {
             nexusMuxLog('service worker requested a SharedWorker port');
             // Return the port immediately. The page's setTransport() call
@@ -210,8 +220,21 @@
             // setTransport waits for the port while the port responder waits
             // for setTransport. The service worker can receive the transport
             // configuration immediately after this handoff.
-            const worker = createNexusMuxWorker(currentNexusMuxPath(e));
+            let worker = createNexusMuxWorker(currentNexusMuxPath(e));
             try { worker.port.start(); } catch (_) {}
+            try {
+              await i(worker.port);
+            } catch (_) {
+              const recoveryPath = nextNexusMuxPath(currentNexusMuxPath(e), t.data.requestId);
+              nexusMuxLog('stale SharedWorker detected during port handoff; rotating it', recoveryPath);
+              try { a['bare-mux-path'] = recoveryPath; } catch (_) {}
+              worker = createNexusMuxWorker(recoveryPath);
+              try { worker.port.start(); } catch (_) {}
+              try { await i(worker.port); } catch (recoveryError) {
+                nexusMuxWarn('fresh SharedWorker did not answer ping; withholding invalid port', { message: recoveryError?.message || String(recoveryError) });
+                return;
+              }
+            }
             s.call(t.data.port, worker.port, [worker.port]);
           }
         }),

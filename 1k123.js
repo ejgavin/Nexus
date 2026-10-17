@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v118'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v120'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -393,7 +393,7 @@ function isAppShellRequest(request, url) {
       path === '/nexus-enhancements.js' || path === '/nexus-enhancements.css' ||
       path === '/nexus-font-obfuscation.js' || path === '/nexus-worker-handoff.js' ||
       path === '/nexus-access-gate.js' || path === '/access-denied.html' ||
-      path === '/cinecat-preferences.js' ||
+      path === '/cinecat-preferences.js' || path === '/proxy-user-agent.mjs' ||
       path === '/plusjakartasans-obf-mappings.json' ||
       path === '/plusjakartasans-obf-reverse-mappings.json' ||
       path === '/fonts/plusjakartasans-obf.woff' ||
@@ -480,6 +480,63 @@ function patchScramjetPromiseCatch(source) {
   return source.replace(needle, fixed);
 }
 
+function patchScramjetMuxPortRecovery(source) {
+  // Older service workers fail permanently when every open Nexus client
+  // returns a MessagePort attached to a stale SharedWorker. Ask current page
+  // clients to create a cache-busted SharedWorker and validate that port
+  // before giving up. Only patch the exact BareMux function shape we vendor.
+  var start = 'async function c(){';
+  var end = 'function u(e){';
+  var at = source.indexOf(start);
+  if (at < 0 || source.indexOf(start, at + start.length) !== -1) return source;
+  var endAt = source.indexOf(end, at + start.length);
+  if (endAt < 0) return source;
+  var original = source.slice(at, endAt);
+  if (original.includes('nexus-mux-recover') || !original.includes('Promise.any') || !original.includes('All clients returned an invalid MessagePort.')) return source;
+  var replacement = [
+    'async function c(nexusAttempt=0){',
+    'const clients=await self.clients.matchAll({type:"window",includeUncontrolled:!0});',
+    'const requestId=Date.now()+"-"+Math.random().toString(36).slice(2);',
+    'const getPort=async(client,type)=>new Promise((resolve,reject)=>{',
+    'const channel=new MessageChannel();let settled=false;',
+    'const finish=(fn,value)=>{if(settled)return;settled=true;clearTimeout(timer);try{channel.port1.close()}catch{}fn(value)};',
+    'const timer=setTimeout(()=>finish(reject,TypeError("timeout")),3000);',
+    'channel.port1.onmessage=async event=>{try{await u(event.data);finish(resolve,event.data)}catch(error){finish(reject,error)}};',
+    'try{channel.port1.start?.();client.postMessage({type,port:channel.port2,attempt:nexusAttempt,requestId:requestId+"-r"+nexusAttempt},[channel.port2])}catch(error){finish(reject,error)}',
+    '});',
+    'const normal=clients.map(async client=>{let channel=new MessageChannel();let port=await new Promise((resolve,reject)=>{channel.port1.onmessage=event=>resolve(event.data);try{client.postMessage({type:"getPort",port:channel.port2,requestId:requestId},[channel.port2])}catch(error){reject(error)}});await u(port);return port});',
+    'try{return await Promise.race([Promise.any(normal),new Promise((resolve,reject)=>setTimeout(()=>reject(TypeError("timeout")),1000))])}',
+    'catch(error){',
+    'if(error instanceof AggregateError&&nexusAttempt<2){',
+    'try{return await Promise.race([Promise.any(clients.map(client=>getPort(client,"nexus-mux-recover"))),new Promise((resolve,reject)=>setTimeout(()=>reject(TypeError("Nexus mux recovery timeout")),3500))])}',
+    'catch(recoveryError){if(nexusAttempt<1)return c(nexusAttempt+1);throw Error("All clients returned an invalid MessagePort after Nexus recovery: "+String(recoveryError&&recoveryError.message||recoveryError))}',
+    '}',
+    'if(error instanceof AggregateError)throw Error("All clients returned an invalid MessagePort.");',
+    'if(nexusAttempt>=4)throw Error("BareMux SharedWorker port unavailable after 5 attempts");',
+    'return c(nexusAttempt+1)',
+    '}',
+    '}'
+  ].join('');
+  return source.slice(0, at) + replacement + source.slice(endAt);
+}
+
+function patchScramjetMuxPortResponder(source) {
+  // Validate page-provided ports before transferring them to the service
+  // worker. This also repairs handoffs initiated by older active workers that
+  // only know the original `getPort` message and cannot request recovery.
+  var needle = 'function d(e,t){let r=new i(e,"bare-mux-worker");return t&&s.addEventListener("message",t=>{if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=new i(e,"bare-mux-worker");o.call(t.data.port,r.port,[r.port])}}),r.port}';
+  var replacement = [
+    'const nexusMuxWorkers=[];let nexusMuxRecoverySequence=0;',
+    'function nexusCurrentMuxPath(e){let t;try{t=a["bare-mux-path"]||e}catch{return e}try{let r=new URL(e,globalThis.location?.href||"http://localhost/"),n=new URL(t,globalThis.location?.href||"http://localhost/"),b=r.searchParams.get("build");if(b)n.searchParams.set("build",b);return n.origin===globalThis.location?.origin?n.pathname+n.search:n.href}catch{return t}}',
+    'function nexusNextMuxPath(e,t){let r=e||"/m4thx/worker.js",n=t?String(t).slice(0,120):Date.now()+"-"+ ++nexusMuxRecoverySequence;try{let e=new URL(r,globalThis.location?.href||"http://localhost/");if(globalThis.__nexusSwBuild)e.searchParams.set("build",globalThis.__nexusSwBuild);e.searchParams.set("muxRecovery",n);return e.origin===globalThis.location?.origin?e.pathname+e.search:e.href}catch{return r+(r.includes("?")?"&":"?")+"muxRecovery="+encodeURIComponent(n)}}',
+    'function nexusCreateMuxWorker(e){const t=new i(e,"nexus-bare-mux-v9");return nexusMuxWorkers.push(t),t}',
+    'function d(e,t){let r=nexusCreateMuxWorker(e);return t&&s.addEventListener("message",async t=>{if("nexus-mux-recover"===t.data.type&&t.data.port){let p=nexusNextMuxPath(nexusCurrentMuxPath(e),t.data.recoveryId||t.data.requestId);try{a["bare-mux-path"]=p}catch{}let r=nexusCreateMuxWorker(p);try{r.port.start()}catch{}o.call(t.data.port,r.port,[r.port]);return}if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=nexusCreateMuxWorker(nexusCurrentMuxPath(e));try{r.port.start()}catch{}try{await u(r.port)}catch{let p=nexusNextMuxPath(nexusCurrentMuxPath(e),t.data.requestId);try{a["bare-mux-path"]=p}catch{}r=nexusCreateMuxWorker(p);try{r.port.start()}catch{}try{await u(r.port)}catch{return}}o.call(t.data.port,r.port,[r.port])}}),r.port}'
+  ].join('');
+  var at = source.indexOf(needle);
+  if (at < 0 || source.indexOf(needle, at + needle.length) !== -1) return source;
+  return source.replace(needle, replacement);
+}
+
 async function quietScramjetRetryWarnings(response, url) {
   if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
   try {
@@ -489,7 +546,7 @@ async function quietScramjetRetryWarnings(response, url) {
     // truth; proxied localStorage is host-namespaced and may be stale.
     var bundleLogsEnabled = url.searchParams.get('scramjetlogs') === '1';
     var logGate = bundleLogsEnabled ? 'true' : 'false';
-    var quiet = patchScramjetPromiseCatch(patchScramjetUrlReader(source));
+    var quiet = patchScramjetMuxPortRecovery(patchScramjetMuxPortResponder(patchScramjetPromiseCatch(patchScramjetUrlReader(source))));
 
     // Some applications populate iframe.srcdoc with HTML that contains a
     // malformed URL-like value. Scramjet's srcdoc rewriter currently lets
@@ -577,7 +634,6 @@ async function quietScramjetRetryWarnings(response, url) {
       // the service worker; otherwise some profiles collect the owner and the
       // service worker sees an invalid, permanently silent port. This is the
       // same lifetime guarantee used by Nexus's standalone BareMux copy.
-      .replace('function d(e,t){let r=new i(e,"bare-mux-worker");return t&&s.addEventListener("message",t=>{if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=new i(e,"bare-mux-worker");o.call(t.data.port,r.port,[r.port])}}),r.port}', 'const nexusMuxWorkers=[];let nexusMuxRecoverySequence=0;function nexusCurrentMuxPath(e){try{return a["bare-mux-path"]||e}catch{return e}}function nexusNextMuxPath(e){let t=e||"/m4thx/worker.js";try{let e=new URL(t,globalThis.location?.href||"http://localhost/");return e.searchParams.set("muxRecovery",Date.now()+"-"+ ++nexusMuxRecoverySequence),e.origin===globalThis.location?.origin?e.pathname+e.search:e.href}catch{return t+(t.includes("?")?"&":"?")+"muxRecovery="+Date.now()+"-"+ ++nexusMuxRecoverySequence}}function nexusCreateMuxWorker(e){const t=new i(e,"nexus-bare-mux-v9");return nexusMuxWorkers.push(t),t}function d(e,t){let r=nexusCreateMuxWorker(e);return t&&s.addEventListener("message",t=>{if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=nexusCreateMuxWorker(nexusCurrentMuxPath(e));try{r.port.start()}catch{}o.call(t.data.port,r.port,[r.port])}}),r.port}')
       .replace('async sendMessage(e,t){', 'async sendMessage(e,t,nexusRetry=0){')
       .replace('}catch{return console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead."),this.createChannel(),await this.sendMessage(e,t)}', '}catch{if(nexusRetry>=4)throw Error("BareMux SharedWorker ping failed after 5 attempts");return console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead."),this.createChannel(nexusNextMuxPath(nexusCurrentMuxPath("/m4thx/worker.js")),!1),await this.sendMessage(e,t,nexusRetry+1)}')
       .replace('console.warn("bare-mux: failed to get a bare-mux SharedWorker MessagePort within 1s, retrying")', logGate + ' && console.debug("[Nexus:mux] SharedWorker port not ready after 1s; retrying")')

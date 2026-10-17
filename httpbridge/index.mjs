@@ -4,9 +4,9 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v118';
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v118';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v118';
+import BareTransport from '../baremod/index.mjs?build=nexus-v120';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v120';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v120';
 const fetch = createEncryptedFetch((...args) => globalThis.fetch(...args));
 
 function toBase64(bytes) {
@@ -32,6 +32,131 @@ export function bridgeResponseStatus(value) {
     throw new Error(`HTTP bridge returned an invalid upstream status (${String(value)}); expected 200–599`);
   }
   return status;
+}
+
+const STREAM_FRAME_MAGIC = [0x4e, 0x58, 0x53, 0x54]; // "NXST"
+const STREAM_METADATA_LIMIT = 256 * 1024;
+
+function joinByteChunks(chunks, length) {
+  const joined = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return joined;
+}
+
+function bridgeBodyStream(reader, initialBytes) {
+  let finished = false;
+  return new ReadableStream({
+    start(controller) {
+      if (initialBytes?.byteLength) controller.enqueue(initialBytes);
+    },
+    async pull(controller) {
+      if (finished) return;
+      try {
+        const result = await reader.read();
+        if (result.done) {
+          finished = true;
+          try { reader.releaseLock(); } catch (_) {}
+          controller.close();
+          return;
+        }
+        if (result.value?.byteLength) controller.enqueue(result.value);
+      } catch (error) {
+        finished = true;
+        try { reader.releaseLock(); } catch (_) {}
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      finished = true;
+      return reader.cancel(reason).finally(() => {
+        try { reader.releaseLock(); } catch (_) {}
+      });
+    },
+  }, { highWaterMark: 0 });
+}
+
+// The bridge wraps upstream metadata in an 8-byte length-prefixed preamble,
+// then leaves the body as raw bytes. Parse only the small preamble here and
+// hand the still-live reader back as a stream; never wait for upstream EOF.
+export async function readBridgeStreamResponse(response, method = 'GET', hasRange = false) {
+  const reader = response?.body?.getReader?.();
+  if (!reader) throw new Error('HTTP bridge stream returned no response body');
+  const chunks = [];
+  let received = 0;
+  const ensureBytes = async (minimum) => {
+    while (received < minimum) {
+      const next = await reader.read();
+      if (next.done) throw new Error('HTTP bridge stream ended before its metadata frame was complete');
+      if (!next.value?.byteLength) continue;
+      chunks.push(next.value);
+      received += next.value.byteLength;
+    }
+  };
+
+  try {
+    await ensureBytes(8);
+    let prefix = joinByteChunks(chunks, received);
+    if (STREAM_FRAME_MAGIC.some((byte, index) => prefix[index] !== byte)) {
+      throw new Error('HTTP bridge stream has an invalid frame signature');
+    }
+    const metadataLength = new DataView(prefix.buffer, prefix.byteOffset, prefix.byteLength).getUint32(4);
+    if (!metadataLength || metadataLength > STREAM_METADATA_LIMIT) {
+      throw new Error(`HTTP bridge stream metadata length is invalid (${metadataLength})`);
+    }
+    const frameLength = 8 + metadataLength;
+    await ensureBytes(frameLength);
+    prefix = joinByteChunks(chunks, received);
+
+    let metadata;
+    try {
+      metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(prefix.subarray(8, frameLength)));
+    } catch (_) {
+      throw new Error('HTTP bridge stream metadata is invalid JSON');
+    }
+    if (metadata?.v !== 1 || !metadata.headers || typeof metadata.headers !== 'object' || Array.isArray(metadata.headers)) {
+      throw new Error('HTTP bridge stream metadata has an invalid shape');
+    }
+
+    const status = bridgeResponseStatus(metadata.status);
+    const headers = { ...metadata.headers };
+    const key = (name) => Object.keys(headers).find((header) => header.toLowerCase() === name);
+    const encodingKey = key('content-encoding');
+    const encoded = encodingKey && !/^identity$/i.test(String(headers[encodingKey] || ''));
+    if (encoded) {
+      // Fetch may transparently decompress upstream responses. Do not carry
+      // stale representation metadata into the proxied response.
+      delete headers[encodingKey];
+      const lengthKey = key('content-length');
+      const etagKey = key('etag');
+      if (lengthKey) delete headers[lengthKey];
+      if (etagKey) delete headers[etagKey];
+    }
+    if (hasRange) headers[key('cache-control') || 'cache-control'] = 'no-store';
+
+    const initialBody = prefix.subarray(frameLength);
+    const noBody = String(method).toUpperCase() === 'HEAD' || [204, 205, 304].includes(status);
+    const body = noBody ? null : bridgeBodyStream(reader, initialBody);
+    if (noBody) {
+      try { await reader.cancel(); } catch (_) {}
+      try { reader.releaseLock(); } catch (_) {}
+    }
+    const checked = new Response(body, { status, statusText: metadata.statusText || '', headers });
+    return {
+      body: checked.body,
+      headers,
+      status: checked.status,
+      statusText: checked.statusText,
+      initialBodyBytes: noBody ? 0 : initialBody.byteLength,
+    };
+  } catch (error) {
+    try { await reader.cancel(error); } catch (_) {}
+    try { reader.releaseLock(); } catch (_) {}
+    throw error;
+  }
 }
 
 async function toBytes(value) {
@@ -438,21 +563,81 @@ export default class HttpBridgeTransport {
       }
     }
 
-    const response = await fetch(`${requestBase}/request`, {
+    const payload = JSON.stringify({
+      url: remote.href,
+      method,
+      headers: requestHeaders,
+      body: bytes.length ? toBase64(bytes) : '',
+      sseReplacement: useSseReplacement,
+    });
+    const postOptions = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        url: remote.href,
-        method,
-        headers: requestHeaders,
-        body: bytes.length ? toBase64(bytes) : '',
-        sseReplacement: useSseReplacement,
-      }),
+      body: payload,
       // Keep a ranged media request from being satisfied by a stale cached
       // bridge response when a player asks for a different byte interval.
       cache: hasRange ? 'no-store' : 'default',
       signal,
-    });
+    };
+    const legacyRequest = () => fetch(`${requestBase}/request`, postOptions);
+    let response;
+    let streamedResult = null;
+    if (useSseReplacement) {
+      // SSE replacement's open response is a compact JSON session descriptor;
+      // its event bytes are delivered by the separate polling loop below.
+      response = await legacyRequest();
+    } else {
+      response = await fetch(`${requestBase}/stream`, postOptions);
+      if (response.status === 404) {
+        const routeError = await response.text().catch(() => '');
+        let routeMessage = '';
+        try { routeMessage = JSON.parse(routeError)?.error || ''; } catch (_) {}
+        // Older backend deployments only know /request. Retry only when that
+        // endpoint explicitly says /stream is unknown; never replay an
+        // upstream request that actually reached its destination.
+        if (routeMessage === 'unknown bridge endpoint') {
+          bridgeWarn('streaming bridge endpoint unavailable; using legacy JSON bridge', {
+            method, url: safeUrl(remote.href),
+          });
+          response = await legacyRequest();
+        } else {
+          throw new Error(`HTTP bridge stream endpoint failed (HTTP 404): ${routeError.slice(0, 180)}`);
+        }
+      } else {
+        if (!response.ok) {
+          const errorText = await response.text().catch(() => '');
+          let message = '';
+          try { message = JSON.parse(errorText)?.error || ''; } catch (_) {}
+          throw new Error(message || `HTTP bridge stream endpoint failed (HTTP ${response.status})`);
+        }
+        const streamType = response.headers.get('content-type') || '';
+        if (!/^application\/octet-stream(?:\s*;|$)/i.test(streamType)) {
+          throw new Error(`HTTP bridge stream used unexpected content type: ${streamType || '(missing)'}`);
+        }
+        const streamStartedAt = Date.now();
+        streamedResult = await readBridgeStreamResponse(response, method, hasRange);
+        bridgeLog('HTTP stream response headers received', {
+          method,
+          url: safeUrl(remote.href),
+          status: streamedResult.status,
+          contentType: new Headers(streamedResult.headers).get('content-type') || '',
+          contentLength: new Headers(streamedResult.headers).get('content-length') || '',
+          initialBodyBytes: streamedResult.initialBodyBytes,
+          range: hasRange,
+          streaming: !!streamedResult.body,
+          elapsedMs: Date.now() - streamStartedAt,
+        });
+      }
+    }
+    if (streamedResult) {
+      bridgeLog('HTTP request streaming', {
+        method,
+        url: safeUrl(remote.href),
+        status: streamedResult.status,
+        initialBodyBytes: streamedResult.initialBodyBytes,
+      });
+      return streamedResult;
+    }
     let result;
     try {
       result = await response.json();
