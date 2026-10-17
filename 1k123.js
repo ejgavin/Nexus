@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v124'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v125'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1643,6 +1643,17 @@ async function createScramjetWasmScript(request) {
   });
 }
 
+var nexusLoadSequence = 0;
+function sendLoadingProgress(event, requestId, phase, startedAt) {
+  // Only the initiating client gets progress. Never broadcast one tab's
+  // requests into another tab, or wait for a not-yet-created navigation client.
+  if (!event.clientId) return;
+  self.clients.get(event.clientId).then(function (client) {
+    if (client) client.postMessage({ type: 'nexus-load-progress', requestId: requestId,
+      phase: phase, startedAt: startedAt });
+  }).catch(function () {});
+}
+
 self.addEventListener('fetch', function (event) {
   // A top-level navigation has destination "document"; iframe navigations
   // have destination "iframe" (or "frame"). Do not gate asset fetches.
@@ -1733,7 +1744,10 @@ self.addEventListener('fetch', function (event) {
     trackedUrl = tracked ? (unwrapAppUrl(requestUrl.pathname) || requestUrl.href) : requestUrl.href;
   } catch (_) {}
   var startedAt = Date.now();
+  var loadRequestId = self.registration.scope + ':' + startedAt + ':' + (++nexusLoadSequence);
+  if (tracked) sendLoadingProgress(event, loadRequestId, 'start', startedAt);
   event.respondWith(handleRequest(event).then(function (response) {
+    if (tracked) sendLoadingProgress(event, loadRequestId, 'response', startedAt);
     if (tracked) postWorkspaceEvent({
       type: 'nexus-diagnostic', source: 'Service worker', event: 'request-complete',
       level: response.status >= 400 ? 'error' : 'info',
@@ -1745,6 +1759,7 @@ self.addEventListener('fetch', function (event) {
     }, event.clientId || event.resultingClientId);
     return repairReconstructedResponse(response);
   }).catch(function (error) {
+    if (tracked) sendLoadingProgress(event, loadRequestId, 'failed', startedAt);
     if (tracked) postWorkspaceEvent({
       type: 'nexus-diagnostic', source: 'Service worker', event: 'request-failed', level: 'error',
       details: { url: trackedUrl, method: event.request.method, message: error && error.message ? error.message : String(error), latency: Date.now() - startedAt },

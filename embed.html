@@ -6,9 +6,9 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <script src="/cinecat-preferences.js?build=nexus-v124&nexusasset=1"></script>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v124"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v124"/>
+  <script src="/cinecat-preferences.js?build=nexus-v125&nexusasset=1"></script>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v125"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v125"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -16,7 +16,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v124';
+    window.__nexusSwBuild = 'nexus-v125';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -54,6 +54,13 @@
     .pumpkin-dots{display:flex;gap:7px;height:5px}
     .pumpkin-dots i{width:5px;height:5px;border-radius:50%;background:#f6a253;animation:pumpkin-dot 1.5s ease-in-out infinite}
     .pumpkin-dots i:nth-child(2){animation-delay:.18s}.pumpkin-dots i:nth-child(3){animation-delay:.36s}
+    .pumpkin-progress{position:absolute;bottom:max(24px,env(safe-area-inset-bottom));left:50%;width:min(380px,calc(100% - 64px));transform:translateX(-50%);--load-progress:0%}
+    .pumpkin-progress-meta{display:none}
+    .pumpkin-progress-track{position:relative;height:4px;border-radius:8px;background:#ffb36a16;box-shadow:inset 0 0 0 1px #ffc3870c}
+    .pumpkin-progress-fill{width:var(--load-progress);height:100%;border-radius:inherit;background:linear-gradient(90deg,#b94b22,#ffb653);box-shadow:0 0 9px #ff9b3d44;transition:width .25s ease-out}
+    .pumpkin-progress-marker{position:absolute;left:var(--load-progress);top:50%;width:23px;height:23px;transform:translate(-50%,-50%);filter:drop-shadow(0 0 5px #ff902d55);transition:left .25s ease-out}
+    @media(prefers-reduced-motion:reduce){.pumpkin-progress-fill,.pumpkin-progress-marker{transition:none}}
+    @media(max-height:280px){.pumpkin-progress{bottom:13px}.pumpkin-progress-meta{margin-bottom:8px}.pumpkin-loading{transform:translateY(-18px)}}
     #status.hide * ,#status.hide ::before{animation-play-state:paused!important}
     @keyframes pumpkin-float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-9px) rotate(2deg)}}
     @keyframes pumpkin-shadow{0%,100%{transform:scaleX(1);opacity:.6}50%{transform:scaleX(.8);opacity:.35}}
@@ -238,10 +245,10 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v124"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v124"></script>
-  <script src="/config.js?build=nexus-v124&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v124&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v125"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v125"></script>
+  <script src="/config.js?build=nexus-v125&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v125&nexusasset=1"></script>
 </head>
 <body>
 <button id="embed-blank-launch" type="button" title="Open in about:blank" aria-label="Open current page in about:blank" disabled>
@@ -279,6 +286,13 @@
     </div>
     <p>Loading…</p>
     <div class="pumpkin-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+  </div>
+  <div class="pumpkin-progress" id="loading-progress" role="progressbar" aria-label="Estimated page loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <div class="pumpkin-progress-meta" aria-hidden="true"><span id="loading-progress-count">Getting ready…</span><span id="loading-progress-percent">~0%</span></div>
+    <div class="pumpkin-progress-track" aria-hidden="true">
+      <div class="pumpkin-progress-fill"></div>
+      <svg class="pumpkin-progress-marker" viewBox="0 0 24 24" fill="none"><path d="M12 7c-1-3 1-5 3-5" stroke="#819b55" stroke-width="2.5" stroke-linecap="round"/><path d="M12 7C5 3 1 9 3 16c1 5 6 6 9 4 4 2 9 0 9-5 1-7-4-11-9-8Z" fill="#f49436" stroke="#b75a23"/><path d="M12 7c-5 0-5 14 0 14 5 0 5-14 0-14Z" fill="#ffb353"/><path d="m6 12 4-2 1 4Zm7 2 1-4 4 2ZM7 16l3 1 2-1 2 1 3-1c-2 4-8 4-10 0Z" fill="#50301c"/></svg>
+    </div>
   </div>
 </div>
 <div id="restrict-toast" role="status" aria-live="polite">
@@ -2606,8 +2620,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v124',
-      all:  '/q9vx/sj.all.js?build=nexus-v124&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v125',
+      all:  '/q9vx/sj.all.js?build=nexus-v125&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2638,7 +2652,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v124';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v125';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2759,10 +2773,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v124';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v125';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v124';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v125';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -2796,6 +2810,8 @@
   var frameLoadWatchdog = 0;
   var frameLoadStartedAt = 0;
   var frameReadinessCleanup = null;
+  var releaseLoadingProgress = null;
+  var loadingProgress = createLoadingProgress();
 
   function requestServiceWorkerSiteDataClear(siteUrl, requestId) {
     return new Promise(function (resolve, reject) {
@@ -3228,10 +3244,53 @@
   });
 
   // ── helpers ────────────────────────────────────────────────────────────────
+  function createLoadingProgress() {
+    var requests = new Map();
+    var beganAt = 0, active = false, total = 0, settled = 0, percent = 0;
+    var bar = document.getElementById('loading-progress');
+    var count = document.getElementById('loading-progress-count');
+    var value = document.getElementById('loading-progress-percent');
+    function render(next, label) {
+      percent = Math.max(percent, Math.min(100, Math.round(next)));
+      if (!bar) return;
+      bar.style.setProperty('--load-progress', percent + '%');
+      bar.setAttribute('aria-valuenow', String(percent));
+      bar.setAttribute('aria-valuetext', (percent === 100 ? 'Page ready' : 'Estimated ' + percent + ' percent') + '; ' + settled + ' of ' + total + ' observed requests responded');
+      if (count) count.textContent = label || (total ? settled + ' / ' + total + ' responses' : 'Getting ready…');
+      if (value) value.textContent = (percent === 100 ? '' : '~') + percent + '%';
+    }
+    return {
+      begin: function () { requests.clear(); beganAt = Date.now(); active = true; total = settled = percent = 0; render(2); },
+      stage: function (text) {
+        if (!active) return;
+        if (/failed|unable|error/i.test(text)) { active = false; render(percent, 'Load interrupted'); requests.clear(); return; }
+        if (/preparing|loading page/i.test(text)) render(30);
+        else if (/transport/i.test(text)) render(18);
+        else if (/browser engine/i.test(text)) render(8);
+      },
+      observe: function (data) {
+        if (!active || data.type !== 'nexus-load-progress' || data.startedAt < beganAt || !data.requestId) return;
+        // Messages may reach both the embed and browsing frame. Count once.
+        if (!requests.has(data.requestId)) {
+          if (requests.size >= 4096) return;
+          requests.set(data.requestId, false); total++;
+        }
+        if (data.phase !== 'start' && !requests.get(data.requestId)) {
+          requests.set(data.requestId, true); settled++;
+        }
+        // Parsing can discover more resources. Reserve the final portion
+        // for DOM readiness rather than pretending the total is known.
+        render(30 + 60 * settled / (total + 3));
+      },
+      finish: function () { if (!active) return; active = false; render(100, 'Page ready'); requests.clear(); },
+    };
+  }
+
   function setStatus(text) {
     var el = document.getElementById('status');
     if (!el) return;
-    if (!text) { el.classList.add('hide'); return; }
+    if (!text) { loadingProgress.finish(); el.classList.add('hide'); return; }
+    loadingProgress.stage(text);
     el.classList.remove('hide');
     el.querySelector('p').textContent = text;
   }
@@ -3865,7 +3924,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v124', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v125', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -3900,7 +3959,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v124',
+        script: '/1k123.js?build=nexus-v125',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3934,7 +3993,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v124&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v125&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -3958,6 +4017,7 @@
   // and Shield panels live.
   navigator.serviceWorker.addEventListener('message', function (event) {
     var data = event.data || {};
+    if (data.type === 'nexus-load-progress') { loadingProgress.observe(data); return; }
     if (data.type === 'nexus-diagnostic' || data.type === 'nexus-adblocked') {
       try { window.parent.postMessage(data, '*'); } catch (_) {}
     }
@@ -4053,7 +4113,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v124',
+        script: '/1k123.js?build=nexus-v125',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -4075,7 +4135,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v124',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v125',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
@@ -4242,6 +4302,8 @@
       }
     }
 
+    if (releaseLoadingProgress) { releaseLoadingProgress(); releaseLoadingProgress = null; }
+    loadingProgress.begin();
     reportNav(url, '');
     setStatus('Connecting…');
 
@@ -4313,6 +4375,25 @@
       var contextWindow = e && e.window ? e.window : thisFrame.frame.contentWindow;
       var isPrimaryDocument = false;
       try { isPrimaryDocument = contextWindow === thisFrame.frame.contentWindow; } catch (_) {}
+      if (isPrimaryDocument && !releaseLoadingProgress) {
+        try {
+          // Scramjet deliberately removes navigator.serviceWorker from site
+          // realms. Use Nexus's native getter without exposing it to the site.
+          var nativeWorkerGetter = Object.getOwnPropertyDescriptor(Navigator.prototype, 'serviceWorker');
+          var progressMessages = e.client && e.client.serviceWorker;
+          if (!progressMessages) progressMessages = nativeWorkerGetter && nativeWorkerGetter.get
+            ? nativeWorkerGetter.get.call(contextWindow.navigator) : contextWindow.navigator.serviceWorker;
+          var onProgress = function (message) { if (thisFrame === frame) loadingProgress.observe(message.data || {}); };
+          EventTarget.prototype.addEventListener.call(progressMessages, 'message', onProgress);
+          // Deliver queued worker messages while parser-blocking scripts are
+          // loading, rather than waiting for this document's DOMContentLoaded.
+          if (typeof progressMessages.startMessages === 'function') progressMessages.startMessages();
+          releaseLoadingProgress = function () { EventTarget.prototype.removeEventListener.call(progressMessages, 'message', onProgress); };
+          window.__nexusDiagnostic('loading-progress-hook-ready', {}, 'info');
+        } catch (progressError) {
+          window.__nexusDiagnostic('loading-progress-hook-failed', { message: String(progressError.message || progressError) }, 'warn');
+        }
+      }
       if (isPrimaryDocument && !frameDocumentReady && !frameReadinessInProgress) {
         frameReadinessInProgress = true;
         frameReadinessCleanup = observeProxiedDocumentReady(contextWindow, function (signal, readyState) {

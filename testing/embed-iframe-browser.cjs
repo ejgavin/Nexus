@@ -8,7 +8,9 @@ const secure = createSecureTransport();
 const root = path.resolve(__dirname, '..');
 let origin;
 const requests = [];
-const destination = '<!doctype html><html><head><title>Iframe destination loaded</title></head><body><h1 id="destination">Proxy page loaded</h1><a href="/next">Next page</a></body></html>';
+const destination = '<!doctype html><html><head><title>Iframe destination loaded</title>' +
+  (process.env.NEXUS_PROGRESS_TEST ? '<script src="/progress-a.js"></script><script src="/progress-b.js"></script>' : '') +
+  '</head><body><h1 id="destination">Proxy page loaded</h1><a href="/next">Next page</a></body></html>';
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://fixture.test');
   if (url.pathname !== '/fixture-requests') requests.push({ request: req.url, method: req.method });
@@ -32,9 +34,11 @@ const server = http.createServer(async (req, res) => {
         const target = inner.headers['x-bare-url'];
         const headers = JSON.parse(inner.headers['x-bare-headers'] || '{}');
         requests.push({ target, userAgent: headers['User-Agent'] || headers['user-agent'], path: inner.url });
-        const body = target === 'https://publicsuffix.org/list/public_suffix_list.dat' ? 'com\norg\nnet\n' : destination;
+        const script = /\/progress-[ab]\.js$/.test(target || '');
+        if (script) await new Promise(resolve => setTimeout(resolve, Number(process.env.NEXUS_PROGRESS_DELAY_MS) || 4000));
+        const body = script ? '/* progress fixture */' : target === 'https://publicsuffix.org/list/public_suffix_list.dat' ? 'com\norg\nnet\n' : destination;
         output.setHeader('X-Bare-Status', '200'); output.setHeader('X-Bare-Status-Text', 'OK');
-        output.setHeader('X-Bare-Headers', JSON.stringify({ 'content-type': target?.includes('public_suffix_list') ? 'text/plain' : 'text/html' }));
+        output.setHeader('X-Bare-Headers', JSON.stringify({ 'content-type': script ? 'text/javascript' : target?.includes('public_suffix_list') ? 'text/plain' : 'text/html' }));
         output.end(body);
       });
     } catch (error) { res.destroy(error); }
