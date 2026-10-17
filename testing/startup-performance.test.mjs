@@ -17,6 +17,7 @@ function startup(engineInit) {
   const context = vm.createContext({
     window: { __nexusIdbReady: Promise.resolve() }, navigator: { serviceWorker },
     log() {}, warn() {}, withTimeout: promise => promise,
+    transportPhase() {},
     setTimeout(fn, ms) { const timer = setTimeout(fn, ms); timer.unref(); timers.add(timer); return timer; },
     clearTimeout(timer) { clearTimeout(timer); timers.delete(timer); },
     engine: { init: () => engineInit(listeners) },
@@ -50,6 +51,12 @@ test('normal registration no longer waits for a redundant script probe', () => {
   const ready = source.slice(source.indexOf('  async function ensureReady('), source.indexOf('  // ── navigation', source.indexOf('  async function ensureReady(')));
   assert.equal(ready.slice(0, ready.indexOf('await registerServiceWorkerWithRecovery()')).includes('await probeServiceWorkerScript()'), false);
   assert.match(ready, /catch \(error\) \{[\s\S]*await probeServiceWorkerScript\(\)/);
+});
+
+test('page loading overlay is not cleared before the proxied frame loads and stalls are reported', () => {
+  assert.doesNotMatch(source, /setTimeout\(function \(\) \{ setStatus\(''\); \}, 600\)/);
+  assert.match(source, /navigation-stalled/);
+  assert.match(source, /phase: 'proxied-frame-load'/);
 });
 
 test('default Bare-first startup never initializes Wisp and concurrent init is single-flight', async () => {

@@ -1560,17 +1560,53 @@
 
   function copyDiagnosticReport() {
     var diagnosticState = diagnosticStateFor(api.getActiveTab());
+    var events = diagnosticState.diagnostics;
+    function latestEvent(name) {
+      for (var i = 0; i < events.length; i++) if (events[i].event === name) return events[i];
+      return null;
+    }
+    var latestPhase = latestEvent('startup-phase');
+    var navigationStart = latestEvent('navigation-start');
+    var frameCreated = latestEvent('navigation-frame-created') || (function () {
+      for (var i = 0; i < events.length; i++) {
+        if (events[i].event === 'startup-phase' && events[i].details && events[i].details.phase === 'proxied-frame-created') return events[i];
+      }
+      return null;
+    })();
+    var frameLoaded = latestEvent('navigation-frame-loaded');
+    var navigationStall = latestEvent('navigation-stalled');
+    var lastEvent = events.length ? events[0] : null;
+    var now = Date.now();
     var report = {
-      reportVersion: 6,
+      reportVersion: 7,
       generatedAt: new Date().toISOString(),
       page: api.getActiveTab() ? api.getActiveTab().url : '',
       transport: api.getTransportState(),
+      startup: {
+        phase: latestPhase && latestPhase.details ? latestPhase.details.phase || '' : '',
+        phaseAt: latestPhase ? latestPhase.at : 0,
+        phaseAgeMs: latestPhase ? Math.max(0, now - latestPhase.at) : null,
+        navigationStartedAt: navigationStart ? navigationStart.at : 0,
+        navigationAgeMs: navigationStart ? Math.max(0, now - navigationStart.at) : null,
+        navigationStalledAt: navigationStall ? navigationStall.at : 0,
+        frameCreatedAt: frameCreated ? frameCreated.at : 0,
+        frameLoadedAt: frameLoaded ? frameLoaded.at : 0,
+        frame: {
+          requestedUrl: frameCreated && frameCreated.details ? frameCreated.details.url || '' : '',
+          frameUrl: frameLoaded && frameLoaded.details ? frameLoaded.details.frameUrl || '' : (navigationStall && navigationStall.details ? navigationStall.details.frameUrl || '' : ''),
+          readyState: frameLoaded && frameLoaded.details ? frameLoaded.details.readyState || '' : (navigationStall && navigationStall.details ? navigationStall.details.readyState || '' : ''),
+          elapsedMs: frameLoaded && frameLoaded.details ? frameLoaded.details.elapsedMs : (navigationStall && navigationStall.details ? navigationStall.details.elapsedMs : null),
+        },
+        status: navigationStall && navigationStall.details ? navigationStall.details.status || 'Still loading' : (latestPhase && latestPhase.details && latestPhase.details.phase ? latestPhase.details.phase : '—'),
+        lastEvent: lastEvent ? lastEvent.event : '—',
+        lastEventAt: lastEvent ? lastEvent.at : 0,
+      },
       stats: diagnosticState.stats,
       webrtc: webRtcReport(diagnosticState.webrtc),
       webrtcPrevention: webRtcPreventionReport(diagnosticState.webrtc),
       webrtcEvents: diagnosticState.webrtcEvents.slice(0, 120),
       websocketTraffic: diagnosticState.websocketTraffic.slice(0, 120),
-      events: diagnosticState.diagnostics.slice(0, 160),
+      events: events.slice(0, 160),
     };
     var text = JSON.stringify(report, null, 2);
     if (navigator.clipboard && navigator.clipboard.writeText) {
