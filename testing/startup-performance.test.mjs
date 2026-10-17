@@ -95,6 +95,31 @@ test('proxied document readiness clears the startup overlay without waiting for 
   assert.equal(signals.length, 1);
 });
 
+test('Cinecat and its subdomains wait for complete loading, other sites remain interactive-ready', () => {
+  const context = vm.createContext({ URL });
+  vm.runInContext(readinessHelper + '\nthis.observeReady = observeProxiedDocumentReady;', context);
+  for (const hostname of ['cinecat.eu', 'beta.cinecat.eu', 'example.com', 'notcinecat.eu']) {
+    const listeners = new Map();
+    const doc = { readyState: 'interactive',
+      addEventListener(type, cb) { listeners.set(type, cb); },
+      removeEventListener(type) { listeners.delete(type); } };
+    const win = { document: doc,
+      addEventListener(type, cb) { listeners.set('window:' + type, cb); },
+      removeEventListener(type) { listeners.delete('window:' + type); } };
+    let calls = 0;
+    context.observeReady(win, () => calls++, 'https://' + hostname + '/media/test');
+    const cinecat = hostname === 'cinecat.eu' || hostname === 'beta.cinecat.eu';
+    assert.equal(calls, cinecat ? 0 : 1, hostname);
+    if (cinecat) {
+      listeners.get('DOMContentLoaded')({ type: 'DOMContentLoaded' });
+      assert.equal(calls, 0);
+      doc.readyState = 'complete';
+      listeners.get('readystatechange')({ type: 'readystatechange' });
+      assert.equal(calls, 1);
+    }
+  }
+});
+
 test('already-interactive proxied documents are recognized immediately', () => {
   const context = vm.createContext({});
   vm.runInContext(readinessHelper + '\nthis.observeReady = observeProxiedDocumentReady;', context);

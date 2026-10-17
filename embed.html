@@ -4223,7 +4223,9 @@
   }
 
   // ── navigation ─────────────────────────────────────────────────────────────
-  function observeProxiedDocumentReady(frameWindow, callback) {
+  function observeProxiedDocumentReady(frameWindow, callback, targetUrl) {
+    var waitForFullLoad = false;
+    try { waitForFullLoad = /(^|\.)cinecat\.eu$/i.test(new URL(targetUrl).hostname); } catch (_) {}
     var doc;
     try { doc = frameWindow && frameWindow.document; } catch (_) { doc = null; }
     if (!doc || typeof callback !== 'function') return function () {};
@@ -4238,6 +4240,9 @@
       if (settled) return;
       var state = 'unavailable';
       try { state = doc.readyState; } catch (_) {}
+      // Cinecat's interactive shell appears before its initial scripts/assets
+      // finish. Keep its loader until the document completes loading.
+      if (waitForFullLoad && state !== 'complete' && (!event || event.type !== 'load')) return;
       // DOMContentLoaded/readystatechange can occasionally be observed while
       // the document is still parsing. Do not mistake that for usable content.
       if (state === 'loading' && (!event || event.type !== 'load')) return;
@@ -4446,7 +4451,7 @@
           // media request, or long-lived connection keeps iframe load pending.
           // DOM readiness is enough to stop showing Nexus's startup overlay.
           setStatus('');
-        });
+        }, url);
       }
       try {
         if (typeof window.__nexusInstallProxyUserAgent === 'function') {
