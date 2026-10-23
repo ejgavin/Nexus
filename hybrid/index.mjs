@@ -2,14 +2,14 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v129';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v129';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v129';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v129';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v129';
-import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v129';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v129';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v129';
+import BareTransport from '../baremod/index.mjs?build=nexus-v130';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v130';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v130';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v130';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v130';
+import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v130';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v130';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v130';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -382,6 +382,9 @@ export default class HybridTransport {
         response = await this.bare.request(remote, method, requestBody, requestHeaders, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
+        // Both transports use the same encrypted gateway. Replaying into the
+        // bridge after its explicit overload rejection only doubles pressure.
+        if (error?.code === 'NEXUS_TRANSPORT_BUSY') throw error;
         // A destination DNS failure is not a Bare outage. Both transports
         // resolve it on the same backend, so replay only adds latency.
         if (/host could not be resolved|ENOTFOUND|EAI_AGAIN/i.test(error?.message || '')) {

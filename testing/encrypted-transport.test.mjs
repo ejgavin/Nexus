@@ -46,6 +46,17 @@ test('wire envelope hides URL, headers and binary body; response remains streami
   assert.deepEqual([...((await reader.read()).value)], [9, 8]);
   await reader.cancel();
 });
+test('explicit gateway overload retries safely with a fresh envelope and no key reload', async () => {
+  let keys = 0, requests = 0; const nonces = [];
+  const fetcher = createEncryptedFetch(async (url, init) => {
+    if (url.endsWith('/key')) { keys++; return Response.json({ ...info, time: Date.now() }); }
+    nonces.push(decode(JSON.parse(init.body)).nonce);
+    if (++requests === 1) return Response.json({ error: 'busy' }, { status: 429, headers: { 'x-nexus-sealed': '1', 'x-nexus-sealed-error': 'busy' } });
+    return new Response('ok', { headers: { 'x-nexus-sealed': '1' } });
+  }, { enabled: true, clientOrigin: origin });
+  assert.equal(await (await fetcher('https://busy-wire.test/api/bare/v3/')).text(), 'ok');
+  assert.equal(keys, 1); assert.equal(requests, 2); assert.notEqual(nonces[0], nonces[1]);
+});
 test('each seal uses a fresh key, IV and nonce; ciphertext modification fails authentication', async () => {
   const input = { origin, method: 'GET', path: '/api/pollbridge/poll/test?after=0', headers: {}, body: '' };
   const a = await sealRequest(input, keyInfo), b = await sealRequest(input, keyInfo);

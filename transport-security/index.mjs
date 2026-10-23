@@ -115,8 +115,8 @@ export function createEncryptedFetch(fetchNative, { enabled = typeof location !=
     if (bytes.length && /^(?:GET|HEAD)$/.test(method)) throw new Error('GET/HEAD requests cannot have a body');
     if (typeof clientOrigin !== 'string') throw new Error('Encrypted transport requires the frontend origin');
     const payload = { method, path: url.pathname + url.search, headers, body: b64(bytes), origin: clientOrigin };
-    let previousKid;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let previousKid, refreshed = false, busyRetries = 0;
+    for (let attempt = 0; attempt < 5; attempt++) {
       const info = await waitForKey(publicKey(url.origin, fetchNative, previousKid), signal);
       previousKid = info.kid;
       aborted(signal);
@@ -130,7 +130,26 @@ export function createEncryptedFetch(fetchNative, { enabled = typeof location !=
         signal, credentials: 'omit', cache: 'default', redirect: 'error', keepalive: init.keepalive === true,
       });
       if (response.headers.get('x-nexus-sealed') !== '1') throw new Error('Backend did not confirm encrypted request handling');
-      if (response.headers.get('x-nexus-sealed-error') === 'stale-key' && attempt === 0) {
+      const rejection = response.headers.get('x-nexus-sealed-error');
+      if (rejection === 'busy' && (response.status === 429 || response.status === 503)) {
+        previousKid = undefined; // Overload is not a stale key; reuse its cached public key.
+        await response.body?.cancel();
+        if (++busyRetries > 3) {
+          const error = new Error('Encrypted transport is busy; retry shortly');
+          error.code = 'NEXUS_TRANSPORT_BUSY'; throw error;
+        }
+        // Only an explicit pre-dispatch rejection is retryable, never a
+        // destination's rate limit or an ambiguously interrupted upload.
+        await new Promise((resolve, reject) => {
+          const cancel = () => { clearTimeout(timer); signal?.removeEventListener('abort', cancel); reject(signal.reason || new DOMException('Aborted', 'AbortError')); };
+          const timer = setTimeout(() => { signal?.removeEventListener('abort', cancel); resolve(); }, 1000 + Math.random() * 250);
+          signal?.addEventListener('abort', cancel, { once: true });
+          if (signal?.aborted) cancel();
+        });
+        continue;
+      }
+      if (rejection === 'stale-key' && !refreshed) {
+        refreshed = true;
         await response.body?.cancel();
         continue; // Safe: backend rejected this before forwarding anything.
       }

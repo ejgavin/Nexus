@@ -36,6 +36,13 @@ test('a full media queue cannot hold up Cinecat JavaScript imports', async () =>
   assert.equal(calls, 20);
   assert.ok(results.every(result => result.status === 200));
 });
+test('gateway overload never replays through the same gateway HTTP bridge', async () => {
+  const hybrid = transport(); let bridgeCalls = 0;
+  hybrid.bare.request = async () => { throw Object.assign(new Error('busy'), { code: 'NEXUS_TRANSPORT_BUSY' }); };
+  hybrid.bridge.request = async () => { bridgeCalls++; };
+  await assert.rejects(hybrid.request(new URL('https://site.test/app.js'), 'GET', null, {}, null), { code: 'NEXUS_TRANSPORT_BUSY' });
+  assert.equal(bridgeCalls, 0);
+});
 
 test('an unrelated origin cooldown cannot force startup scripts into buffered bridge', async () => {
   const hybrid = transport(); hybrid.bareOriginRetryAt.set('https://beta.cinecat.eu', Date.now() + 5000);
