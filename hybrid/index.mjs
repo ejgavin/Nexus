@@ -2,13 +2,13 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v126';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v126';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v126';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v126';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v126';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v126';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v126';
+import BareTransport from '../baremod/index.mjs?build=nexus-v127';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v127';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v127';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v127';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v127';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v127';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v127';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;

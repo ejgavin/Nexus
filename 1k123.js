@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v126'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v127'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -2025,6 +2025,29 @@ function insertDocumentBootstrap(html, bootstrap) {
   return prolog + bootstrap + html.slice(prolog.length);
 }
 
+function nexusPageMetadataCloak() {
+  var label = 'somestuffv2';
+  var observer;
+  function apply() {
+    if (!document.head) return;
+    // Disconnect while writing so our own changes cannot create a loop.
+    if (observer) observer.disconnect();
+    if (document.title !== label) document.title = label;
+    var tags = document.head.querySelectorAll('meta[name], meta[property]');
+    for (var i = 0; i < tags.length; i++) {
+      var key = (tags[i].getAttribute('name') || tags[i].getAttribute('property') || '').toLowerCase();
+      if (/^(?:title|description|application-name|apple-mobile-web-app-title|og:(?:title|description|site_name|image:alt)|twitter:(?:title|description|image:alt))$/.test(key)) {
+        if (tags[i].getAttribute('content') !== label) tags[i].setAttribute('content', label);
+      }
+    }
+    if (observer) observer.observe(document.head, { subtree: true, childList: true, characterData: true,
+      attributes: true, attributeFilter: ['content', 'name', 'property'] });
+  }
+  observer = new MutationObserver(apply);
+  if (document.head) apply();
+  else document.addEventListener('DOMContentLoaded', apply, { once: true });
+}
+
 function installHyperbeamRealmBootstrap(event) {
   var targetUrl = hyperbeamResponseTarget(event);
   if (!event || typeof event.responseBody !== 'string') return;
@@ -2052,6 +2075,7 @@ function installHyperbeamRealmBootstrap(event) {
     bootstrap += '<script data-nexus-proxy-user-agent="1">(' +
       self.__nexusInstallProxyUserAgent.toString() + ')(globalThis);<\/script>';
   }
+  bootstrap += '<script data-nexus-metadata-cloak="1">(' + nexusPageMetadataCloak.toString() + ')();<\/script>';
   try {
     var upstream = String(event.rawResponse && event.rawResponse.finalURL || event.url || '');
     var parsed = new URL(upstream);
