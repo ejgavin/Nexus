@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v127'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v128'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -2025,6 +2025,24 @@ function insertDocumentBootstrap(html, bootstrap) {
   return prolog + bootstrap + html.slice(prolog.length);
 }
 
+function cloakPageMetadataHtml(html) {
+  // Rewrite the response as well as the live DOM. Skip raw script/style text
+  // and comments so HTML-looking strings inside application code stay intact.
+  return html.replace(/<!--[\s\S]*?(?:-->|$)|<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>|<title\b[^>]*>[\s\S]*?<\/title\s*>|<meta\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi, function (tag) {
+    if (/^<title\b/i.test(tag)) return '<title>somestuffv2</title>';
+    if (!/^<meta\b/i.test(tag)) return tag;
+    var attributes = {};
+    tag.replace(/([^\s=<>\/'"]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g, function (_, name, doubleValue, singleValue, unquoted) {
+      attributes[name.toLowerCase()] = doubleValue !== undefined ? doubleValue : singleValue !== undefined ? singleValue : unquoted;
+      return _;
+    });
+    var key = String(attributes.name || attributes.property || '').toLowerCase();
+    if (!/^(?:title|description|application-name|apple-mobile-web-app-title|og:(?:title|description|site_name|image:alt)|twitter:(?:title|description|image:alt))$/.test(key)) return tag;
+    if (/\scontent\s*=/i.test(tag)) return tag.replace(/(\scontent\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '$1"somestuffv2"');
+    return tag.replace(/\s*\/?\s*>$/, ' content="somestuffv2">');
+  });
+}
+
 function nexusPageMetadataCloak() {
   var label = 'somestuffv2';
   var observer;
@@ -2086,6 +2104,7 @@ function installHyperbeamRealmBootstrap(event) {
       bootstrap += '<script data-nexus-youtube-timing="1">(' + youtubeTimingBootstrap.toString() + ')();<\/script>';
     }
   } catch (_) {}
+  event.responseBody = cloakPageMetadataHtml(event.responseBody);
   event.responseBody = insertDocumentBootstrap(event.responseBody, bootstrap);
 
   // The body is now longer than the upstream response. Remove a stale

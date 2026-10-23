@@ -262,7 +262,7 @@ test('page engine, worker URL repair and registration agree on the deployment ro
   const context = { self: {}, URL };
   vm.runInNewContext(readFileSync(new URL('../config.js', import.meta.url), 'utf8'), context);
   const s = setup();
-  assert.equal(context.self.__scramjet$config.prefix, s.window.NexusWorkerHandoff.proxyScope('nexus-v127'));
+  assert.equal(context.self.__scramjet$config.prefix, s.window.NexusWorkerHandoff.proxyScope('nexus-v128'));
   assert.match(workerSource, /var _pref = self\.__nexusProxyPrefix;/);
   const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
   assert.match(html, /var SJ_CONFIG = \{\s*prefix: self\.__nexusProxyPrefix,/);
@@ -277,7 +277,7 @@ test('native gateway passthrough is limited to configured transport paths; desti
 test('workspace and direct embeds share the handoff, with old-worker-safe asset loading', () => {
   for (const file of ['index.html', 'embed.html']) {
     const html = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v127&nexusasset=1/);
+    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v128&nexusasset=1/);
     assert.match(html, /NexusWorkerHandoff\.(?:prepare|wait)\(/);
     assert.doesNotMatch(html, /Close all Nexus tabs/);
   }
