@@ -40,6 +40,7 @@ test('wire envelope hides URL, headers and binary body; response remains streami
   assert.ok(!outer.init.body.includes('destination.test'));
   assert.ok(!outer.init.body.includes('secret'));
   assert.deepEqual(outer.init.headers, { 'Content-Type': 'application/json' });
+  assert.equal(outer.init.cache, 'default');
   assert.equal(response.headers.get('x-bare-status'), '206');
   const reader = response.body.getReader();
   assert.deepEqual([...((await reader.read()).value)], [9, 8]);

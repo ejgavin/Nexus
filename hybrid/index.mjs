@@ -2,13 +2,14 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v128';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v128';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v128';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v128';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v128';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v128';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v128';
+import BareTransport from '../baremod/index.mjs?build=nexus-v129';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v129';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v129';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v129';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v129';
+import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v129';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v129';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v129';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -140,6 +141,7 @@ export default class HybridTransport {
     this.bareOriginRetryAt = new Map();
     this.destinationDnsFailures = new Map();
     this.metadataRequests = new MetadataRequests();
+    this.scriptCache = new ScriptCache();
     this.mediaScheduler = new MediaScheduler();
     this.activePageTransport = null;
     // This fallback buffers ordinary replies, including JavaScript modules.
@@ -237,6 +239,17 @@ export default class HybridTransport {
   }
 
   async request(remote, method, body, headers, signal, unshared = false, scheduled = false) {
+    const assetKey = !unshared && scriptCacheKey(remote, method, body, headers);
+    if (assetKey) {
+      if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+      const cached = this.scriptCache.get(assetKey);
+      if (cached) {
+        hybridLog('request.script.cache-hit', { url: endpoint(remote.href) });
+        return cached;
+      }
+      const response = await this.request(remote, method, body, headers, signal, true, scheduled);
+      return this.scriptCache.capture(assetKey, response);
+    }
     if (!scheduled && body == null && isMediaSegment(remote, method)) {
       const queuedAt = Date.now();
       const release = await this.mediaScheduler.acquire(remote.origin, signal);
@@ -358,7 +371,8 @@ export default class HybridTransport {
       // A failed metadata/API request should not force audio and video through
       // the buffering JSON bridge for the remainder of Bare's cooldown.
       const originCooldown = this.bareOriginRetryAt.get(remote.origin) || 0;
-      if (((this.bareUnavailable && Date.now() < this.bareRetryAt) || Date.now() < originCooldown) && !mediaRequest) {
+      const startupAsset = /\.(?:m?js|css|wasm)$/i.test(remote.pathname) && method === 'GET';
+      if (((this.bareUnavailable && Date.now() < this.bareRetryAt) || Date.now() < originCooldown) && !mediaRequest && !startupAsset) {
         return bridgeFallback('Bare HTTP retry cooldown after ' + reason);
       }
       this.bareUnavailable = false;

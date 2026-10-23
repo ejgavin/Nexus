@@ -124,7 +124,10 @@ export function createEncryptedFetch(fetchNative, { enabled = typeof location !=
       aborted(signal);
       const response = await fetchNative(url.origin + PREFIX + 'request', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(envelope),
-        signal, credentials: 'omit', cache: 'no-store', redirect: 'error', keepalive: init.keepalive === true,
+        // The backend marks every envelope response no-store. Using default
+        // here permits reuse of its 10-minute CORS preflight permission; POST
+        // ciphertext and its response still must never enter the HTTP cache.
+        signal, credentials: 'omit', cache: 'default', redirect: 'error', keepalive: init.keepalive === true,
       });
       if (response.headers.get('x-nexus-sealed') !== '1') throw new Error('Backend did not confirm encrypted request handling');
       if (response.headers.get('x-nexus-sealed-error') === 'stale-key' && attempt === 0) {

@@ -37,6 +37,29 @@ test('a full media queue cannot hold up Cinecat JavaScript imports', async () =>
   assert.ok(results.every(result => result.status === 200));
 });
 
+test('an unrelated origin cooldown cannot force startup scripts into buffered bridge', async () => {
+  const hybrid = transport(); hybrid.bareOriginRetryAt.set('https://beta.cinecat.eu', Date.now() + 5000);
+  let calls = 0;
+  hybrid.bare.request = async () => { calls++; return { status: 200, headers: {}, body: null }; };
+  hybrid.bridge.request = async () => { throw new Error('script forced onto bridge'); };
+  await hybrid.request(new URL('https://beta.cinecat.eu/_app/immutable/chunks/abcdefgh.js'), 'GET', null, {}, null);
+  assert.equal(calls, 1);
+});
+
+test('a second 54-module Cinecat navigation needs no repeat upstream script transfers', async () => {
+  const hybrid = transport(); let calls = 0;
+  hybrid.bare.request = async () => {
+    calls++;
+    return { status: 200, headers: { 'content-type': 'application/javascript', 'cache-control': 'public, max-age=604800, immutable' }, body: new Response('export default 42').body };
+  };
+  const urls = Array.from({ length: 54 }, (_, i) => new URL('https://beta.cinecat.eu/_app/immutable/chunks/bundle' + i + '.js'));
+  for (let round = 0; round < 2; round++) await Promise.all(urls.map(async url => {
+    const response = await hybrid.request(url, 'GET', null, {}, null);
+    assert.equal(await new Response(response.body).text(), 'export default 42');
+  }));
+  assert.equal(calls, 54);
+});
+
 test('extensionless media avoids JSON cooldown fallback and holds a slot until consumed', async () => {
   const hybrid = transport();
   hybrid.mediaScheduler.limit = 1;
