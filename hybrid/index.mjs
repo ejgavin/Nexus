@@ -2,14 +2,14 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v132';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v132';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v132';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v132';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v132';
-import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v132';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v132';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v132';
+import BareTransport from '../baremod/index.mjs?build=nexus-v133';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v133';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v133';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v133';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v133';
+import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v133';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v133';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v133';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -247,8 +247,8 @@ export default class HybridTransport {
         hybridLog('request.script.cache-hit', { url: endpoint(remote.href) });
         return cached;
       }
-      return this.scriptCache.request(assetKey,
-        sharedSignal => this.request(remote, method, body, headers, sharedSignal, true, scheduled), signal);
+      const response = await this.request(remote, method, body, headers, signal, true, scheduled);
+      return this.scriptCache.capture(assetKey, response);
     }
     if (!scheduled && body == null && isMediaSegment(remote, method)) {
       const queuedAt = Date.now();
