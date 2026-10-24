@@ -6,9 +6,9 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <script src="/cinecat-preferences.js?build=nexus-v130&nexusasset=1"></script>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v130"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v130"/>
+  <script src="/cinecat-preferences.js?build=nexus-v132&nexusasset=1"></script>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v132"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v132"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -16,7 +16,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v130';
+    window.__nexusSwBuild = 'nexus-v132';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -246,10 +246,10 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v130"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v130"></script>
-  <script src="/config.js?build=nexus-v130&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v130&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v132"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v132"></script>
+  <script src="/config.js?build=nexus-v132&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v132&nexusasset=1"></script>
 </head>
 <body>
 <button id="embed-blank-launch" type="button" title="Open in about:blank" aria-label="Open current page in about:blank" disabled>
@@ -2621,8 +2621,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v130',
-      all:  '/q9vx/sj.all.js?build=nexus-v130&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v132',
+      all:  '/q9vx/sj.all.js?build=nexus-v132&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2632,6 +2632,9 @@
       strictRewrites: false,
       rewriterLogs: scramjetLogs,
       captureErrors: scramjetErrorCapture,
+      // Source maps are debug-only work for every rewritten module. Avoid
+      // generating/retaining them during ordinary script-heavy navigation.
+      sourcemaps: scramjetLogs || scramjetErrorCapture,
       cleanErrors: !scramjetErrorCapture,
       allowInvalidJs: true,
       allowFailedIntercepts: true,
@@ -2653,7 +2656,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v130';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v132';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2774,10 +2777,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v130';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v132';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v130';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v132';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -3925,7 +3928,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v130', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v132', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -3960,7 +3963,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v130',
+        script: '/1k123.js?build=nexus-v132',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -3994,7 +3997,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v130&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v132&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -4114,7 +4117,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v130',
+        script: '/1k123.js?build=nexus-v132',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -4136,7 +4139,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v130',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v132',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
@@ -4264,8 +4267,6 @@
   }
 
   function observeProxiedDocumentReady(frameWindow, callback, targetUrl) {
-    var waitForFullLoad = false;
-    try { waitForFullLoad = /(^|\.)cinecat\.eu$/i.test(new URL(targetUrl).hostname); } catch (_) {}
     var doc;
     try { doc = frameWindow && frameWindow.document; } catch (_) { doc = null; }
     if (!doc || typeof callback !== 'function') return function () {};
@@ -4280,9 +4281,8 @@
       if (settled) return;
       var state = 'unavailable';
       try { state = doc.readyState; } catch (_) {}
-      // Cinecat's interactive shell appears before its initial scripts/assets
-      // finish. Keep its loader until the document completes loading.
-      if (waitForFullLoad && state !== 'complete' && (!event || event.type !== 'load')) return;
+      // Cinecat has a separate rendered-content gate. Start that check at
+      // interactive, rather than waiting on unrelated full-load subresources.
       // DOMContentLoaded/readystatechange can occasionally be observed while
       // the document is still parsing. Do not mistake that for usable content.
       if (state === 'loading' && (!event || event.type !== 'load')) return;

@@ -66,6 +66,19 @@ test('a second 54-module Cinecat navigation needs no repeat upstream script tran
   }));
   assert.equal(calls, 54);
 });
+test('overlapping preload/import pairs need only one upstream download per public module', async () => {
+  const hybrid = transport(); let calls = 0;
+  hybrid.bare.request = async () => {
+    calls++;
+    return { status: 200, headers: { 'content-type': 'application/javascript', 'cache-control': 'public, max-age=3600' }, body: new Response('export default 42').body };
+  };
+  const urls = Array.from({ length: 54 }, (_, i) => new URL('https://beta.cinecat.eu/_app/immutable/chunks/module' + i + '.js'));
+  await Promise.all(urls.flatMap(url => [url, url]).map(async url => {
+    const r = await hybrid.request(url, 'GET', null, {}, null);
+    assert.equal(await new Response(r.body).text(), 'export default 42');
+  }));
+  assert.equal(calls, 54);
+});
 
 test('extensionless media avoids JSON cooldown fallback and holds a slot until consumed', async () => {
   const hybrid = transport();

@@ -95,7 +95,7 @@ test('proxied document readiness clears the startup overlay without waiting for 
   assert.equal(signals.length, 1);
 });
 
-test('Cinecat and its subdomains wait for complete loading, other sites remain interactive-ready', () => {
+test('Cinecat can start its separate render check at interactive without waiting for unrelated assets', () => {
   const context = vm.createContext({ URL });
   vm.runInContext(readinessHelper + '\nthis.observeReady = observeProxiedDocumentReady;', context);
   for (const hostname of ['cinecat.eu', 'beta.cinecat.eu', 'example.com', 'notcinecat.eu']) {
@@ -108,16 +108,13 @@ test('Cinecat and its subdomains wait for complete loading, other sites remain i
       removeEventListener(type) { listeners.delete('window:' + type); } };
     let calls = 0;
     context.observeReady(win, () => calls++, 'https://' + hostname + '/media/test');
-    const cinecat = hostname === 'cinecat.eu' || hostname === 'beta.cinecat.eu';
-    assert.equal(calls, cinecat ? 0 : 1, hostname);
-    if (cinecat) {
-      listeners.get('DOMContentLoaded')({ type: 'DOMContentLoaded' });
-      assert.equal(calls, 0);
-      doc.readyState = 'complete';
-      listeners.get('readystatechange')({ type: 'readystatechange' });
-      assert.equal(calls, 1);
-    }
+    assert.equal(calls, 1, hostname);
   }
+});
+
+test('debug source maps are opt-in rather than generated for every normal script load', () => {
+  assert.match(source, /sourcemaps: scramjetLogs \|\| scramjetErrorCapture/);
+  assert.match(source, /dismissRenderedPageLoader\(contextWindow, realUrl\)/);
 });
 
 test('already-interactive proxied documents are recognized immediately', () => {
