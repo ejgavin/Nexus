@@ -1807,7 +1807,9 @@
       }
       var style = doc.createElement('style');
       style.setAttribute('data-nexus-destination-hider', '1');
-      style.textContent = 'a[data-nexus-destination-hidden="1"]{cursor:pointer!important;}';
+      // Images, icons and text wrappers may set their own cursor. Cover the
+      // whole clickable subtree, not only the anchor whose href was hidden.
+      style.textContent = 'a[data-nexus-destination-hidden="1"],a[data-nexus-destination-hidden="1"] *{cursor:pointer!important;}';
       (doc.head || doc.documentElement || doc).appendChild(style);
     } catch (_) {}
   }
@@ -1829,6 +1831,7 @@
     link.setAttribute('data-nexus-destination', stored);
     link.setAttribute('data-nexus-destination-hidden', '1');
     link.classList.add('nexus-destination-hidden');
+    try { link.style.setProperty('cursor', 'pointer', 'important'); } catch (_) {}
     link.removeAttribute('href');
   }
 
@@ -1868,7 +1871,14 @@
     // Hide the hovered/focused link synchronously before the browser paints
     // its URL preview; composedPath also covers links inside shadow roots.
     var link = popupLinkFromTarget(event.target, event);
-    if (link) hideLinkDestination(link, event.currentTarget);
+    if (link) {
+      hideLinkDestination(link, event.currentTarget);
+      // Also handles shadow-root links and an inline cursor on the hovered
+      // image/icon, where the document stylesheet cannot win by inheritance.
+      if (hiddenLinkDestination(link)) {
+        try { if (event.target && event.target.style) event.target.style.setProperty('cursor', 'pointer', 'important'); } catch (_) {}
+      }
+    }
   }
 
   var popupBlockSequence = 0;
