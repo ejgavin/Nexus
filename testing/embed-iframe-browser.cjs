@@ -21,7 +21,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/math/')) requests.push({ staticFallback: req.url });
   if (url.pathname === '/fixture-parent') {
     const entry = url.searchParams.get('entry') || '/embed.html';
-    const src = origin + entry + '?httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=0&scramjetlogs=1#https://example.com/';
+    const src = origin + entry + '?httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=0&scramjetlogs=' + (process.env.NEXUS_LIVE_TARGET ? '0' : '1') + '#' + (process.env.NEXUS_LIVE_TARGET || 'https://example.com/');
     res.setHeader('Content-Type', 'text/html');
     return res.end('<!doctype html><title>Cross-site embed fixture</title><h1>Cross-site embed fixture</h1><iframe style="width:95vw;height:65vh" src="' + src.replace(/&/g, '&amp;') + '"></iframe><pre id="events"></pre><script>const events=[];addEventListener("message",e=>{events.push(e.data);document.querySelector("#events").textContent=events.slice(-8).map(x=>JSON.stringify({event:x.event||x.type,phase:x.details?.phase,url:x.url||x.details?.url,status:x.details?.status,title:x.title||x.details?.title})).join("\\n")})</script>');
   }
@@ -52,7 +52,7 @@ const server = http.createServer(async (req, res) => {
     const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css', '.woff': 'font/woff', '.woff2': 'font/woff2' };
     res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store');
-    if (pathname === '/config.js') data = data.toString().replace('https://somestuffserver.koyeb.app', origin);
+    if (pathname === '/config.js' && !process.env.NEXUS_LIVE_TARGET) data = data.toString().replace('https://somestuffserver.koyeb.app', origin);
     if (pathname === '/1k123.js' && process.env.NEXUS_IFRAME_TRACE) {
       const trace = 'function fixtureTrace(stage, extra) { fetch("/fixture-trace", {method:"POST",body:JSON.stringify({stage,scope:self.registration.scope,...extra})}).catch(()=>{}); }\n';
       data = trace + data.toString()
