@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v142'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v143'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -992,7 +992,7 @@ function forceKrillionLowPowerCookie(siteUrl) {
     Object.keys(jar.cookies || {}).forEach(function (key) {
       var current = jar.cookies[key] || {};
       var domain = String(current.domain || '').toLowerCase().replace(/^\./, '').replace(/\.$/, '');
-      if (String(current.name || '') === 'krillion-low-power' &&
+      if ((String(current.name || '') === 'krillion-low-power' || /(?:^|@)krillion-low-power(?:$|\|)/i.test(key)) &&
           (domain === 'krillion.io' || domain.endsWith('.krillion.io'))) matches.push(key);
     });
     if (matches.length === 1 && String(jar.cookies[matches[0]].value) === '1') {
