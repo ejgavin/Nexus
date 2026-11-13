@@ -2,14 +2,14 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v134';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v134';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v134';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v134';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v134';
-import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v134';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v134';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v134';
+import BareTransport from '../baremod/index.mjs?build=nexus-v140';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v140';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v140';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v140';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v140';
+import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v140';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v140';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v140';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -21,6 +21,21 @@ function endpoint(value) {
   } catch (_) {
     return String(value || '').slice(0, 240);
   }
+}
+
+function alignKrillionSubmissionHeaders(remote, method, headers) {
+  if (remote?.hostname !== 'krillion.io' && remote?.hostname !== 'www.krillion.io') return headers;
+  if (String(method || '').toUpperCase() !== 'POST' || remote.pathname !== '/api/submit') return headers;
+  // The game submits to a same-origin endpoint. In the proxied frame, browsers
+  // can report Nexus's origin instead of Krillion's; forward the destination
+  // site's origin/referrer for this one first-party API call.
+  const aligned = { ...headers };
+  for (const name of Object.keys(aligned)) {
+    if (/^(?:origin|referer)$/i.test(name)) delete aligned[name];
+  }
+  aligned.origin = 'https://krillion.io';
+  aligned.referer = 'https://krillion.io/';
+  return aligned;
 }
 
 function errorDetails(error) {
@@ -284,7 +299,7 @@ export default class HybridTransport {
     // Bare-Mux normally supplies a plain object, but Scramjet integrations can
     // pass a Headers instance. Normalize once so Bare can JSON-encode the
     // destination headers and every fallback receives the same set.
-    const requestHeaders = withNexusProxyUserAgent(headers);
+    const requestHeaders = alignKrillionSubmissionHeaders(remote, method, withNexusProxyUserAgent(headers));
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
     const verificationRequest = remote.hostname === 'jnn-pa.googleapis.com' ||
       remote.hostname === 'deviceintegritytokens-pa.googleapis.com' ||

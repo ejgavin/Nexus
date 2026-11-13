@@ -12,7 +12,7 @@ const codecContext = {};
 const config = readFileSync(new URL('../config.js', import.meta.url), 'utf8');
 vm.runInNewContext(config.slice(config.indexOf('function nexusLegacyCodecEncode('), config.indexOf('self.__nexusLegacyCodecEncode')), codecContext);
 
-function reader(source, prefix = '/math/_nexus-v134/') {
+function reader(source, prefix = '/math/_nexus-v140/') {
   // Exercise the actual vendored reader, with precisely its module bindings.
   const module = source.slice(source.indexOf('1472:function'), source.indexOf('1561:function'));
   const body = module.slice(module.indexOf('function c(e)'), module.lastIndexOf('}'));
@@ -31,13 +31,13 @@ test('reproduces the vendored script URL corruption before the patch', () => {
 });
 test('already-unwrapped absolute script URLs and app assets are unchanged', () => {
   const decode = reader(patched);
-  for (const url of [script, 'https://nexus.test/config.js?build=nexus-v134', 'https://other.test/math/https%3A%2F%2Fexample.com%2F', '/relative.js', 'data:text/javascript,1', 'blob:https://www.youtube.com/id']) {
+  for (const url of [script, 'https://nexus.test/config.js?build=nexus-v140', 'https://other.test/math/https%3A%2F%2Fexample.com%2F', '/relative.js', 'data:text/javascript,1', 'blob:https://www.youtube.com/id']) {
     assert.equal(decode(url), url);
   }
 });
 test('current, previous and legacy Nexus script routes return the exact destination', () => {
   const decode = reader(patched);
-  for (const prefix of ['/math/', '/math/_nexus-v101/', '/math/_nexus-v134/']) {
+  for (const prefix of ['/math/', '/math/_nexus-v101/', '/math/_nexus-v140/']) {
     for (const encode of [encodeURIComponent, codecContext.nexusNx1CodecEncode]) {
       assert.equal(decode('https://nexus.test' + prefix + encode(script)), script);
     }
@@ -46,7 +46,7 @@ test('current, previous and legacy Nexus script routes return the exact destinat
 test('proxy fragments survive URL reads without stripping a direct URL fragment', () => {
   const decode = reader(patched);
   assert.equal(decode(script + '#section'), script + '#section');
-  assert.equal(decode('https://nexus.test/math/_nexus-v134/' + encodeURIComponent(script) + '#section'), script + '#section');
+  assert.equal(decode('https://nexus.test/math/_nexus-v140/' + encodeURIComponent(script) + '#section'), script + '#section');
 });
 test('patch is idempotent, refuses ambiguous/new bundles and leaves URL writes unchanged', () => {
   assert.equal(patchContext.patchScramjetUrlReader(patched), patched);

@@ -121,7 +121,7 @@ test('nested relative WASM paths unwrap against the proxied game page in both co
   const worker = readFileSync(join(root, '1k123.js'), 'utf8');
   const context = vm.createContext({
     self: { ...scope, location: { origin: 'https://nexus.example' } },
-    _pref: '/math/_nexus-v134/',
+    _pref: '/math/_nexus-v140/',
     URL,
   });
   const helpersStart = worker.indexOf('function decodeApplicationPath(');
@@ -132,10 +132,10 @@ test('nested relative WASM paths unwrap against the proxied game page in both co
   vm.runInContext(worker.slice(unwrapStart, unwrapEnd), context);
 
   const gamePage = 'https://telatro.tomcat.sh/game/';
-  const alreadyProxiedWasm = 'https://nexus.example/math/_nexus-v134/love.wasm';
+  const alreadyProxiedWasm = 'https://nexus.example/math/_nexus-v140/love.wasm';
   for (const encode of [legacyEncode, nx1Encode]) {
-    const nested = 'https://nexus.example/math/_nexus-v134/' + encode(alreadyProxiedWasm);
-    const requestPath = '/math/_nexus-v134/' + encode(nested);
+    const nested = 'https://nexus.example/math/_nexus-v140/' + encode(alreadyProxiedWasm);
+    const requestPath = '/math/_nexus-v140/' + encode(nested);
     assert.equal(
       context.unwrapAppUrl(requestPath, gamePage),
       'https://telatro.tomcat.sh/game/love.wasm',

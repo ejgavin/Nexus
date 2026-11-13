@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v134'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v140'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -974,6 +974,47 @@ function setAetherPreferencesCookie(siteUrl, cookieString) {
   })();
 }
 
+// This cookie is a fixed, site-specific preference requested for Krillion.
+// Keep this worker message separate from the Aether writer so it cannot become
+// an arbitrary cross-origin cookie-setting interface.
+var _krillionLowPowerSeedPromise = null;
+function forceKrillionLowPowerCookie(siteUrl) {
+  return (async function () {
+    await _engineReady;
+    var target = new URL(siteUrl);
+    if (!/^https?:$/.test(target.protocol) || !/(^|\.)krillion\.io$/i.test(target.hostname)) {
+      throw new Error('Krillion cookie seeding requires a krillion.io URL');
+    }
+    var jar = _engine && _engine.cookieStore;
+    if (!jar || typeof jar.setCookies !== 'function') throw new Error('Scramjet cookie store is not ready');
+    var cookie = 'krillion-low-power=1; Domain=.krillion.io; Path=/; Max-Age=31536000; Secure; SameSite=Lax';
+    var matches = [];
+    Object.keys(jar.cookies || {}).forEach(function (key) {
+      var current = jar.cookies[key] || {};
+      var domain = String(current.domain || '').toLowerCase().replace(/^\./, '').replace(/\.$/, '');
+      if (String(current.name || '') === 'krillion-low-power' &&
+          (domain === 'krillion.io' || domain.endsWith('.krillion.io'))) matches.push(key);
+    });
+    if (matches.length === 1 && String(jar.cookies[matches[0]].value) === '1') {
+      return { set: 0, hostname: target.hostname, name: 'krillion-low-power' };
+    }
+    // Remove stale values/path variants first so the browser cannot send both
+    // krillion-low-power=0 and krillion-low-power=1 on the same request.
+    matches.forEach(function (key) { delete jar.cookies[key]; });
+    jar.setCookies([cookie], target);
+    await persistScramjetStoreValue('cookies', JSON.parse(jar.dump()));
+    return { set: 1, hostname: target.hostname, name: 'krillion-low-power' };
+  })();
+}
+
+function setKrillionLowPowerCookie(siteUrl) {
+  if (_krillionLowPowerSeedPromise) return _krillionLowPowerSeedPromise;
+  _krillionLowPowerSeedPromise = forceKrillionLowPowerCookie(siteUrl).finally(function () {
+    _krillionLowPowerSeedPromise = null;
+  });
+  return _krillionLowPowerSeedPromise;
+}
+
 async function ensureConfig() {
   await _engineReady;
   if (_hydrated && configReady(_engine.config)) return true;
@@ -1565,6 +1606,14 @@ async function handleRequest(event) {
   }
 
   try {
+    if (url.origin === self.location.origin && url.pathname.indexOf(_pref) === 0) {
+      var krillionDestination = null;
+      try { krillionDestination = new URL(unwrapAppUrl(url.pathname)); } catch (_) {}
+      if (krillionDestination && /(^|\.)krillion\.io$/i.test(krillionDestination.hostname)) {
+        try { await setKrillionLowPowerCookie(krillionDestination.origin + '/'); }
+        catch (error) { L.warn('Krillion low-power cookie enforcement failed', error); }
+      }
+    }
     if (routeApplicationRequest(event, url)) {
       var referrer = proxiedIframeReferrer(event.request);
       var targetUrl = '';
@@ -1828,6 +1877,21 @@ self.addEventListener('message', function (msg) {
       if (msg.source) {
         try { msg.source.postMessage(reply); } catch (_) {}
       }
+    });
+    return;
+  }
+  if (data.type === 'nexus-seed-krillion-low-power') {
+    var krillionPromise = setKrillionLowPowerCookie(data.siteUrl).then(function (result) {
+      return { type: 'nexus-seed-krillion-low-power-result', id: data.id || '', ok: true, result: result };
+    }).catch(function (error) {
+      return { type: 'nexus-seed-krillion-low-power-result', id: data.id || '', ok: false,
+        error: error && error.message ? error.message : String(error) };
+    });
+    if (typeof msg.waitUntil === 'function') { try { msg.waitUntil(krillionPromise); } catch (_) {} }
+    krillionPromise.then(function (reply) {
+      var port = msg.ports && msg.ports[0];
+      if (port) { try { port.postMessage(reply); return; } catch (_) {} }
+      if (msg.source) { try { msg.source.postMessage(reply); } catch (_) {} }
     });
     return;
   }
