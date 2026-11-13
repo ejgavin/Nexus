@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const worker = readFileSync(new URL('../1k123.js', import.meta.url), 'utf8');
+const embed = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
 const start = worker.indexOf('var _krillionLowPowerSeedPromise = null;');
 const end = worker.indexOf('\nasync function ensureConfig(', start);
 let persisted = 0;
@@ -58,4 +59,20 @@ test('the worker re-enforces the cookie before every proxied Krillion request', 
   const forward = handler.indexOf('if (routeApplicationRequest(event, url))');
   assert.ok(enforcement >= 0 && forward > enforcement);
   assert.match(handler.slice(enforcement - 500, forward), /unwrapAppUrl\(url\.pathname\)/);
+});
+
+test('the proxied document context receives the cookie before site scripts run', () => {
+  const helperStart = embed.indexOf('  function syncKrillionContextCookie(');
+  const helperEnd = embed.indexOf('\n  async function seedAetherPreferences(', helperStart);
+  const pageJar = { cookies: { old: { name: 'krillion-low-power', value: '0', domain: '.krillion.io' } },
+    setCookies(cookies) { this.written = cookies[0]; }, };
+  const pageDocument = {};
+  const testContext = vm.createContext({ URL });
+  vm.runInContext(embed.slice(helperStart, helperEnd) + ';this.sync=syncKrillionContextCookie;', testContext);
+  assert.equal(testContext.sync({ document: pageDocument }, { cookieStore: pageJar }, 'https://krillion.io/'), true);
+  assert.match(pageJar.written, /^krillion-low-power=1;/);
+  assert.match(pageDocument.cookie, /^krillion-low-power=1;/);
+  assert.deepEqual(Object.keys(pageJar.cookies), []);
+  assert.equal(testContext.sync({ document: {} }, { cookieStore: pageJar }, 'https://other.test/'), false);
+  assert.match(embed, /syncKrillionContextCookie\(contextWindow, e && e\.client, lastAllowedUrl \|\| url\)/);
 });
