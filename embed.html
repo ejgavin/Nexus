@@ -6,9 +6,9 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <script src="/cinecat-preferences.js?build=nexus-v141&nexusasset=1"></script>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v141"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v141"/>
+  <script src="/cinecat-preferences.js?build=nexus-v142&nexusasset=1"></script>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v142"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v142"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -16,7 +16,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v141';
+    window.__nexusSwBuild = 'nexus-v142';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -246,10 +246,10 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v141"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v141"></script>
-  <script src="/config.js?build=nexus-v141&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v141&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v142"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v142"></script>
+  <script src="/config.js?build=nexus-v142&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v142&nexusasset=1"></script>
 </head>
 <body>
 <button id="embed-blank-launch" type="button" title="Open in about:blank" aria-label="Open current page in about:blank" disabled>
@@ -2647,8 +2647,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v141',
-      all:  '/q9vx/sj.all.js?build=nexus-v141&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v142',
+      all:  '/q9vx/sj.all.js?build=nexus-v142&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2682,7 +2682,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v141';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v142';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2803,10 +2803,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v141';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v142';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v141';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v142';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -3058,7 +3058,8 @@
 
   function syncKrillionContextCookie(contextWindow, contextClient, pageUrl) {
     var target;
-    try { target = new URL(pageUrl || ''); } catch (_) { return false; }
+    try { target = new URL(contextClient && contextClient.url ? contextClient.url.href || contextClient.url : pageUrl || ''); }
+    catch (_) { try { target = new URL(pageUrl || ''); } catch (__) { return false; } }
     if (!/(^|\.)krillion\.io$/i.test(target.hostname)) return false;
     var cookie = 'krillion-low-power=1; Domain=.krillion.io; Path=/; Max-Age=31536000; Secure; SameSite=Lax';
     try {
@@ -3076,6 +3077,28 @@
       // Set it in the active virtual page too. Some applications read
       // document.cookie synchronously during their first script evaluation.
       if (contextWindow && contextWindow.document) contextWindow.document.cookie = cookie;
+      // Keep the preference authoritative if site code reads or rewrites the
+      // cookie later in this document's lifetime.
+      var documentPrototype = contextWindow && contextWindow.Document && contextWindow.Document.prototype;
+      var descriptor = documentPrototype && Object.getOwnPropertyDescriptor(documentPrototype, 'cookie');
+      if (descriptor && descriptor.configurable && descriptor.get && descriptor.set && !descriptor.get.__nexusKrillionForced) {
+        var originalGet = descriptor.get;
+        var originalSet = descriptor.set;
+        var forcedGet = function () {
+          var current = String(originalGet.call(this) || '');
+          var entries = current.split(';').map(function (part) { return part.trim(); })
+            .filter(function (part) { return part && !/^krillion-low-power\s*=/i.test(part); });
+          entries.push('krillion-low-power=1');
+          return entries.join('; ');
+        };
+        var forcedSet = function (value) {
+          originalSet.call(this, value);
+          if (/^\s*krillion-low-power\s*=/i.test(String(value || ''))) originalSet.call(this, cookie);
+        };
+        forcedGet.__nexusKrillionForced = true;
+        Object.defineProperty(documentPrototype, 'cookie', { configurable: true, enumerable: descriptor.enumerable,
+          get: forcedGet, set: forcedSet });
+      }
       return true;
     } catch (_) { return false; }
   }
@@ -4025,7 +4048,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v141', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v142', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -4060,7 +4083,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v141',
+        script: '/1k123.js?build=nexus-v142',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -4094,7 +4117,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v141&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v142&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -4214,7 +4237,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v141',
+        script: '/1k123.js?build=nexus-v142',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -4236,7 +4259,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v141',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v142',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

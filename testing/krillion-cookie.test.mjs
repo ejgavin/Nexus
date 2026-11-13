@@ -66,13 +66,27 @@ test('the proxied document context receives the cookie before site scripts run',
   const helperEnd = embed.indexOf('\n  async function seedAetherPreferences(', helperStart);
   const pageJar = { cookies: { old: { name: 'krillion-low-power', value: '0', domain: '.krillion.io' } },
     setCookies(cookies) { this.written = cookies[0]; }, };
-  const pageDocument = {};
+  const cookieRecords = [];
+  const documentPrototype = {};
+  Object.defineProperty(documentPrototype, 'cookie', { configurable: true,
+    get() { return cookieRecords.map(item => `${item.name}=${item.value}`).join('; '); },
+    set(value) {
+      const [pair] = String(value).split(';'); const [name, cookieValue] = pair.split('=');
+      const old = cookieRecords.findIndex(item => item.name === name);
+      if (old >= 0) cookieRecords.splice(old, 1);
+      cookieRecords.push({ name, value: cookieValue });
+    } });
+  const pageDocument = Object.create(documentPrototype);
   const testContext = vm.createContext({ URL });
   vm.runInContext(embed.slice(helperStart, helperEnd) + ';this.sync=syncKrillionContextCookie;', testContext);
-  assert.equal(testContext.sync({ document: pageDocument }, { cookieStore: pageJar }, 'https://krillion.io/'), true);
+  assert.equal(testContext.sync({ Document: { prototype: documentPrototype }, document: pageDocument },
+    { cookieStore: pageJar, url: new URL('https://krillion.io/') }, 'https://krillion.io/'), true);
   assert.match(pageJar.written, /^krillion-low-power=1;/);
-  assert.match(pageDocument.cookie, /^krillion-low-power=1;/);
+  assert.equal(pageDocument.cookie, 'krillion-low-power=1');
   assert.deepEqual(Object.keys(pageJar.cookies), []);
+  pageDocument.cookie = 'krillion-low-power=0; Path=/';
+  assert.match(pageDocument.cookie, /krillion-low-power=1/);
+  assert.equal(cookieRecords.find(item => item.name === 'krillion-low-power').value, '1');
   assert.equal(testContext.sync({ document: {} }, { cookieStore: pageJar }, 'https://other.test/'), false);
   assert.match(embed, /syncKrillionContextCookie\(contextWindow, e && e\.client, lastAllowedUrl \|\| url\)/);
 });

@@ -105,14 +105,14 @@ test('legacy getPort handoffs rotate a stale worker and transfer only the pingab
     Date,
     String,
     encodeURIComponent,
-    globalThis: { location: { href: 'https://nexus.test/', origin: 'https://nexus.test' }, __nexusSwBuild: 'nexus-v141' },
+    globalThis: { location: { href: 'https://nexus.test/', origin: 'https://nexus.test' }, __nexusSwBuild: 'nexus-v142' },
   };
   vm.runInNewContext(`${patchedResponder.slice(start, end)}\nglobalThis.respond=d;`, context);
-  context.globalThis.respond('/m4thx/worker.js?build=nexus-v141', true);
+  context.globalThis.respond('/m4thx/worker.js?build=nexus-v142', true);
   await listeners[0]({ data: { type: 'getPort', port: transferred, requestId: 'repair-shared-id' } });
 
   assert.equal(transferred.transferred.valid, true);
-  assert.match(localStorage['bare-mux-path'], /build=nexus-v141/);
+  assert.match(localStorage['bare-mux-path'], /build=nexus-v142/);
   assert.match(localStorage['bare-mux-path'], /muxRecovery=repair-shared-id/);
 });
 

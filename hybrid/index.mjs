@@ -2,14 +2,14 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v141';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v141';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v141';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v141';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v141';
-import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v141';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v141';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v141';
+import BareTransport from '../baremod/index.mjs?build=nexus-v142';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v142';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v142';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v142';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v142';
+import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v142';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v142';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v142';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -23,18 +23,28 @@ function endpoint(value) {
   }
 }
 
-function alignKrillionSubmissionHeaders(remote, method, headers) {
-  if (remote?.hostname !== 'krillion.io' && remote?.hostname !== 'www.krillion.io') return headers;
-  if (String(method || '').toUpperCase() !== 'POST' || remote.pathname !== '/api/submit') return headers;
-  // The game submits to a same-origin endpoint. In the proxied frame, browsers
-  // can report Nexus's origin instead of Krillion's; forward the destination
-  // site's origin/referrer for this one first-party API call.
+function alignKrillionRequestHeaders(remote, method, headers) {
+  if (!/(^|\.)krillion\.io$/i.test(remote?.hostname || '')) return headers;
   const aligned = { ...headers };
+  const cookies = [];
   for (const name of Object.keys(aligned)) {
-    if (/^(?:origin|referer)$/i.test(name)) delete aligned[name];
+    if (/^cookie$/i.test(name)) {
+      cookies.push(...String(aligned[name] || '').split(';').map(value => value.trim()).filter(Boolean));
+      delete aligned[name];
+    }
   }
-  aligned.origin = 'https://krillion.io';
-  aligned.referer = 'https://krillion.io/';
+  const preservedCookies = cookies.filter(value => !/^krillion-low-power\s*=/i.test(value));
+  preservedCookies.push('krillion-low-power=1');
+  aligned.Cookie = preservedCookies.join('; ');
+  // Same-origin answer submissions must carry Krillion's site identity rather
+  // than Nexus's hosting origin.
+  if (String(method || '').toUpperCase() === 'POST' && remote.pathname === '/api/submit') {
+    for (const name of Object.keys(aligned)) {
+      if (/^(?:origin|referer)$/i.test(name)) delete aligned[name];
+    }
+    aligned.origin = 'https://krillion.io';
+    aligned.referer = 'https://krillion.io/';
+  }
   return aligned;
 }
 
@@ -299,7 +309,7 @@ export default class HybridTransport {
     // Bare-Mux normally supplies a plain object, but Scramjet integrations can
     // pass a Headers instance. Normalize once so Bare can JSON-encode the
     // destination headers and every fallback receives the same set.
-    const requestHeaders = alignKrillionSubmissionHeaders(remote, method, withNexusProxyUserAgent(headers));
+    const requestHeaders = alignKrillionRequestHeaders(remote, method, withNexusProxyUserAgent(headers));
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
     const verificationRequest = remote.hostname === 'jnn-pa.googleapis.com' ||
       remote.hostname === 'deviceintegritytokens-pa.googleapis.com' ||
