@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v143'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v144'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -992,8 +992,11 @@ function forceKrillionLowPowerCookie(siteUrl) {
     Object.keys(jar.cookies || {}).forEach(function (key) {
       var current = jar.cookies[key] || {};
       var domain = String(current.domain || '').toLowerCase().replace(/^\./, '').replace(/\.$/, '');
-      if ((String(current.name || '') === 'krillion-low-power' || /(?:^|@)krillion-low-power(?:$|\|)/i.test(key)) &&
-          (domain === 'krillion.io' || domain.endsWith('.krillion.io'))) matches.push(key);
+      var normalizedKey = String(key).toLowerCase();
+      var isKrillionCookie = normalizedKey === 'krillion.io@krillion-low-power' ||
+        normalizedKey.endsWith('@krillion.io@krillion-low-power') ||
+        String(current.name || '') === 'krillion-low-power';
+      if (isKrillionCookie && (!domain || domain === 'krillion.io' || domain.endsWith('.krillion.io'))) matches.push(key);
     });
     if (matches.length === 1 && String(jar.cookies[matches[0]].value) === '1') {
       return { set: 0, hostname: target.hostname, name: 'krillion-low-power' };
