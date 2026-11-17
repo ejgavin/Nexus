@@ -24,7 +24,11 @@ function endpoint(value) {
 }
 
 function alignKrillionRequestHeaders(remote, method, headers) {
-  if (!/(^|\.)krillion\.io$/i.test(remote?.hostname || '')) return headers;
+  const host = String(remote?.hostname || '').toLowerCase();
+  const cookieDomain = host === 'krillionfree.com' || host.endsWith('.krillionfree.com')
+    ? 'krillionfree.com'
+    : host === 'krillion.io' || host.endsWith('.krillion.io') ? 'krillion.io' : '';
+  if (!cookieDomain) return headers;
   const aligned = { ...headers };
   const cookies = [];
   for (const name of Object.keys(aligned)) {
@@ -39,12 +43,12 @@ function alignKrillionRequestHeaders(remote, method, headers) {
   // Same-origin answer submissions must carry Krillion's site identity rather
   // than Nexus's hosting origin.
   if (String(method || '').toUpperCase() === 'POST' &&
-      (remote.pathname === '/api/submit' || remote.pathname === '/api/game/start')) {
+      (/^\/api\/(?:submit|game\/(?:start|visit))$/.test(remote.pathname))) {
     for (const name of Object.keys(aligned)) {
       if (/^(?:origin|referer)$/i.test(name)) delete aligned[name];
     }
-    aligned.origin = 'https://krillion.io';
-    aligned.referer = 'https://krillion.io/';
+    aligned.origin = `https://${cookieDomain}`;
+    aligned.referer = `https://${cookieDomain}/`;
   }
   return aligned;
 }
