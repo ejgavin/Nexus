@@ -38,7 +38,8 @@ function alignKrillionRequestHeaders(remote, method, headers) {
   aligned.Cookie = preservedCookies.join('; ');
   // Same-origin answer submissions must carry Krillion's site identity rather
   // than Nexus's hosting origin.
-  if (String(method || '').toUpperCase() === 'POST' && remote.pathname === '/api/submit') {
+  if (String(method || '').toUpperCase() === 'POST' &&
+      (remote.pathname === '/api/submit' || remote.pathname === '/api/game/start')) {
     for (const name of Object.keys(aligned)) {
       if (/^(?:origin|referer)$/i.test(name)) delete aligned[name];
     }
