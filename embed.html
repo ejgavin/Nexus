@@ -6,9 +6,9 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <script src="/cinecat-preferences.js?build=nexus-v144&nexusasset=1"></script>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v144"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v144"/>
+  <script src="/cinecat-preferences.js?build=nexus-v147&nexusasset=1"></script>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v147"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v147"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -16,7 +16,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v144';
+    window.__nexusSwBuild = 'nexus-v147';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -40,12 +40,12 @@
       transition:opacity .3s,visibility 0s}
     #status.hide{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .3s,visibility 0s .3s}
     .pumpkin-loading{display:flex;flex-direction:column;align-items:center;gap:23px;padding:28px;text-align:center;max-width:360px}
-    .pumpkin-scene{position:relative;width:180px;height:162px}
+    .pumpkin-scene{position:relative;width:280px;height:184px}
     .pumpkin-scene::before{content:"";position:absolute;inset:21px 0 -4px;border-radius:50%;
       background:radial-gradient(ellipse,#8fd9ff22,transparent 68%);animation:pumpkin-glow 3s ease-in-out infinite}
-    .pumpkin-shadow{position:absolute;bottom:0;left:40px;width:100px;height:13px;border-radius:50%;
+    .pumpkin-shadow{position:absolute;bottom:5px;left:32px;width:216px;height:15px;border-radius:50%;
       background:#0007;filter:blur(5px);animation:pumpkin-shadow 3s ease-in-out infinite}
-    .loading-pumpkin{position:absolute;inset:0;width:180px;height:150px;filter:drop-shadow(0 0 14px #ff761b20);
+    .loading-pumpkin{position:absolute;inset:0;width:280px;height:184px;filter:drop-shadow(0 8px 20px #0008);
       animation:pumpkin-float 3s ease-in-out infinite}
     .pumpkin-face{animation:pumpkin-glow 2.3s ease-in-out infinite alternate}
     .pumpkin-spark{position:absolute;color:#d8f3ff;font:18px Georgia,serif;animation:pumpkin-spark 3.2s ease-in-out infinite}
@@ -69,7 +69,7 @@
     @keyframes pumpkin-spark{0%,100%{opacity:.2;transform:translateY(3px) scale(.8)}50%{opacity:.9;transform:translateY(-4px) scale(1)}}
     @keyframes pumpkin-dot{0%,65%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
     @media(prefers-reduced-motion:reduce){#status *,#status ::before{animation:none!important}#status{transition:none}}
-    @media(max-height:280px){.pumpkin-loading{gap:10px;padding:12px}.pumpkin-scene{width:144px;height:130px}.loading-pumpkin{width:144px;height:120px}.pumpkin-shadow{left:32px;width:80px}}
+    @media(max-height:280px){.pumpkin-loading{gap:10px;padding:12px}.pumpkin-scene{width:210px;height:138px}.loading-pumpkin{width:210px;height:138px}.pumpkin-shadow{left:24px;width:162px}}
 
     /* Persistent lock indicator — always visible while restriction is active */
     #lock-banner{
@@ -246,10 +246,10 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v144"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v144"></script>
-  <script src="/config.js?build=nexus-v144&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v144&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v147"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v147"></script>
+  <script src="/config.js?build=nexus-v147&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v147&nexusasset=1"></script>
 </head>
 <body>
 <button id="embed-blank-launch" type="button" title="Open in about:blank" aria-label="Open current page in about:blank" disabled>
@@ -260,31 +260,36 @@
   <div class="pumpkin-loading">
     <div class="pumpkin-scene" aria-hidden="true">
       <div class="pumpkin-shadow"></div>
-      <svg class="loading-pumpkin" viewBox="0 0 240 170" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <svg class="loading-pumpkin" viewBox="0 0 280 184" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
-          <linearGradient id="holiday-tree" x1="57" y1="27" x2="57" y2="137" gradientUnits="userSpaceOnUse"><stop stop-color="#53bd83"/><stop offset="1" stop-color="#176747"/></linearGradient>
-          <linearGradient id="holiday-gold" x1="158" y1="57" x2="207" y2="126" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0a8"/><stop offset=".5" stop-color="#e8b84f"/><stop offset="1" stop-color="#ad7027"/></linearGradient>
+          <linearGradient id="holiday-tree" x1="73" y1="23" x2="73" y2="154" gradientUnits="userSpaceOnUse"><stop stop-color="#45b981"/><stop offset="1" stop-color="#126044"/></linearGradient>
+          <linearGradient id="holiday-gold" x1="177" y1="44" x2="250" y2="147" gradientUnits="userSpaceOnUse"><stop stop-color="#fff3bd"/><stop offset=".5" stop-color="#e9bd62"/><stop offset="1" stop-color="#a87232"/></linearGradient>
+          <radialGradient id="holiday-snow"><stop stop-color="#e9f8ff"/><stop offset="1" stop-color="#94cbe5"/></radialGradient>
         </defs>
-        <!-- Christmas tree: layered boughs, star, garland and bright ornaments. -->
-        <path d="m57 20 5 9 10 1-7 7 2 10-10-5-9 5 2-10-7-7 10-1 4-9Z" fill="#ffe58b" stroke="#fff5ce" stroke-width="1.5"/>
-        <path d="m57 35-17 26h11L34 82h13L27 108h19L20 137h74L75 108h19L67 82h13L63 61h11L57 35Z" fill="url(#holiday-tree)" stroke="#a9f0c9" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M52 137h11v15H52z" fill="#99623f"/>
-        <path d="M39 83c10 7 24 8 36 1M31 109c16 9 36 10 52 1" stroke="#f4d47b" stroke-width="2" stroke-linecap="round"/>
-        <circle cx="56" cy="63" r="3.5" fill="#f87577" stroke="#ffd0ca"/><circle cx="45" cy="91" r="3.5" fill="#8ddcff" stroke="#dff8ff"/>
-        <circle cx="69" cy="97" r="3.5" fill="#f3d86b" stroke="#fff0ad"/><circle cx="39" cy="119" r="3.5" fill="#f3d86b" stroke="#fff0ad"/>
-        <circle cx="67" cy="122" r="3.5" fill="#f87577" stroke="#ffd0ca"/><circle cx="57" cy="79" r="3" fill="#f3d86b" stroke="#fff0ad"/>
-        <!-- Hanukkah menorah: nine separate candle cups, with the shamash raised. -->
-        <g stroke="url(#holiday-gold)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M125 126h92M140 126v-30m18 30V81m18 45V47m18 79V81m18 45V96"/>
-          <path d="M140 96c0-8 7-14 15-14s13 6 13 14m-30 0h30M158 81c0-8 7-14 15-14s13 6 13 14m-30 0h30M176 47c0-8 7-14 15-14s13 6 13 14m-30 0h30M194 81c0-8 7-14 15-14s13 6 13 14m-30 0h30M212 96c0-8 7-14 15-14"/>
-          <path d="M169 126v8m-22 0h44m-36 7h28"/>
+        <!-- A snowy, balanced tableau: decorated evergreen and unmistakable nine-candle menorah. -->
+        <ellipse cx="140" cy="161" rx="120" ry="12" fill="#b8e7ff" fill-opacity=".12"/>
+        <path d="m72 14 5 10 11 1-8 8 2 11-10-5-10 5 2-11-8-8 11-1 5-10Z" fill="#ffe7a0" stroke="#fff7d5" stroke-width="1.5"/>
+        <path d="m72 34-19 30h13L46 91h15L38 119h19L28 151h88l-29-32h19L91 91h15L85 64h13L72 34Z" fill="url(#holiday-tree)" stroke="#9be2bd" stroke-width="2.5" stroke-linejoin="round"/>
+        <path d="M65 151h14v14H65z" rx="2" fill="#966543"/>
+        <path d="M52 92c11 8 28 9 41 1M43 121c18 10 39 11 58 1" stroke="#f1d990" stroke-width="2.5" stroke-linecap="round"/>
+        <circle cx="70" cy="66" r="4" fill="#f27b80" stroke="#ffd4d6"/><circle cx="57" cy="101" r="4" fill="#a5e2ff" stroke="#e8f9ff"/>
+        <circle cx="87" cy="107" r="4" fill="#ffe28a" stroke="#fff4c7"/><circle cx="48" cy="133" r="4" fill="#ffe28a" stroke="#fff4c7"/>
+        <circle cx="82" cy="138" r="4" fill="#f27b80" stroke="#ffd4d6"/><circle cx="73" cy="83" r="3.5" fill="#ffe28a" stroke="#fff4c7"/>
+        <!-- Menorah body: eight equal branches around the raised shamash; nine distinct lit candles. -->
+        <g stroke="url(#holiday-gold)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M145 145h124M151 145V82m15 63V74m15 71V66m15 79V58m15 87V38m15 107V58m15 0v87m15-63v63m15-55v55"/>
+          <path d="M151 82c0-8 7-14 15-14s15 6 15 14M166 74c0-8 7-14 15-14s15 6 15 14M181 66c0-8 7-14 15-14s15 6 15 14M196 58c0-8 7-14 15-14s15 6 15 14M211 38c0-8 7-14 15-14s15 6 15 14M226 58c0-8 7-14 15-14s15 6 15 14M241 66c0-8 7-14 15-14s15 6 15 14M256 74c0-8 7-14 15-14"/>
+          <path d="M211 145v9m-27 0h54m-43 8h32"/>
         </g>
-        <g fill="#fff0a8" stroke="#fff8d7" stroke-width="1.2">
-          <path d="M136 54c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z"/><path d="M154 39c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z"/>
-          <path d="M172 5c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z" transform="translate(0 26)"/>
-          <path d="M190 39c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z"/><path d="M208 54c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z"/>
+        <!-- Nine individual candle flames, including the elevated shamash. -->
+        <g fill="#ffe8a3" stroke="#fff8de" stroke-width="1.3">
+          <path d="M146 62c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/><path d="M161 54c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/>
+          <path d="M176 46c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/><path d="M191 38c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/>
+          <path d="M206 18c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/>
+          <path d="M221 38c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/><path d="M236 46c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/>
+          <path d="M251 54c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/><path d="M266 62c-6-7 0-11 4-18 4 7 9 11 4 18-2 3-6 3-8 0Z"/>
         </g>
-        <path d="M111 35v5m-2.5-2.5h5M111 68v4m-2-2h4M225 25v5m-2.5-2.5h5" stroke="#dff7ff" stroke-width="2" stroke-linecap="round"/>
+        <g fill="url(#holiday-snow)"><circle cx="20" cy="47" r="2"/><circle cx="126" cy="28" r="2.4"/><circle cx="132" cy="113" r="1.8"/><circle cx="118" cy="73" r="1.6"/><circle cx="276" cy="112" r="2.2"/><circle cx="25" cy="82" r="1.5"/></g>
       </svg>
       <span class="pumpkin-spark one">✦</span><span class="pumpkin-spark two">✧</span><span class="pumpkin-spark three">✦</span>
     </div>
@@ -2650,8 +2655,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v144',
-      all:  '/q9vx/sj.all.js?build=nexus-v144&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v147',
+      all:  '/q9vx/sj.all.js?build=nexus-v147&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2685,7 +2690,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v144';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v147';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2806,10 +2811,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v144';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v147';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v144';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v147';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -4057,7 +4062,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v144', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v147', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -4092,7 +4097,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v144',
+        script: '/1k123.js?build=nexus-v147',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -4126,7 +4131,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v144&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v147&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -4246,7 +4251,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v144',
+        script: '/1k123.js?build=nexus-v147',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -4268,7 +4273,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v144',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v147',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
