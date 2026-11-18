@@ -260,15 +260,31 @@
   <div class="pumpkin-loading">
     <div class="pumpkin-scene" aria-hidden="true">
       <div class="pumpkin-shadow"></div>
-      <svg class="loading-pumpkin" viewBox="0 0 180 150" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M90 21 66 58h15L57 88h22L49 119h82l-30-31h22L99 58h15L90 21Z" fill="#25865e" stroke="#9ce6c3" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M84 119h12v16H84z" fill="#a9774e"/>
-        <path d="M90 21v114" stroke="#ffe39a" stroke-width="2" stroke-dasharray="3 7"/>
-        <circle cx="90" cy="18" r="8" fill="#ffe58b" stroke="#fff5ce" stroke-width="2"/>
-        <circle cx="72" cy="63" r="3" fill="#e95757"/><circle cx="106" cy="78" r="3" fill="#f3d86b"/><circle cx="77" cy="101" r="3" fill="#e95757"/><circle cx="111" cy="107" r="3" fill="#7ed8ff"/>
-        <path d="M28 113V72m-14 41V84m28 29V84m-14-12V54m-22 59h44M14 84c0-8 14-8 14 0 0-8 14-8 14 0M28 54c0-8 14-8 14 0" stroke="#91dfff" stroke-width="3" stroke-linecap="round"/>
-        <path d="M18 66v-7m10-10v-7m10 20v-7m10 18v-7" stroke="#ffe58b" stroke-width="4" stroke-linecap="round"/>
-        <path d="M148 24v5m-2.5-2.5h5M150 73v4m-2-2h4M22 28v4m-2-2h4" stroke="#dff7ff" stroke-width="2" stroke-linecap="round"/>
+      <svg class="loading-pumpkin" viewBox="0 0 240 170" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="holiday-tree" x1="57" y1="27" x2="57" y2="137" gradientUnits="userSpaceOnUse"><stop stop-color="#53bd83"/><stop offset="1" stop-color="#176747"/></linearGradient>
+          <linearGradient id="holiday-gold" x1="158" y1="57" x2="207" y2="126" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0a8"/><stop offset=".5" stop-color="#e8b84f"/><stop offset="1" stop-color="#ad7027"/></linearGradient>
+        </defs>
+        <!-- Christmas tree: layered boughs, star, garland and bright ornaments. -->
+        <path d="m57 20 5 9 10 1-7 7 2 10-10-5-9 5 2-10-7-7 10-1 4-9Z" fill="#ffe58b" stroke="#fff5ce" stroke-width="1.5"/>
+        <path d="m57 35-17 26h11L34 82h13L27 108h19L20 137h74L75 108h19L67 82h13L63 61h11L57 35Z" fill="url(#holiday-tree)" stroke="#a9f0c9" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M52 137h11v15H52z" fill="#99623f"/>
+        <path d="M39 83c10 7 24 8 36 1M31 109c16 9 36 10 52 1" stroke="#f4d47b" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="56" cy="63" r="3.5" fill="#f87577" stroke="#ffd0ca"/><circle cx="45" cy="91" r="3.5" fill="#8ddcff" stroke="#dff8ff"/>
+        <circle cx="69" cy="97" r="3.5" fill="#f3d86b" stroke="#fff0ad"/><circle cx="39" cy="119" r="3.5" fill="#f3d86b" stroke="#fff0ad"/>
+        <circle cx="67" cy="122" r="3.5" fill="#f87577" stroke="#ffd0ca"/><circle cx="57" cy="79" r="3" fill="#f3d86b" stroke="#fff0ad"/>
+        <!-- Hanukkah menorah: nine separate candle cups, with the shamash raised. -->
+        <g stroke="url(#holiday-gold)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M125 126h92M140 126v-30m18 30V81m18 45V47m18 79V81m18 45V96"/>
+          <path d="M140 96c0-8 7-14 15-14s13 6 13 14m-30 0h30M158 81c0-8 7-14 15-14s13 6 13 14m-30 0h30M176 47c0-8 7-14 15-14s13 6 13 14m-30 0h30M194 81c0-8 7-14 15-14s13 6 13 14m-30 0h30M212 96c0-8 7-14 15-14"/>
+          <path d="M169 126v8m-22 0h44m-36 7h28"/>
+        </g>
+        <g fill="#fff0a8" stroke="#fff8d7" stroke-width="1.2">
+          <path d="M136 54c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z"/><path d="M154 39c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z"/>
+          <path d="M172 5c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z" transform="translate(0 26)"/>
+          <path d="M190 39c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z"/><path d="M208 54c-7-8 1-12 4-19 4 7 10 12 4 19-2 3-6 3-8 0Z"/>
+        </g>
+        <path d="M111 35v5m-2.5-2.5h5M111 68v4m-2-2h4M225 25v5m-2.5-2.5h5" stroke="#dff7ff" stroke-width="2" stroke-linecap="round"/>
       </svg>
       <span class="pumpkin-spark one">✦</span><span class="pumpkin-spark two">✧</span><span class="pumpkin-spark three">✦</span>
     </div>
@@ -279,7 +295,7 @@
     <div class="pumpkin-progress-meta" aria-hidden="true"><span id="loading-progress-count">Getting ready…</span><span id="loading-progress-percent">~0%</span></div>
     <div class="pumpkin-progress-track" aria-hidden="true">
       <div class="pumpkin-progress-fill"></div>
-      <svg class="pumpkin-progress-marker" viewBox="0 0 24 24" fill="none"><path d="M12 2 9 7h2l-4 5h3l-4 6h12l-4-6h3l-4-5h2l-3-5Z" fill="#25865e" stroke="#b9f2d9" stroke-width="1"/><path d="M11 18h2v4h-2z" fill="#a9774e"/><path d="M4 20V11m-3 9V14m6 6v-6m-3-3V8m-4 12h8m-8-6c0-2 4-2 4 0 0-2 4-2 4 0" stroke="#91dfff" stroke-width="1.4" stroke-linecap="round"/><circle cx="12" cy="2" r="1.4" fill="#ffe58b"/></svg>
+      <svg class="pumpkin-progress-marker" viewBox="0 0 24 24" fill="none"><path d="m8 3 1.5 2.5H8L6 9h2l-3 4h10l-3-4h2l-2-3h-1.5L12 3 8 3Z" fill="#25865e" stroke="#b9f2d9" stroke-width=".8"/><path d="M9 13h2v3H9z" fill="#a9774e"/><path d="M17 17V9m-3 8v-5m6 5v-5m-3-3V6m-5 11h10m-10-5c0-1.5 3-1.5 3 0 0-1.5 3-1.5 3 0 0-1.5 3-1.5 3 0" stroke="#91dfff" stroke-width="1" stroke-linecap="round"/><circle cx="17" cy="5" r="1" fill="#ffe58b"/></svg>
     </div>
   </div>
 </div>
