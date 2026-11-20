@@ -6,9 +6,9 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <script src="/cinecat-preferences.js?build=nexus-v149&nexusasset=1"></script>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v149"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v149"/>
+  <script src="/cinecat-preferences.js?build=nexus-v150&nexusasset=1"></script>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v150"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v150"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -16,7 +16,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v149';
+    window.__nexusSwBuild = 'nexus-v150';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -39,8 +39,8 @@
       z-index:2;background:radial-gradient(ellipse at 50% 53%,#102b3c 0%,#101722 38%,#060810 75%);
       transition:opacity .3s,visibility 0s}
     #status.hide{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .3s,visibility 0s .3s}
-    .pumpkin-loading{display:flex;flex-direction:column;align-items:center;gap:23px;padding:28px;text-align:center;max-width:480px}
-    .pumpkin-scene{position:relative;width:min(420px,92vw);aspect-ratio:21/11;height:auto;isolation:isolate}
+    .pumpkin-loading{display:flex;flex-direction:column;align-items:center;gap:20px;padding:28px;text-align:center;max-width:700px}
+    .pumpkin-scene{position:relative;width:min(620px,94vw);aspect-ratio:32/13;height:auto;isolation:isolate}
     .holiday-art{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 14px 24px #0004)}
     .holiday-tree{transform-box:fill-box;transform-origin:center bottom;animation:holiday-sway 5s ease-in-out infinite}
     .holiday-flame{transform-box:fill-box;transform-origin:center bottom;animation:holiday-flame 1.25s ease-in-out infinite alternate}
@@ -66,7 +66,7 @@
     @keyframes pumpkin-spark{0%,100%{opacity:.2;transform:translateY(3px) scale(.8)}50%{opacity:.9;transform:translateY(-4px) scale(1)}}
     @keyframes pumpkin-dot{0%,65%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
     @media(prefers-reduced-motion:reduce){#status *,#status ::before{animation:none!important}#status{transition:none}}
-    @media(max-height:280px){.pumpkin-loading{gap:10px;padding:12px}.pumpkin-scene{width:min(300px,80vw)}}
+    @media(max-height:280px){.pumpkin-loading{gap:8px;padding:12px}.pumpkin-scene{width:min(470px,90vw)}}
 
     /* Persistent lock indicator — always visible while restriction is active */
     #lock-banner{
@@ -243,10 +243,10 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v149"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v149"></script>
-  <script src="/config.js?build=nexus-v149&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v149&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v150"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v150"></script>
+  <script src="/config.js?build=nexus-v150&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v150&nexusasset=1"></script>
 </head>
 <body>
 <button id="embed-blank-launch" type="button" title="Open in about:blank" aria-label="Open current page in about:blank" disabled>
@@ -256,31 +256,52 @@
 <div id="status" role="status" aria-live="polite" aria-atomic="true">
   <div class="pumpkin-loading">
     <div class="pumpkin-scene" aria-hidden="true">
-      <svg class="holiday-art" viewBox="0 0 420 220" xmlns="http://www.w3.org/2000/svg" role="presentation">
+      <svg class="holiday-art" viewBox="0 0 640 260" xmlns="http://www.w3.org/2000/svg" role="presentation">
         <defs>
-          <linearGradient id="holiday-pine" x1="72" y1="30" x2="105" y2="176" gradientUnits="userSpaceOnUse"><stop stop-color="#58c99a"/><stop offset="1" stop-color="#14704f"/></linearGradient>
-          <linearGradient id="holiday-gold" x1="235" y1="34" x2="355" y2="177" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0b2"/><stop offset=".45" stop-color="#e4b957"/><stop offset="1" stop-color="#a8732e"/></linearGradient>
-          <radialGradient id="holiday-flame-glow"><stop stop-color="#fffde4"/><stop offset=".5" stop-color="#ffe695"/><stop offset="1" stop-color="#ffa94d" stop-opacity=".2"/></radialGradient>
-          <filter id="holiday-blur" x="-.6" y="-.6" width="2.2" height="2.2"><feGaussianBlur stdDeviation="5"/></filter>
+          <linearGradient id="holiday-pine" x1="100" y1="28" x2="100" y2="205" gradientUnits="userSpaceOnUse"><stop stop-color="#56c996"/><stop offset="1" stop-color="#17684d"/></linearGradient>
+          <linearGradient id="holiday-gold" x1="264" y1="30" x2="374" y2="191" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0b2"/><stop offset=".48" stop-color="#e3b85d"/><stop offset="1" stop-color="#a87435"/></linearGradient>
+          <linearGradient id="holiday-wood" x1="474" y1="160" x2="600" y2="215" gradientUnits="userSpaceOnUse"><stop stop-color="#a87449"/><stop offset=".5" stop-color="#71482f"/><stop offset="1" stop-color="#49372e"/></linearGradient>
+          <radialGradient id="holiday-flame-glow"><stop stop-color="#fffde4"/><stop offset=".52" stop-color="#ffe695"/><stop offset="1" stop-color="#ffa94d" stop-opacity=".12"/></radialGradient>
+          <filter id="holiday-blur" x="-.6" y="-.6" width="2.2" height="2.2"><feGaussianBlur stdDeviation="4"/></filter>
         </defs>
-        <ellipse cx="105" cy="187" rx="82" ry="11" fill="#55d9b0" opacity=".11" filter="url(#holiday-blur)"/><ellipse cx="291" cy="187" rx="91" ry="12" fill="#ffd978" opacity=".13" filter="url(#holiday-blur)"/>
-        <path d="M30 184c52-5 97 5 145 0s92-5 137 0 59 2 78 0" fill="none" stroke="#bfeaff" stroke-opacity=".26" stroke-width="2" stroke-linecap="round"/>
+        <!-- three warm pools of light share one snowy ground plane -->
+        <ellipse cx="102" cy="204" rx="77" ry="10" fill="#55d9b0" opacity=".12" filter="url(#holiday-blur)"/>
+        <ellipse cx="320" cy="204" rx="92" ry="11" fill="#ffd978" opacity=".12" filter="url(#holiday-blur)"/>
+        <ellipse cx="538" cy="204" rx="75" ry="10" fill="#e7c98a" opacity=".12" filter="url(#holiday-blur)"/>
+        <path d="M24 207c66-5 125 4 190 0s126-4 188 0 141 4 190 0" fill="none" stroke="#bfeaff" stroke-opacity=".28" stroke-width="2" stroke-linecap="round"/>
+
+        <!-- Christmas: one clean evergreen silhouette, a star and a continuous ribbon. -->
         <g class="holiday-tree">
-          <path d="M98 158h18v28H98z" fill="#926343"/><path d="M107 24 75 67h19l-33 39h23l-39 44h124l-39-44h23l-33-39h19L107 24Z" fill="url(#holiday-pine)" stroke="#94e1ba" stroke-width="2.5" stroke-linejoin="round"/>
-          <path d="M77 69c18 8 39 8 59 0M63 108c27 11 61 11 88 0M49 151c35 12 82 12 117 0" fill="none" stroke="#d7f5e6" stroke-opacity=".66" stroke-width="2.1" stroke-linecap="round"/>
-          <path d="m107 8 4.5 10 11 1-8.3 7.1 2.5 11-9.7-5.8-9.7 5.8 2.5-11-8.3-7.1 11-1L107 8Z" fill="#ffe79a" stroke="#fff6cf" stroke-width="1.6"/>
-          <path d="M83 77c13 10 30 10 45 0M71 116c21 12 48 12 70 0M60 155c27 12 65 12 94 0" fill="none" stroke="#f2ce78" stroke-width="2" stroke-linecap="round"/>
-          <g stroke="#fff" stroke-opacity=".55" stroke-width="1"><circle cx="90" cy="82" r="4.5" fill="#f27978"/><circle cx="119" cy="87" r="4" fill="#b9e9ff"/><circle cx="75" cy="119" r="4.5" fill="#ffdf85"/><circle cx="133" cy="119" r="4.5" fill="#f27978"/><circle cx="91" cy="151" r="4.5" fill="#b9e9ff"/><circle cx="124" cy="151" r="4.5" fill="#ffdf85"/><circle cx="107" cy="103" r="3.8" fill="#ffdf85"/></g>
+          <path d="M93 174h18v30H93z" fill="#8d6242"/>
+          <path d="M102 31c-8 14-18 26-31 39 9-2 17-1 23 2-16 12-31 28-45 47 12-3 22-2 29 2-17 15-31 32-43 51 19-4 34-2 45 4-7 9-14 18-20 28h84c-6-10-13-19-20-28 11-6 26-8 45-4-12-19-26-36-43-51 7-4 17-5 29-2-14-19-29-35-45-47 6-3 14-4 23-2-13-13-23-25-31-39Z" fill="url(#holiday-pine)" stroke="#9be0bd" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="m102 13 4.5 10 11 1-8.3 7.2 2.5 10.8-9.7-5.7-9.7 5.7 2.5-10.8-8.3-7.2 11-1L102 13Z" fill="#ffe8a0" stroke="#fff6d0" stroke-width="1.5"/>
+          <path d="M75 81c16 10 36 10 54 0M57 122c26 13 65 13 91 0M43 165c33 12 84 12 118 0" fill="none" stroke="#edcf83" stroke-width="2.3" stroke-linecap="round"/>
+          <!-- restrained star ornaments follow the garland instead of scattered dots -->
+          <g stroke="#fff4d5" stroke-width=".8" stroke-linejoin="round"><path d="m77 99 2.4 4.4 4.8.7-3.5 3.3.8 4.8-4.5-2.3-4.3 2.3.8-4.8-3.5-3.3 4.8-.7Z" fill="#e67875"/><path d="m127 108 2.1 4 4.4.6-3.2 3 .8 4.4-4.1-2.1-4 2.1.8-4.4-3.2-3 4.4-.6Z" fill="#e6c66f"/><path d="m60 151 2.2 4.2 4.6.7-3.4 3.2.8 4.5-4.2-2.2-4.1 2.2.8-4.5-3.4-3.2 4.6-.7Z" fill="#a8dcf2"/><path d="m143 151 2.2 4.2 4.6.7-3.4 3.2.8 4.5-4.2-2.2-4.1 2.2.8-4.5-3.4-3.2 4.6-.7Z" fill="#e67875"/><path d="m86 177 2 3.8 4.2.6-3.1 2.9.7 4.1-3.8-1.9-3.8 1.9.8-4.1-3.1-2.9 4.2-.6Z" fill="#e6c66f"/><path d="m119 178 2 3.8 4.2.6-3.1 2.9.7 4.1-3.8-1.9-3.8 1.9.8-4.1-3.1-2.9 4.2-.6Z" fill="#a8dcf2"/></g>
         </g>
-        <g fill="none" stroke="url(#holiday-gold)" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M211 174h178m-89 0V37"/>
-          <path d="M300 138c-19 0-31-14-31-36h-49V87M300 121c-15 0-24-14-24-39h-36V72M300 104c-11 0-16-15-16-33h-24V57M300 87c-12 0-20-9-20-20V42M300 87c12 0 20-9 20-20V42M300 104c11 0 16-15 16-33h24V57M300 121c15 0 24-14 24-39h36V72M300 138c19 0 31-14 31-36h49V87"/>
-          <path d="M300 174v10m-37 0h74m-60 7h46"/>
+
+        <!-- Hanukkah: eight balanced curved branches and one elevated shamash. -->
+        <g fill="none" stroke="url(#holiday-gold)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M230 190h180m-90 0V27"/>
+          <path d="M320 153c-22 0-30-14-30-33h-48V99M320 136c-17 0-25-14-25-35h-35V82M320 117c-13 0-19-14-19-33h-23V65M320 97c-9 0-14-10-14-25h-8V48"/>
+          <path d="M320 97c9 0 14-10 14-25h8V48M320 117c13 0 19-14 19-33h23V65M320 136c17 0 25-14 25-35h35V82M320 153c22 0 30-14 30-33h48V99"/>
+          <path d="M320 190v8m-38 0h76m-60 8h44"/>
         </g>
-        <g fill="#f7edcf" stroke="#fff6d8" stroke-width="1"><path d="M216 70h8v17h-8z"/><path d="M236 55h8v17h-8z"/><path d="M256 40h8v17h-8z"/><path d="M276 25h8v17h-8z"/><path d="M296 20h8v17h-8z"/><path d="M316 25h8v17h-8z"/><path d="M336 40h8v17h-8z"/><path d="M356 55h8v17h-8z"/><path d="M376 70h8v17h-8z"/></g>
-        <g fill="url(#holiday-flame-glow)" filter="url(#holiday-blur)" opacity=".55"><ellipse cx="220" cy="65" rx="8" ry="13"/><ellipse cx="240" cy="50" rx="8" ry="13"/><ellipse cx="260" cy="35" rx="8" ry="13"/><ellipse cx="280" cy="20" rx="8" ry="13"/><ellipse cx="300" cy="15" rx="8" ry="13"/><ellipse cx="320" cy="20" rx="8" ry="13"/><ellipse cx="340" cy="35" rx="8" ry="13"/><ellipse cx="360" cy="50" rx="8" ry="13"/><ellipse cx="380" cy="65" rx="8" ry="13"/></g>
-        <g class="holiday-flame" fill="#ffd776"><path d="M216 69c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M236 54c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M256 39c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M276 24c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M296 19c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M316 24c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M336 39c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M356 54c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M376 69c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/></g>
-        <g class="holiday-snow" fill="#dff5ff" opacity=".78"><circle cx="34" cy="55" r="2"/><circle cx="180" cy="42" r="1.8"/><circle cx="202" cy="117" r="2.2"/><circle cx="391" cy="51" r="1.8"/><circle cx="166" cy="143" r="1.5"/><circle cx="390" cy="139" r="2"/></g>
+        <g fill="#f8efd7" stroke="#fff7df" stroke-width="1"><path d="M238 82h8v17h-8z"/><path d="M256 65h8v17h-8z"/><path d="M274 48h8v17h-8z"/><path d="M294 31h8v17h-8z"/><path d="M316 10h8v17h-8z"/><path d="M338 31h8v17h-8z"/><path d="M358 48h8v17h-8z"/><path d="M376 65h8v17h-8z"/><path d="M394 82h8v17h-8z"/></g>
+        <!-- nine flames: four on each side and raised center candle -->
+        <g fill="url(#holiday-flame-glow)" filter="url(#holiday-blur)" opacity=".52"><ellipse cx="242" cy="77" rx="7" ry="12"/><ellipse cx="260" cy="60" rx="7" ry="12"/><ellipse cx="278" cy="43" rx="7" ry="12"/><ellipse cx="298" cy="26" rx="7" ry="12"/><ellipse cx="320" cy="5" rx="7" ry="12"/><ellipse cx="342" cy="26" rx="7" ry="12"/><ellipse cx="362" cy="43" rx="7" ry="12"/><ellipse cx="380" cy="60" rx="7" ry="12"/><ellipse cx="398" cy="77" rx="7" ry="12"/></g>
+        <g class="holiday-flame" fill="#ffd776"><path d="M238 81c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M256 64c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M274 47c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M294 30c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M316 9c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M338 30c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M358 47c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M376 64c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M394 81c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/></g>
+
+        <!-- Kwanzaa: seven distinct candles in a raised, alternating red-black-green kinara. -->
+        <g>
+          <path d="M466 183h145q5 0 5 5v9H461v-9q0-5 5-5Z" fill="url(#holiday-wood)" stroke="#c89b68" stroke-width="1.5"/>
+          <path d="M474 187h129" stroke="#e8c18c" stroke-opacity=".65" stroke-width="1.2"/>
+          <g stroke="#f2d9a7" stroke-width="1"><path d="M476 125h9v58h-9z" fill="#c94446"/><path d="M496 109h9v74h-9z" fill="#c94446"/><path d="M516 93h9v90h-9z" fill="#c94446"/><path d="M536 77h9v106h-9z" fill="#202a32"/><path d="M556 93h9v90h-9z" fill="#4da66b"/><path d="M576 109h9v74h-9z" fill="#4da66b"/><path d="M596 125h9v58h-9z" fill="#4da66b"/></g>
+          <g class="holiday-flame" fill="#ffe6a0"><path d="M476 123c-5-5 0-10 4.5-18 4.5 8 9.5 13 4.5 18-2 3-7 3-9 0Z"/><path d="M496 107c-5-5 0-10 4.5-18 4.5 8 9.5 13 4.5 18-2 3-7 3-9 0Z"/><path d="M516 91c-5-5 0-10 4.5-18 4.5 8 9.5 13 4.5 18-2 3-7 3-9 0Z"/><path d="M536 75c-5-5 0-10 4.5-18 4.5 8 9.5 13 4.5 18-2 3-7 3-9 0Z"/><path d="M556 91c-5-5 0-10 4.5-18 4.5 8 9.5 13 4.5 18-2 3-7 3-9 0Z"/><path d="M576 107c-5-5 0-10 4.5-18 4.5 8 9.5 13 4.5 18-2 3-7 3-9 0Z"/><path d="M596 123c-5-5 0-10 4.5-18 4.5 8 9.5 13 4.5 18-2 3-7 3-9 0Z"/></g>
+          <g fill="#e9a65a" opacity=".42" filter="url(#holiday-blur)"><ellipse cx="480" cy="113" rx="6" ry="10"/><ellipse cx="500" cy="97" rx="6" ry="10"/><ellipse cx="520" cy="81" rx="6" ry="10"/><ellipse cx="540" cy="65" rx="6" ry="10"/><ellipse cx="560" cy="81" rx="6" ry="10"/><ellipse cx="580" cy="97" rx="6" ry="10"/><ellipse cx="600" cy="113" rx="6" ry="10"/></g>
+        </g>
+        <g class="holiday-snow" fill="#dff5ff" opacity=".76"><circle cx="30" cy="64" r="2"/><circle cx="185" cy="51" r="1.8"/><circle cx="205" cy="132" r="2.1"/><circle cx="430" cy="48" r="1.8"/><circle cx="444" cy="143" r="1.6"/><circle cx="623" cy="102" r="1.8"/></g>
+        <g fill="#d9edfb" fill-opacity=".68" font-family="system-ui,sans-serif" font-size="9" font-weight="600" letter-spacing="1.6" text-anchor="middle"><text x="102" y="237">CHRISTMAS</text><text x="320" y="237">HANUKKAH</text><text x="538" y="237">KWANZAA</text></g>
       </svg>
     </div>
     <p>Loading…</p>
@@ -2645,8 +2666,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v149',
-      all:  '/q9vx/sj.all.js?build=nexus-v149&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v150',
+      all:  '/q9vx/sj.all.js?build=nexus-v150&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2680,7 +2701,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v149';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v150';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2801,10 +2822,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v149';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v150';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v149';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v150';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -4052,7 +4073,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v149', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v150', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -4087,7 +4108,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v149',
+        script: '/1k123.js?build=nexus-v150',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -4121,7 +4142,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v149&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v150&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -4241,7 +4262,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v149',
+        script: '/1k123.js?build=nexus-v150',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -4263,7 +4284,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v149',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v150',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

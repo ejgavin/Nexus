@@ -4,9 +4,9 @@
 //   GET  /poll/:id    (bounded JSON long-poll downstream)
 //   POST /send/:id    (upstream data)
 // It implements the same transport shape as e7px/l9cx for bare-mux.
-import BareTransport from '../baremod/index.mjs?build=nexus-v149';
-import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v149';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v149';
+import BareTransport from '../baremod/index.mjs?build=nexus-v150';
+import { createEncryptedFetch } from '../transport-security/index.mjs?build=nexus-v150';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v150';
 const fetch = createEncryptedFetch((...args) => globalThis.fetch(...args));
 
 function toBase64(bytes) {
