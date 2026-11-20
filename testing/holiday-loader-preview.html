@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Holiday loader art preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 48%,#102b3c,#101722 48%,#060810 82%);color:#e0f4ff;font:500 14px system-ui,sans-serif}
+.loader{text-align:center;width:min(540px,96vw);padding:30px}.scene{width:100%;height:auto;overflow:visible}.caption{margin:2px 0 0;letter-spacing:.03em;opacity:.85}.dots{display:flex;justify-content:center;gap:6px;margin-top:18px}.dots i{width:5px;height:5px;border-radius:50%;background:#a8e5ff;animation:dot 1.4s infinite}.dots i:nth-child(2){animation-delay:.18s}.dots i:nth-child(3){animation-delay:.36s}
+.float{animation:float 4s ease-in-out infinite;transform-origin:center bottom}.float.delay{animation-delay:-2s}.flame{transform-box:fill-box;transform-origin:center bottom;animation:flame 1.15s ease-in-out infinite alternate}.flame:nth-child(2n){animation-delay:-.45s}.snow{animation:snow 5s linear infinite}.snow:nth-child(2n){animation-delay:-2.5s}@keyframes float{50%{transform:translateY(-4px)}}@keyframes flame{to{transform:scale(.88,.94);opacity:.82}}@keyframes snow{50%{transform:translate(2px,5px);opacity:.45}}@keyframes dot{30%{opacity:1;transform:translateY(-3px)}65%,100%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body><main class="loader">
+<svg class="scene" viewBox="0 0 420 220" role="img" aria-label="A decorated Christmas tree and a nine-candle Hanukkah menorah in a snowy scene" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="pine" x1="72" y1="30" x2="105" y2="176" gradientUnits="userSpaceOnUse"><stop stop-color="#58c99a"/><stop offset="1" stop-color="#14704f"/></linearGradient>
+ <linearGradient id="gold" x1="235" y1="34" x2="355" y2="177" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0b2"/><stop offset=".45" stop-color="#e4b957"/><stop offset="1" stop-color="#a8732e"/></linearGradient>
+ <radialGradient id="flame"><stop stop-color="#fffde4"/><stop offset=".5" stop-color="#ffe695"/><stop offset="1" stop-color="#ffa94d" stop-opacity=".2"/></radialGradient>
+ <filter id="glow" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="5"/></filter>
+</defs>
+<!-- soft pools of warm light and a single snowy ground line unify the two symbols -->
+<ellipse cx="105" cy="187" rx="82" ry="11" fill="#55d9b0" opacity=".11" filter="url(#glow)"/><ellipse cx="291" cy="187" rx="91" ry="12" fill="#ffd978" opacity=".13" filter="url(#glow)"/>
+<path d="M30 184c52-5 97 5 145 0s92-5 137 0 59 2 78 0" stroke="#bfeaff" stroke-opacity=".26" stroke-width="2" stroke-linecap="round"/>
+<!-- tree trunk and layered evergreen silhouette -->
+<path d="M98 158h18v28H98z" rx="3" fill="#926343"/><path d="M107 24 75 67h19l-33 39h23l-39 44h124l-39-44h23l-33-39h19L107 24Z" fill="url(#pine)" stroke="#94e1ba" stroke-width="2.5" stroke-linejoin="round" class="float"/>
+<path d="M77 69c18 8 39 8 59 0M63 108c27 11 61 11 88 0M49 151c35 12 82 12 117 0" fill="none" stroke="#d7f5e6" stroke-opacity=".66" stroke-width="2.1" stroke-linecap="round"/>
+<!-- star, string lights, and baubles -->
+<path d="m107 8 4.5 10 11 1-8.3 7.1 2.5 11-9.7-5.8-9.7 5.8 2.5-11-8.3-7.1 11-1L107 8Z" fill="#ffe79a" stroke="#fff6cf" stroke-width="1.6"/>
+<path d="M83 77c13 10 30 10 45 0M71 116c21 12 48 12 70 0M60 155c27 12 65 12 94 0" fill="none" stroke="#f2ce78" stroke-width="2" stroke-linecap="round"/>
+<g stroke="#fff" stroke-opacity=".55" stroke-width="1"><circle cx="90" cy="82" r="4.5" fill="#f27978"/><circle cx="119" cy="87" r="4" fill="#b9e9ff"/><circle cx="75" cy="119" r="4.5" fill="#ffdf85"/><circle cx="133" cy="119" r="4.5" fill="#f27978"/><circle cx="91" cy="151" r="4.5" fill="#b9e9ff"/><circle cx="124" cy="151" r="4.5" fill="#ffdf85"/><circle cx="107" cy="103" r="3.8" fill="#ffdf85"/></g>
+<!-- nine distinct candles, including the raised shamash; traditional curved branches and tiered foot -->
+<g fill="none" stroke="url(#gold)" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M211 174h178m-89 0V37"/>
+ <path d="M300 138c-19 0-31-14-31-36h-49V87M300 121c-15 0-24-14-24-39h-36V72M300 104c-11 0-16-15-16-33h-24V57M300 87c-12 0-20-9-20-20V42"/>
+ <path d="M300 87c12 0 20-9 20-20V42M300 104c11 0 16-15 16-33h24V57M300 121c15 0 24-14 24-39h36V72M300 138c19 0 31-14 31-36h49V87"/>
+ <path d="M300 174v10m-37 0h74m-60 7h46"/>
+</g>
+<!-- candle bodies and individual flame halos -->
+<g fill="#f7edcf" stroke="#fff6d8" stroke-width="1"><path d="M216 70h8v17h-8z"/><path d="M236 55h8v17h-8z"/><path d="M256 40h8v17h-8z"/><path d="M276 25h8v17h-8z"/><path d="M296 20h8v17h-8z"/><path d="M316 25h8v17h-8z"/><path d="M336 40h8v17h-8z"/><path d="M356 55h8v17h-8z"/><path d="M376 70h8v17h-8z"/></g>
+<g class="flames" fill="url(#flame)" filter="url(#glow)" opacity=".55"><ellipse cx="220" cy="65" rx="8" ry="13"/><ellipse cx="240" cy="50" rx="8" ry="13"/><ellipse cx="260" cy="35" rx="8" ry="13"/><ellipse cx="280" cy="20" rx="8" ry="13"/><ellipse cx="300" cy="15" rx="8" ry="13"/><ellipse cx="320" cy="20" rx="8" ry="13"/><ellipse cx="340" cy="35" rx="8" ry="13"/><ellipse cx="360" cy="50" rx="8" ry="13"/><ellipse cx="380" cy="65" rx="8" ry="13"/></g>
+<g class="flame" fill="#ffd776"><path d="M216 69c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M236 54c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M256 39c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M276 24c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M296 19c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M316 24c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M336 39c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M356 54c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/><path d="M376 69c-5-5 0-10 4-17 4 7 9 12 4 17-2 3-6 3-8 0Z"/></g>
+<!-- slow drifting snow, deliberately sparse so the symbols stay clear -->
+<g fill="#dff5ff" opacity=".78" class="snow"><circle cx="34" cy="55" r="2"/><circle cx="180" cy="42" r="1.8"/><circle cx="202" cy="117" r="2.2"/><circle cx="391" cy="51" r="1.8"/><circle cx="166" cy="143" r="1.5"/><circle cx="390" cy="139" r="2"/></g>
+</svg>
+<p class="caption">Loading…</p><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div></main></body></html>
