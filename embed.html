@@ -6,9 +6,9 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
-  <script src="/cinecat-preferences.js?build=nexus-v152&nexusasset=1"></script>
-  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v152"/>
-  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v152"/>
+  <script src="/cinecat-preferences.js?build=nexus-v153&nexusasset=1"></script>
+  <link rel="preload" as="script" href="/m4thx/index.js?build=nexus-v153"/>
+  <link rel="preload" as="script" href="/q9vx/sj.all.js?build=nexus-v153"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -16,7 +16,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v152';
+    window.__nexusSwBuild = 'nexus-v153';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -243,10 +243,10 @@
       }
     });
   </script>
-  <script src="/m4thx/index.js?build=nexus-v152"></script>
-  <script src="/q9vx/sj.all.js?build=nexus-v152"></script>
-  <script src="/config.js?build=nexus-v152&nexusasset=1"></script>
-  <script src="/nexus-worker-handoff.js?build=nexus-v152&nexusasset=1"></script>
+  <script src="/m4thx/index.js?build=nexus-v153"></script>
+  <script src="/q9vx/sj.all.js?build=nexus-v153"></script>
+  <script src="/config.js?build=nexus-v153&nexusasset=1"></script>
+  <script src="/nexus-worker-handoff.js?build=nexus-v153&nexusasset=1"></script>
 </head>
 <body>
 <button id="embed-blank-launch" type="button" title="Open in about:blank" aria-label="Open current page in about:blank" disabled>
@@ -1372,6 +1372,137 @@
     } catch (error) {
       window.__nexusDiagnostic('page.webrtc.inject-failed', { error: { name: error && error.name, message: error && error.message ? error.message : String(error) } }, 'error');
     }
+  }
+
+  function installModulePreloadMarker(contextWindow) {
+    if (!contextWindow) return false;
+    try {
+      var linkCtor = contextWindow.HTMLLinkElement;
+      var elementProto = contextWindow.Element && contextWindow.Element.prototype;
+      var linkProto = linkCtor && linkCtor.prototype;
+      if (!linkProto || !elementProto) return false;
+      if (linkProto.__nexusModulePreloadMarkerInstalled) return true;
+
+      var hrefDescriptor = Object.getOwnPropertyDescriptor(linkProto, 'href');
+      var relDescriptor = Object.getOwnPropertyDescriptor(linkProto, 'rel');
+      var nativeGetAttribute = elementProto.getAttribute;
+      var nativeSetAttribute = linkProto.setAttribute || elementProto.setAttribute;
+      var installed = false;
+
+      function isLink(element) {
+        try { return String(element && (element.localName || element.tagName) || '').toLowerCase() === 'link'; }
+        catch (_) { return false; }
+      }
+
+      function isModulePreloadRel(value) {
+        return /(?:^|\s)modulepreload(?:\s|$)/i.test(String(value || ''));
+      }
+
+      function readRel(link) {
+        try { return relDescriptor && relDescriptor.get ? relDescriptor.get.call(link) : nativeGetAttribute.call(link, 'rel'); }
+        catch (_) { return ''; }
+      }
+
+      function readHref(link) {
+        try {
+          var value = nativeGetAttribute.call(link, 'href');
+          if (value !== null && value !== undefined) return String(value);
+        } catch (_) {}
+        try { return hrefDescriptor && hrefDescriptor.get ? String(hrefDescriptor.get.call(link) || '') : ''; }
+        catch (_) { return ''; }
+      }
+
+      function withModuleMarker(value) {
+        var href = String(value == null ? '' : value);
+        if (!href || href.charAt(0) === '#' || /^(?:data|blob|javascript|mailto):/i.test(href)) return href;
+        var hashIndex = href.indexOf('#');
+        var base = hashIndex < 0 ? href : href.slice(0, hashIndex);
+        var fragment = hashIndex < 0 ? '' : href.slice(hashIndex);
+        if (/(?:^|[?&])type=module(?:&|$)/i.test(base)) return href;
+        return base + (base.indexOf('?') < 0 ? '?' : '&') + 'type=module' + fragment;
+      }
+
+      function writeHref(link, value) {
+        try {
+          if (nativeSetAttribute) {
+            nativeSetAttribute.call(link, 'href', value);
+            return true;
+          }
+          if (hrefDescriptor && hrefDescriptor.set) {
+            hrefDescriptor.set.call(link, value);
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      }
+
+      function normalizeHref(link) {
+        if (!isLink(link)) return false;
+        var href = readHref(link);
+        if (!href) return false;
+        var marked = withModuleMarker(href);
+        return marked !== href && writeHref(link, marked);
+      }
+
+      function normalizeExistingHref(link) {
+        return isLink(link) && isModulePreloadRel(readRel(link)) && normalizeHref(link);
+      }
+
+      if (hrefDescriptor && hrefDescriptor.configurable && hrefDescriptor.get && hrefDescriptor.set) {
+        try {
+          Object.defineProperty(linkProto, 'href', {
+            configurable: hrefDescriptor.configurable,
+            enumerable: hrefDescriptor.enumerable,
+            get: hrefDescriptor.get,
+            set: function (value) {
+              if (isLink(this) && isModulePreloadRel(readRel(this))) value = withModuleMarker(value);
+              return hrefDescriptor.set.call(this, value);
+            },
+          });
+          installed = true;
+        } catch (_) {}
+      }
+
+      if (relDescriptor && relDescriptor.configurable && relDescriptor.get && relDescriptor.set) {
+        try {
+          Object.defineProperty(linkProto, 'rel', {
+            configurable: relDescriptor.configurable,
+            enumerable: relDescriptor.enumerable,
+            get: relDescriptor.get,
+            set: function (value) {
+              if (isLink(this) && isModulePreloadRel(value)) normalizeHref(this);
+              return relDescriptor.set.call(this, value);
+            },
+          });
+          installed = true;
+        } catch (_) {}
+      }
+
+      if (nativeSetAttribute) {
+        try {
+          linkProto.setAttribute = function (name, value) {
+            var key = String(name || '').toLowerCase();
+            if (isLink(this) && key === 'href' && isModulePreloadRel(readRel(this))) value = withModuleMarker(value);
+            if (isLink(this) && key === 'rel' && isModulePreloadRel(value)) normalizeHref(this);
+            return nativeSetAttribute.call(this, name, value);
+          };
+          installed = true;
+        } catch (_) {}
+      }
+
+      if (installed) {
+        try { Object.defineProperty(linkProto, '__nexusModulePreloadMarkerInstalled', { value: true, configurable: true }); }
+        catch (_) { try { linkProto.__nexusModulePreloadMarkerInstalled = true; } catch (__) {} }
+        try {
+          window.__nexusDiagnostic('module-preload-runtime-hook-ready', {
+            propertyHref: !!(hrefDescriptor && hrefDescriptor.configurable && hrefDescriptor.get && hrefDescriptor.set),
+            propertyRel: !!(relDescriptor && relDescriptor.configurable && relDescriptor.get && relDescriptor.set),
+            attributeSetter: !!nativeSetAttribute,
+          }, 'success');
+        } catch (_) {}
+      }
+      return installed;
+    } catch (_) { return false; }
   }
 
   function activeCleanSelectors() {
@@ -2665,8 +2796,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v152',
-      all:  '/q9vx/sj.all.js?build=nexus-v152&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: '/q9vx/sj.wasm.wasm?build=nexus-v153',
+      all:  '/q9vx/sj.all.js?build=nexus-v153&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: '/q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2700,7 +2831,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v152';
+  var nexusMuxWorkerUrl = '/m4thx/worker.js?build=nexus-v153';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2821,10 +2952,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v152';
+  var bridgeTransportModule = location.origin + '/httpbridge/index.mjs?build=nexus-v153';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v152';
+  var hybridTransportModule = location.origin + '/hybrid/index.mjs?build=nexus-v153';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -4072,7 +4203,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v152', attemptTimeout);
+      return await registerServiceWorkerAttempt('/1k123.js?build=nexus-v153', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -4107,7 +4238,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: '/1k123.js?build=nexus-v152',
+        script: '/1k123.js?build=nexus-v153',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -4141,7 +4272,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = '/1k123.js?build=nexus-v152&probe=' + Date.now();
+    var probeUrl = '/1k123.js?build=nexus-v153&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -4261,7 +4392,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: '/1k123.js?build=nexus-v152',
+        script: '/1k123.js?build=nexus-v153',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -4283,7 +4414,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v152',
+          script: error && error.retryScript ? error.retryScript : '/1k123.js?build=nexus-v153',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),
@@ -4565,6 +4696,12 @@
       // sign-in, APIs, and media. They are not top-level URL navigation and
       // must not trigger the embed restriction or replace the address bar.
       var contextWindow = e && e.window ? e.window : thisFrame.frame.contentWindow;
+      // Scramjet marks ES-module fetches with ?type=module so the service
+      // worker can return them with the correct module semantics. Some apps
+      // create modulepreload links from JavaScript after the HTML pass; align
+      // those URLs before the browser starts fetching them to avoid duplicate
+      // module instances (which can split React's hook dispatcher).
+      installModulePreloadMarker(contextWindow);
       var isPrimaryDocument = false;
       try { isPrimaryDocument = contextWindow === thisFrame.frame.contentWindow; } catch (_) {}
       if (isPrimaryDocument && !releaseLoadingProgress) {
