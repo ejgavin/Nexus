@@ -55,5 +55,5 @@ test('patch is idempotent, refuses ambiguous/new bundles and leaves URL writes u
   const writeStart = bundle.indexOf('function l(e,t){', bundle.indexOf('1472:function'));
   const writer = bundle.slice(writeStart, bundle.indexOf('function c(e)', writeStart));
   assert.ok(patched.includes(writer));
-  assert.match(worker, /var quiet = patchScramjetMuxPortRecovery\(patchScramjetMuxPortResponder\(patchScramjetPromiseCatch\(patchScramjetUrlReader\(source\)\)\)\)/);
+  assert.match(worker, /var quiet = patchScramjetModulePreloads\(patchScramjetMuxPortRecovery\(/);
 });

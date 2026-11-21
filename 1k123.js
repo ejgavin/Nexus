@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v151'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v152'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -537,6 +537,21 @@ function patchScramjetMuxPortResponder(source) {
   return source.replace(needle, replacement);
 }
 
+function patchScramjetModulePreloads(source) {
+  // Vite and similar bundlers can preload an ES module before the module
+  // graph imports it. Scramjet marks module <script src> URLs and rewritten
+  // imports with ?type=module so the service worker rewrites them as modules,
+  // but its HTML pass leaves <link rel="modulepreload"> URLs unmarked. That
+  // creates two browser module-map entries for the same upstream file (one
+  // marked, one not), which can split React's shared dispatcher and trigger
+  // invalid-hook-call errors. Give preloads the exact same marker.
+  var needle = '"script"===t.name&&"module"===t.attribs.type&&t.attribs.src&&(t.attribs.src=t.attribs.src+"?type=module"),';
+  var marker = '"link"===t.name&&/(?:^|\\s)modulepreload(?:\\s|$)/i.test(t.attribs.rel||"")&&t.attribs.href&&!/[?&]type=module(?:&|$)/i.test(t.attribs.href)&&(t.attribs.href+=(t.attribs.href.indexOf("?")<0?"?":"&")+"type=module"),';
+  var at = source.indexOf(needle);
+  if (at < 0 || source.indexOf(needle, at + needle.length) !== -1 || source.indexOf(marker) !== -1) return source;
+  return source.slice(0, at) + marker + source.slice(at);
+}
+
 async function quietScramjetRetryWarnings(response, url) {
   if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
   try {
@@ -546,7 +561,10 @@ async function quietScramjetRetryWarnings(response, url) {
     // truth; proxied localStorage is host-namespaced and may be stale.
     var bundleLogsEnabled = url.searchParams.get('scramjetlogs') === '1';
     var logGate = bundleLogsEnabled ? 'true' : 'false';
-    var quiet = patchScramjetMuxPortRecovery(patchScramjetMuxPortResponder(patchScramjetPromiseCatch(patchScramjetUrlReader(source))));
+    var quiet = patchScramjetModulePreloads(patchScramjetMuxPortRecovery(patchScramjetMuxPortResponder(patchScramjetPromiseCatch(patchScramjetUrlReader(source)))));
+    if (quiet !== source && bundleLogsEnabled && quiet.indexOf('modulepreload(?:\\s|$)') !== -1) {
+      L.log('aligned modulepreload URLs with ES module imports');
+    }
 
     // Some applications populate iframe.srcdoc with HTML that contains a
     // malformed URL-like value. Scramjet's srcdoc rewriter currently lets

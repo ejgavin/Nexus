@@ -24,6 +24,8 @@ test('concurrent and repeated versioned bundle loads fetch/transform once; bodie
   assert.equal(calls, 1);
   assert.ok(bodies.every(body => body === bodies[0]));
   assert.match(bodies[0], /nxPopupHardBlock/);
+  assert.ok(bodies[0].includes('modulepreload(?:\\s|$)'));
+  assert.match(bodies[0], /t\.attribs\.href\+=\(t\.attribs\.href\.indexOf\("\?"\)<0\?"\?":"&"\)\+"type=module"/);
   assert.match(bodies[0], /nexusMuxWorkers/);
   assert.equal(await (await scope.loadScramjetBundle({}, new URL(bundleUrl))).text(), bodies[0]);
   assert.equal(calls, 1);
