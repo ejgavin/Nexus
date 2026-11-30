@@ -2,14 +2,14 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v156';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v156';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v156';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v156';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v156';
-import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v156';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v156';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v156';
+import BareTransport from '../baremod/index.mjs?build=nexus-v157';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v157';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v157';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v157';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v157';
+import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v157';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v157';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v157';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -62,13 +62,59 @@ function alignMotifChatRequestHeaders(remote, method, headers) {
   if (String(remote?.hostname || '').toLowerCase() !== 'chat.motiftech.io' ||
       String(method || '').toUpperCase() !== 'POST' || remote.pathname !== '/chat') return headers;
 
+  const existingReferer = headerValue(headers, 'referer');
+  let referer = new URL('/chat', remote.origin).href;
+  try {
+    const parsedReferer = new URL(existingReferer);
+    // Preserve the actual first-party page URL, including query state such as
+    // a conversation ID. Only replace a proxy-origin or unusable referrer.
+    if (parsedReferer.origin === remote.origin) referer = parsedReferer.href;
+  } catch (_) {}
+
   const aligned = {};
   for (const [name, value] of Object.entries(headers || {})) {
     if (!/^(?:origin|referer)$/i.test(name)) aligned[name] = value;
   }
   aligned.Origin = remote.origin;
-  aligned.Referer = new URL('/chat', remote.origin).href;
+  aligned.Referer = referer;
   return aligned;
+}
+
+function isMotifChatAction(remote, method) {
+  return String(remote?.hostname || '').toLowerCase() === 'chat.motiftech.io' &&
+    String(method || '').toUpperCase() === 'POST' && remote.pathname === '/chat';
+}
+
+function shouldUseMotifChatBridge(remote, method, headers) {
+  // Next.js Server Actions carry their opaque action ID in this header. Send
+  // these state-changing requests through the fetch-based bridge on the first
+  // attempt: it forwards the body as bytes and avoids a second submission if
+  // a Bare response is ambiguous.
+  return isMotifChatAction(remote, method) && !!headerValue(headers, 'next-action');
+}
+
+function requestBodyByteLength(body) {
+  if (body == null) return 0;
+  if (typeof body === 'string') return new TextEncoder().encode(body).byteLength;
+  if (body instanceof ArrayBuffer) return body.byteLength;
+  if (ArrayBuffer.isView(body)) return body.byteLength;
+  if (typeof Blob !== 'undefined' && body instanceof Blob) return body.size;
+  return null;
+}
+
+function reportMotifChatResponse(remote, method, response, requestId, transport) {
+  if (!isMotifChatAction(remote, method) || Number(response?.status || 0) < 400) return;
+  const headers = new Headers(response.headers || {});
+  emitHybridDiagnostic('motif.chat.upstream-error', {
+    requestId,
+    transport,
+    status: response.status,
+    statusText: response.statusText || '',
+    contentType: headers.get('content-type'),
+    contentLength: headers.get('content-length'),
+    server: headers.get('server'),
+    requestIdHeader: headers.get('x-request-id') || headers.get('x-vercel-id') || headers.get('cf-ray'),
+  }, 'error');
 }
 
 function errorDetails(error) {
@@ -334,6 +380,18 @@ export default class HybridTransport {
     // destination headers and every fallback receives the same set.
     const requestHeaders = alignMotifChatRequestHeaders(remote, method,
       alignKrillionRequestHeaders(remote, method, withNexusProxyUserAgent(headers)));
+    if (isMotifChatAction(remote, method)) {
+      const contextHeaders = new Headers(requestHeaders);
+      emitHybridDiagnostic('motif.chat.request-context', {
+        requestId,
+        bodyBytes: requestBodyByteLength(requestBody),
+        originMatchesTarget: contextHeaders.get('origin') === remote.origin,
+        refererMatchesTarget: (() => { try { return new URL(contextHeaders.get('referer')).origin === remote.origin; } catch (_) { return false; } })(),
+        hasNextAction: contextHeaders.has('next-action'),
+        contentType: contextHeaders.get('content-type'),
+        hasCookieHeader: contextHeaders.has('cookie'),
+      }, 'info');
+    }
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
     const verificationRequest = remote.hostname === 'jnn-pa.googleapis.com' ||
       remote.hostname === 'deviceintegritytokens-pa.googleapis.com' ||
@@ -389,6 +447,7 @@ export default class HybridTransport {
         // once the replacement stream has been handed to Scramjet.
         if (useSseReplacement && response?.body instanceof ReadableStream) clearTimeout(timeoutId);
         hybridLog('request.httpbridge.complete', { requestId, status: response.status });
+        reportMotifChatResponse(remote, method, response, requestId, 'HTTP bridge');
         this.markPageTransport('HTTP bridge', { requestId, status: response.status, reason });
         return observeMedia(response, 'HTTP bridge');
       } finally {
@@ -468,6 +527,7 @@ export default class HybridTransport {
         return bridgeFallback('Bare HTTP returned ' + response.status);
       }
       hybridLog('request.bare.complete', { requestId, status: response.status });
+      reportMotifChatResponse(remote, method, response, requestId, 'Bare HTTP');
       this.bareOriginRetryAt.delete(remote.origin);
       this.markPageTransport('Bare HTTP', { requestId, status: response.status, reason });
       return observeMedia(response, 'Bare HTTP');
@@ -482,6 +542,15 @@ export default class HybridTransport {
         // Keep the opt-in feature non-fatal if the replacement endpoint is
         // unavailable; ordinary Bare/bridge loading remains available.
       }
+    }
+
+    if (shouldUseMotifChatBridge(remote, method, requestHeaders)) {
+      emitHybridDiagnostic('motif.chat.transport-selection', {
+        requestId,
+        transport: 'HTTP bridge',
+        reason: 'Next.js Server Action; use byte-preserving fetch forwarding without replay',
+      }, 'info');
+      return bridgeFallback('Motif Next.js Server Action uses HTTP bridge');
     }
 
     if (this.bareFirst) return bareRequest('Bare-first mode; Wisp disabled');
