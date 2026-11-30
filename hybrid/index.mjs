@@ -2,14 +2,14 @@
 //   normal mode:   Wisp -> standard Bare v3 -> HTTP bridge
 //   bare-first:    standard Bare v3 -> HTTP bridge
 //   WebSockets:     SSE/HTTP bridge (with optional direct long polling)
-import BareTransport from '../baremod/index.mjs?build=nexus-v154';
-import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v154';
-import { observeMediaStream } from './media-stream.mjs?build=nexus-v154';
-import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v154';
-import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v154';
-import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v154';
-import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v154';
-import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v154';
+import BareTransport from '../baremod/index.mjs?build=nexus-v156';
+import HttpBridgeTransport, { requestLooksLikeMedia, requestLooksLikeSse } from '../httpbridge/index.mjs?build=nexus-v156';
+import { observeMediaStream } from './media-stream.mjs?build=nexus-v156';
+import { createUmpObserver } from './youtube-ump.mjs?build=nexus-v156';
+import { MetadataRequests, metadataKey } from './metadata-requests.mjs?build=nexus-v156';
+import { ScriptCache, scriptCacheKey } from './script-cache.mjs?build=nexus-v156';
+import { MediaScheduler, isMediaSegment, releaseWithBody } from './media-scheduler.mjs?build=nexus-v156';
+import { withNexusProxyUserAgent } from '../proxy-user-agent.mjs?build=nexus-v156';
 
 let hybridRequestSequence = 0;
 let hybridSocketSequence = 0;
@@ -50,6 +50,24 @@ function alignKrillionRequestHeaders(remote, method, headers) {
     aligned.origin = `https://${cookieDomain}`;
     aligned.referer = `https://${cookieDomain}/`;
   }
+  return aligned;
+}
+
+function alignMotifChatRequestHeaders(remote, method, headers) {
+  // Motif's Next.js chat action posts back to /chat and validates the Origin
+  // against the host serving the action. Inside Nexus the browser sees the
+  // proxy origin, so forward the target site's same-origin context instead.
+  // Keep this narrowly scoped: other Motif endpoints and all other sites keep
+  // their original request headers.
+  if (String(remote?.hostname || '').toLowerCase() !== 'chat.motiftech.io' ||
+      String(method || '').toUpperCase() !== 'POST' || remote.pathname !== '/chat') return headers;
+
+  const aligned = {};
+  for (const [name, value] of Object.entries(headers || {})) {
+    if (!/^(?:origin|referer)$/i.test(name)) aligned[name] = value;
+  }
+  aligned.Origin = remote.origin;
+  aligned.Referer = new URL('/chat', remote.origin).href;
   return aligned;
 }
 
@@ -314,7 +332,8 @@ export default class HybridTransport {
     // Bare-Mux normally supplies a plain object, but Scramjet integrations can
     // pass a Headers instance. Normalize once so Bare can JSON-encode the
     // destination headers and every fallback receives the same set.
-    const requestHeaders = alignKrillionRequestHeaders(remote, method, withNexusProxyUserAgent(headers));
+    const requestHeaders = alignMotifChatRequestHeaders(remote, method,
+      alignKrillionRequestHeaders(remote, method, withNexusProxyUserAgent(headers)));
     const mediaRequest = requestLooksLikeMedia(remote, requestHeaders, method);
     const verificationRequest = remote.hostname === 'jnn-pa.googleapis.com' ||
       remote.hostname === 'deviceintegritytokens-pa.googleapis.com' ||

@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v154'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v156'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -547,9 +547,27 @@ function patchScramjetModulePreloads(source) {
   // invalid-hook-call errors. Give preloads the exact same marker.
   var needle = '"script"===t.name&&"module"===t.attribs.type&&t.attribs.src&&(t.attribs.src=t.attribs.src+"?type=module"),';
   var marker = '"link"===t.name&&/(?:^|\\s)modulepreload(?:\\s|$)/i.test(t.attribs.rel||"")&&t.attribs.href&&!/[?&]type=module(?:&|$)/i.test(t.attribs.href)&&(t.attribs.href+=(t.attribs.href.indexOf("?")<0?"?":"&")+"type=module"),';
-  var at = source.indexOf(needle);
-  if (at < 0 || source.indexOf(needle, at + needle.length) !== -1 || source.indexOf(marker) !== -1) return source;
-  return source.slice(0, at) + marker + source.slice(at);
+  var rewritten = source;
+  var at = rewritten.indexOf(needle);
+  if (at >= 0 && rewritten.indexOf(needle, at + needle.length) === -1 && rewritten.indexOf(marker) === -1) {
+    rewritten = rewritten.slice(0, at) + marker + rewritten.slice(at);
+  }
+
+  // Dynamic Vite preloads call link.setAttribute('href', url) after setting
+  // rel='modulepreload'. Add the module marker inside Scramjet's own
+  // setAttribute proxy, before its URL mapper runs. This keeps the normal
+  // proxy-prefix rewrite intact (a page-realm DOM hook runs too early and can
+  // bypass Scramjet, leaking /assets/... requests onto Nexus's root path).
+  var runtimeNeedle = 'e.Proxy("Element.prototype.setAttribute",{apply(t){let[r,i]=t.args,a=n.V.find(';
+  var runtimePrefix = 'e.Proxy("Element.prototype.setAttribute",{apply(t){let[r,i]=t.args;';
+  var runtimeMarker = '/*nexus-modulepreload-url-marker*/if("href"===String(r).toLowerCase()&&String(t.this.tagName||"").toLowerCase()==="link"&&/(?:^|\\s)modulepreload(?:\\s|$)/i.test(t.this.getAttribute("rel")||"")&&!/[?&]type=module(?:&|$)/i.test(String(i||""))&&!/^(?:data|blob|javascript|mailto|about|file):/i.test(String(i||""))){let h=String(i),x=h.indexOf("#"),b=x<0?h:h.slice(0,x),f=x<0?"":h.slice(x);i=b+(b.indexOf("?")<0?"?":"&")+"type=module"+f}';
+  var runtimeAt = rewritten.indexOf(runtimeNeedle);
+  if (runtimeAt >= 0 && rewritten.indexOf(runtimeNeedle, runtimeAt + runtimeNeedle.length) === -1 &&
+      rewritten.indexOf('/*nexus-modulepreload-url-marker*/') === -1) {
+    rewritten = rewritten.slice(0, runtimeAt) + runtimePrefix + runtimeMarker + 'a=n.V.find(' +
+      rewritten.slice(runtimeAt + runtimeNeedle.length);
+  }
+  return rewritten;
 }
 
 async function quietScramjetRetryWarnings(response, url) {
@@ -2151,117 +2169,6 @@ function nexusPageMetadataCloak() {
   else document.addEventListener('DOMContentLoaded', apply, { once: true });
 }
 
-function installModulePreloadMarkerInPage(root) {
-  try {
-    root = root || globalThis;
-    var linkCtor = root.HTMLLinkElement;
-    var elementProto = root.Element && root.Element.prototype;
-    var linkProto = linkCtor && linkCtor.prototype;
-    if (!linkProto || !elementProto) return false;
-    if (linkProto.__nexusModulePreloadMarkerInstalled) return true;
-
-    var hrefDescriptor = Object.getOwnPropertyDescriptor(linkProto, 'href');
-    var relDescriptor = Object.getOwnPropertyDescriptor(linkProto, 'rel');
-    var nativeGetAttribute = elementProto.getAttribute;
-    var nativeSetAttribute = linkProto.setAttribute || elementProto.setAttribute;
-
-    function isLink(element) {
-      try { return String(element && (element.localName || element.tagName) || '').toLowerCase() === 'link'; }
-      catch (_) { return false; }
-    }
-    function isModulePreloadRel(value) {
-      return /(?:^|\s)modulepreload(?:\s|$)/i.test(String(value || ''));
-    }
-    function readRel(link) {
-      try { return relDescriptor && relDescriptor.get ? relDescriptor.get.call(link) : nativeGetAttribute.call(link, 'rel'); }
-      catch (_) { return ''; }
-    }
-    function readHref(link) {
-      try {
-        var value = nativeGetAttribute.call(link, 'href');
-        if (value !== null && value !== undefined) return String(value);
-      } catch (_) {}
-      try { return hrefDescriptor && hrefDescriptor.get ? String(hrefDescriptor.get.call(link) || '') : ''; }
-      catch (_) { return ''; }
-    }
-    function withModuleMarker(value) {
-      var href = String(value == null ? '' : value);
-      if (!href || href.charAt(0) === '#' || /^(?:data|blob|javascript|mailto|about|file):/i.test(href)) return href;
-      var hashIndex = href.indexOf('#');
-      var base = hashIndex < 0 ? href : href.slice(0, hashIndex);
-      var fragment = hashIndex < 0 ? '' : href.slice(hashIndex);
-      if (/(?:^|[?&])type=module(?:&|$)/i.test(base)) return href;
-      return base + (base.indexOf('?') < 0 ? '?' : '&') + 'type=module' + fragment;
-    }
-    function writeHref(link, value) {
-      try {
-        if (nativeSetAttribute) {
-          nativeSetAttribute.call(link, 'href', value);
-          return true;
-        }
-        if (hrefDescriptor && hrefDescriptor.set) {
-          hrefDescriptor.set.call(link, value);
-          return true;
-        }
-      } catch (_) {}
-      return false;
-    }
-    function normalizeHref(link) {
-      if (!isLink(link)) return false;
-      var href = readHref(link);
-      if (!href) return false;
-      var marked = withModuleMarker(href);
-      return marked !== href && writeHref(link, marked);
-    }
-
-    var installed = false;
-    if (hrefDescriptor && hrefDescriptor.configurable && hrefDescriptor.get && hrefDescriptor.set) {
-      try {
-        Object.defineProperty(linkProto, 'href', {
-          configurable: hrefDescriptor.configurable,
-          enumerable: hrefDescriptor.enumerable,
-          get: hrefDescriptor.get,
-          set: function (value) {
-            if (isLink(this) && isModulePreloadRel(readRel(this))) value = withModuleMarker(value);
-            return hrefDescriptor.set.call(this, value);
-          },
-        });
-        installed = true;
-      } catch (_) {}
-    }
-    if (relDescriptor && relDescriptor.configurable && relDescriptor.get && relDescriptor.set) {
-      try {
-        Object.defineProperty(linkProto, 'rel', {
-          configurable: relDescriptor.configurable,
-          enumerable: relDescriptor.enumerable,
-          get: relDescriptor.get,
-          set: function (value) {
-            if (isLink(this) && isModulePreloadRel(value)) normalizeHref(this);
-            return relDescriptor.set.call(this, value);
-          },
-        });
-        installed = true;
-      } catch (_) {}
-    }
-    if (nativeSetAttribute) {
-      try {
-        linkProto.setAttribute = function (name, value) {
-          var key = String(name || '').toLowerCase();
-          if (isLink(this) && key === 'href' && isModulePreloadRel(readRel(this))) value = withModuleMarker(value);
-          if (isLink(this) && key === 'rel' && isModulePreloadRel(value)) normalizeHref(this);
-          return nativeSetAttribute.call(this, name, value);
-        };
-        installed = true;
-      } catch (_) {}
-    }
-    if (installed) {
-      try { Object.defineProperty(linkProto, '__nexusModulePreloadMarkerInstalled', { value: true, configurable: true }); }
-      catch (_) { try { linkProto.__nexusModulePreloadMarkerInstalled = true; } catch (__) {} }
-    }
-    return installed;
-  } catch (_) { return false; }
-}
-
 function installHyperbeamRealmBootstrap(event) {
   var targetUrl = hyperbeamResponseTarget(event);
   if (!event || typeof event.responseBody !== 'string') return;
@@ -2289,15 +2196,6 @@ function installHyperbeamRealmBootstrap(event) {
     bootstrap += '<script data-nexus-proxy-user-agent="1">(' +
       self.__nexusInstallProxyUserAgent.toString() + ')(globalThis);<\/script>';
   }
-  // Vite and similar loaders create additional modulepreload links from their
-  // first JavaScript module. Install before the document parser reaches those
-  // scripts, not later from contextInit, so their preloads share the import's
-  // ?type=module URL and cannot create a second React dispatcher.
-  var nonceMatch = /<script\b[^>]*\bnonce\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(event.responseBody);
-  var nonceValue = nonceMatch ? (nonceMatch[1] !== undefined ? nonceMatch[1] : nonceMatch[2] !== undefined ? nonceMatch[2] : nonceMatch[3]) : '';
-  var nonceAttribute = nonceValue ? ' nonce="' + String(nonceValue).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"' : '';
-  bootstrap += '<script' + nonceAttribute + ' data-nexus-module-preload-runtime="1">(' +
-    installModulePreloadMarkerInPage.toString() + ')(globalThis);<\/script>';
   bootstrap += '<script data-nexus-metadata-cloak="1">(' + nexusPageMetadataCloak.toString() + ')();<\/script>';
   try {
     var upstream = String(event.rawResponse && event.rawResponse.finalURL || event.url || '');
@@ -2330,7 +2228,6 @@ function installHyperbeamRealmBootstrap(event) {
       destination: event.destination,
       contentType: contentType || null,
       hyperbeam: !!targetUrl,
-      modulePreloadHook: 'inline-before-page-scripts',
     },
     at: Date.now(),
   });

@@ -31,9 +31,35 @@ test('modulepreload URLs receive the same module marker as module script URLs', 
   assert.equal(alreadyMarked.attribs.href, 'https://nexus.test/math/app.js?type=module');
 });
 
+test('dynamic Vite preloads are marked inside Scramjet before its proxy URL mapper', () => {
+  const patched = context.patchScramjetModulePreloads(bundle);
+  const marker = '/*nexus-modulepreload-url-marker*/';
+  const markerAt = patched.indexOf(marker);
+  const mapperAt = patched.indexOf('a=n.V.find(', markerAt);
+  const logicStart = patched.lastIndexOf('let[r,i]=t.args;', markerAt);
+  assert.ok(markerAt > 0 && mapperAt > markerAt && logicStart >= 0);
+  assert.match(patched.slice(logicStart, mapperAt), /type=module/);
+
+  // Execute the exact condition inserted into Scramjet's setAttribute proxy.
+  // The URL remains a normal relative input here; Scramjet's mapper follows it
+  // immediately afterward and is responsible for wrapping it in the proxy.
+  const dynamicLogic = patched.slice(logicStart, mapperAt);
+  const addMarker = vm.runInNewContext(`(function(t){${dynamicLogic}return i;})`);
+  const moduleLink = { args: ['href', '/assets/lazy.js?asset=8#entry'], this: {
+    tagName: 'LINK', getAttribute: name => name === 'rel' ? 'modulepreload' : null,
+  } };
+  assert.equal(addMarker(moduleLink), '/assets/lazy.js?asset=8&type=module#entry');
+
+  const ordinaryLink = { args: ['href', '/assets/style.css'], this: {
+    tagName: 'LINK', getAttribute: name => name === 'rel' ? 'stylesheet' : null,
+  } };
+  assert.equal(addMarker(ordinaryLink), '/assets/style.css');
+});
+
 test('module-preload patch is idempotent and refuses unknown or ambiguous bundles', () => {
   const patched = context.patchScramjetModulePreloads(bundle);
   assert.equal(context.patchScramjetModulePreloads(patched), patched);
+  assert.doesNotThrow(() => new Function(patched), 'patched Scramjet bundle should remain valid JavaScript');
   assert.equal(context.patchScramjetModulePreloads('future Scramjet bundle'), 'future Scramjet bundle');
   assert.equal(context.patchScramjetModulePreloads(bundle + bundle), bundle + bundle);
 });
