@@ -5022,8 +5022,8 @@
       return;
     }
     try {
-      var embedUrl = new URL(location.href);
-      embedUrl.pathname = '/embed.html';
+      var embedUrl = new URL('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/nexus-svg-cdn-experimental/embed.svg');
+      embedUrl.search = location.search;
       // Preserve transport/restriction options, but use the live page URL,
       // including SPA navigation, rather than the embed's original hash.
       embedUrl.hash = 'b64.' + btoa(Array.from(new TextEncoder().encode(target.href), function (byte) {

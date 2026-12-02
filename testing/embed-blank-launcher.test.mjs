@@ -42,8 +42,8 @@ test('trusted click opens about:blank synchronously and frames the current URL w
   assert.deepEqual(s.calls, [['about:blank', '_blank']]);
   const iframe = s.children[0];
   const url = new URL(iframe.src);
-  assert.equal(url.origin, 'https://nexus.test');
-  assert.equal(url.pathname, '/embed.html');
+  assert.equal(url.origin, 'https://cdn.jsdelivr.net');
+  assert.equal(url.pathname, '/gh/ejgavin/Nexus@latest/nexus-svg-cdn-experimental/embed.svg');
   assert.equal(url.search, '?restrict=example.com&codec=nx1&longpollws=1');
   assert.equal(Buffer.from(url.hash.slice(5), 'base64').toString('utf8'), 'https://example.com/current?q=hello#section');
   assert.equal(iframe.tag, 'iframe');
