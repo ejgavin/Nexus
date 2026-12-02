@@ -230,7 +230,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v157'));
+importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v158'));
 
 var _p = ['/q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
@@ -1336,20 +1336,45 @@ function requestBodyStreamsTransfer() {
 async function preserveRequestBody(event) {
   var request = event.request;
   var method = String(request.method || 'GET').toUpperCase();
+  var target = decodedApplicationTarget(request.url);
+  var motifAction = !!target && target.hostname.toLowerCase() === 'chat.motiftech.io' &&
+    target.pathname === '/chat' && method === 'POST' && request.headers.has('next-action');
   var transferable = requestBodyStreamsTransfer();
-  if (!request.body || method === 'GET' || method === 'HEAD' || transferable) return event;
+  if (motifAction) {
+    postWorkspaceEvent({
+      type: 'nexus-diagnostic', source: 'Service worker', event: 'motif.chat.service-worker-body', level: 'info',
+      details: {
+        stage: request.body ? 'before-buffer' : 'empty-before-buffer',
+        bodyPresent: !!request.body,
+        bodyUsed: !!request.bodyUsed,
+        streamTransferable: transferable,
+        contentType: request.headers.get('content-type'),
+      },
+    }, event.clientId || event.resultingClientId);
+  }
+  if (!request.body || method === 'GET' || method === 'HEAD' || (transferable && !motifAction)) return event;
   try {
     // Firefox and some embedded browsers cannot transfer a ReadableStream
-    // through MessagePort. Convert only in that case so POST bodies arrive at
-    // the configured Wisp/HTTP transport as transferable bytes.
+    // through MessagePort. Motif's Next.js Server Action body is also buffered
+    // deliberately: its v157 report reached HybridTransport as an empty body
+    // despite Chrome supporting stream transfer. Passing bytes through the
+    // proxy pipeline avoids relying on nested stream transfer for this action.
     var bytes = await new Response(request.body).arrayBuffer();
     var rebuilt = new Request(request, { body: bytes, duplex: 'half' });
+    if (motifAction) postWorkspaceEvent({
+      type: 'nexus-diagnostic', source: 'Service worker', event: 'motif.chat.service-worker-body', level: 'info',
+      details: { stage: 'buffered', bodyBytes: bytes.byteLength, bodyPresent: !!rebuilt.body },
+    }, event.clientId || event.resultingClientId);
     return new FetchEvent('fetch', { request: rebuilt });
   } catch (error) {
     L.err('failed to preserve request body; continuing with original request', {
       method,
       message: error && error.message ? error.message : String(error)
     });
+    if (motifAction) postWorkspaceEvent({
+      type: 'nexus-diagnostic', source: 'Service worker', event: 'motif.chat.service-worker-body', level: 'error',
+      details: { stage: 'buffer-failed', message: error && error.message ? error.message : String(error) },
+    }, event.clientId || event.resultingClientId);
     return event;
   }
 }
