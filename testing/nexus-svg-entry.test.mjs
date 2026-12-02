@@ -27,6 +27,7 @@ test('SVG entry documents are full-viewport, active SVG documents with a real if
     const source = readSvg(name);
     assert.match(source, /^<\?xml/);
     assert.match(source, /<svg\b/);
+    assert.doesNotMatch(source, /viewBox="0 0 100 100"|preserveAspectRatio="none"/);
     assert.match(source, /<foreignObject\b/);
     assert.match(source, /<iframe\b[^>]*id="nexus-app"/);
     assert.match(source, /allow="[^"]*fullscreen/);
