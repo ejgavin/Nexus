@@ -4,18 +4,22 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../nexus-access-gate.js', import.meta.url), 'utf8');
-function run(framed, ua, crossOrigin = false) {
+function run(framed, ua, crossOrigin = false, href = 'https://nexus.test/') {
   const calls = [];
-  const window = { stop() { calls.push('stop'); }, location: { replace(url) { calls.push(url); } } };
+  const window = { stop() { calls.push('stop'); }, location: { href, replace(url) { calls.push(url); } } };
   window.self = window;
   if (crossOrigin) Object.defineProperty(window, 'top', { get() { throw new Error('denied'); } });
   else window.top = framed ? {} : window;
   const document = { open() {}, write(value) { calls.push(value); }, close() {} };
-  vm.runInNewContext(source, { window, document, navigator: { userAgent: ua } });
+  vm.runInNewContext(source, { window, document, navigator: { userAgent: ua }, URL });
   return calls;
 }
 test('ordinary direct visitors are denied', () => {
-  assert.equal(run(false, 'Mozilla/5.0')[1], '/access-denied.html');
+  assert.equal(run(false, 'Mozilla/5.0')[1], 'https://nexus.test/access-denied.html');
+});
+test('access denied redirect remains under a CDN package subpath', () => {
+  assert.equal(run(false, 'Mozilla/5.0', false, 'https://cdn.jsdelivr.net/gh/user/repo@latest/embed.html')[1],
+    'https://cdn.jsdelivr.net/gh/user/repo@latest/access-denied.html');
 });
 test('same-origin and cross-origin frames are allowed', () => {
   assert.deepEqual(run(true, 'Mozilla/5.0'), []);
@@ -32,7 +36,7 @@ test('every static HTML entry point gates before application scripts', () => {
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), url);
       if (entry.isDirectory()) walk(child);
-      else if (entry.name.endsWith('.html') && entry.name !== 'access-denied.html') {
+      else if (entry.name.endsWith('.html') && !['access-denied.html', '404.html'].includes(entry.name)) {
         const html = fs.readFileSync(child, 'utf8');
         assert.match(html.match(/<script\b[^>]*>/i)?.[0] || '', /nexus-access-gate\.js/, child.pathname);
       }
@@ -45,12 +49,12 @@ test('service worker rejects top-level navigation, not iframe navigation or asse
   const start = worker.indexOf('  // A top-level navigation');
   const end = worker.indexOf('\n  try {', start);
   const gate = worker.slice(start, end);
-  function check(destination, ua, pathname = '/') {
+  function check(destination, ua, pathname = '/', base = '/') {
     let response;
     const event = { request: { mode: destination === 'script' ? 'cors' : 'navigate', destination,
       url: 'https://nexus.test' + pathname, headers: new Headers({ 'user-agent': ua }) },
       respondWith(value) { response = value; } };
-    vm.runInNewContext('(function(event) {' + gate + '\n})(event)', { event, URL, Response });
+    vm.runInNewContext('(function(event) {' + gate + '\n})(event)', { event, URL, Response, _nexusBase: base });
     return response;
   }
   assert.equal(check('document', 'Chrome').status, 403);
@@ -58,4 +62,5 @@ test('service worker rejects top-level navigation, not iframe navigation or asse
   assert.equal(check('script', 'Chrome'), undefined);
   assert.equal(check('document', 'Twitterbot/1.0'), undefined);
   assert.equal(check('document', 'Chrome', '/access-denied.html'), undefined);
+  assert.equal(check('document', 'Chrome', '/gh/user/repo@latest/access-denied.html', '/gh/user/repo@latest/'), undefined);
 });

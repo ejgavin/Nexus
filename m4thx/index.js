@@ -139,11 +139,15 @@
   // looking MessagePort that never answers ping.
   const nexusMuxWorkers = [];
   let nexusMuxRecoverySequence = 0;
+  function defaultNexusMuxPath() {
+    try { return new URL((globalThis.NEXUS_BASE || './') + 'm4thx/worker.js', globalThis.location?.href || 'http://localhost/').href; }
+    catch (_) { return new URL('/m4thx/worker.js', globalThis.location?.origin || 'http://localhost').href; }
+  }
   function currentNexusMuxPath(fallback) {
     try { return a['bare-mux-path'] || fallback; } catch (_) { return fallback; }
   }
   function nextNexusMuxPath(path, recoveryId) {
-    const original = path || '/m4thx/worker.js';
+    const original = path || defaultNexusMuxPath();
     try {
       const url = new URL(original, globalThis.location?.href || 'http://localhost/');
       if (globalThis.__nexusSwBuild) url.searchParams.set('build', globalThis.__nexusSwBuild);
@@ -291,7 +295,7 @@
         if (retryCount >= 4) {
           throw new Error('BareMux SharedWorker ping failed after 5 attempts');
         }
-        const recoveryPath = nextNexusMuxPath(currentNexusMuxPath('/m4thx/worker.js'));
+        const recoveryPath = nextNexusMuxPath(currentNexusMuxPath(defaultNexusMuxPath()));
         return (
           nexusMuxDebug('bare-mux: worker ping timed out; rotating poisoned SharedWorker', recoveryPath),
           this.createChannel(recoveryPath, !1),

@@ -10,23 +10,14 @@
       <script type="application/ecmascript"><![CDATA[
         (() => {
           'use strict';
-          const defaultApp = 'https://sparkly-bunny-a6142a.netlify.app/';
           const params = new URLSearchParams(location.search);
           const frame = document.getElementById('nexus-app');
           const loading = document.getElementById('nexus-svg-loading');
           if (!frame) return;
-          let appBase;
-          try {
-            appBase = new URL(params.get('app') || defaultApp, location.href);
-            if (appBase.protocol !== 'https:' && appBase.protocol !== 'http:') throw new Error('Unsupported Nexus app URL');
-            if (appBase.pathname !== '/') throw new Error('Nexus must be hosted at the origin root');
-            appBase.search = '';
-            appBase.hash = '';
-            if (!appBase.pathname.endsWith('/')) appBase.pathname += '/';
-          } catch (error) {
-            if (loading) loading.textContent = 'Nexus could not be opened: invalid app URL';
-            return;
-          }
+          // The SVG is nested one level below the current Nexus app. Keep the
+          // app on this same jsDelivr repository ref; never fall back to Netlify
+          // or honor an external `app=` override.
+          const appBase = new URL('../', location.href);
           const destination = new URL('embed.html', appBase);
           const forwarded = new URLSearchParams(params);
           forwarded.delete('app');

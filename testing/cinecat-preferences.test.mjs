@@ -60,6 +60,6 @@ test('unrelated sites and lookalikes are untouched; disabled storage does not br
 test('embed seeds before frame navigation and service worker recognizes the helper', () => {
   const embed = fs.readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
   assert.ok(embed.indexOf('__nexusSeedCinecatPreferences(localStorage, url)') < embed.lastIndexOf('thisFrame.go('));
-  assert.match(embed, /src="\/cinecat-preferences\.js\?build=/);
-  assert.match(fs.readFileSync(new URL('../1k123.js', import.meta.url), 'utf8'), /path === '\/cinecat-preferences\.js'/);
+  assert.match(embed, /src="\.\/cinecat-preferences\.js\?build=/);
+  assert.match(fs.readFileSync(new URL('../1k123.js', import.meta.url), 'utf8'), /path === 'cinecat-preferences\.js'/);
 });

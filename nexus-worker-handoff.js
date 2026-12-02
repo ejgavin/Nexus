@@ -1,10 +1,20 @@
 // Page-side service-worker handoff shared by the workspace and direct embeds.
 (function (root) {
   'use strict';
+  function basePath() {
+    try {
+      // Clean Netlify routes `/embed` and `/embed/` still resolve assets from
+      // the site root; only real repository paths such as `/gh/.../embed.html`
+      // should become a CDN package base.
+      if (/^\/embed(?:\/|$)/.test(root.location.pathname)) return '/';
+      return new URL('./', root.location.href).pathname;
+    }
+    catch (_) { return '/'; }
+  }
   function isCurrent(worker, build) {
     try {
       var url = new URL(worker.scriptURL, root.location.href);
-      return url.origin === root.location.origin && url.pathname === '/1k123.js' &&
+      return url.origin === root.location.origin && url.pathname === basePath() + '1k123.js' &&
         url.searchParams.get('build') === build;
     } catch (_) { return false; }
   }
@@ -96,18 +106,21 @@
   }
   var scopedRecovery = null, scopedRecoveryBuild = '';
   function proxyScope(build) {
-    return '/math/_' + encodeURIComponent(build) + '/';
+    return basePath() + 'math/_' + encodeURIComponent(build) + '/';
   }
   function embedScope() {
-    // Static hosts may serve embed.html at /embed or /embed/. Scope matching
-    // uses the address in the browser, not the underlying rewritten filename.
-    return /^\/embed(?:\/|$)/.test(root.location.pathname) ? '/embed' : '/embed.html';
+    // Keep the established narrow embed scope on the normal deployment, but
+    // place it beneath the repository directory when this app is CDN-hosted.
+    var base = basePath();
+    var relative = root.location.pathname.indexOf(base) === 0
+      ? root.location.pathname.slice(base.length) : root.location.pathname;
+    return base + (/^embed(?:\/|$)/.test(relative) ? 'embed' : 'embed.html');
   }
   function recover(build, options) {
     if (scopedRecovery && scopedRecoveryBuild === build) return scopedRecovery;
     scopedRecoveryBuild = build;
     var container = root.navigator.serviceWorker;
-    var script = '/1k123.js?build=' + encodeURIComponent(build);
+    var script = basePath() + '1k123.js?build=' + encodeURIComponent(build);
     options = options || {};
     // A legacy root worker can stay alive for an indefinitely streaming
     // respondWith(). Browsers expose no "stop worker" API to websites. These
@@ -164,7 +177,7 @@
         // A stuck update may never reach `waiting` (the browser can retain
         // an installing/activating worker behind an old fetch). Independent
         // scopes do not need that root update to finish first.
-        if (registration.scope === new URL('/', root.location.href).href) {
+        if (registration.scope === new URL(basePath(), root.location.href).href) {
           if (options.onState) options.onState('root-recovery', { message: String(error), scope: registration.scope });
           return recover(build, options);
         }

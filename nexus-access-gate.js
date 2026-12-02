@@ -5,7 +5,9 @@
   if (framed || /twitterbot/i.test(navigator.userAgent || '')) return;
   // This runs synchronously before the page's application scripts.
   window.stop();
-  window.location.replace('/access-denied.html');
+  var gateEntry = window.location.href;
+  try { if (document.currentScript && document.currentScript.src) gateEntry = document.currentScript.src; } catch (_) {}
+  window.location.replace(new URL('access-denied.html', new URL('./', gateEntry)).href);
   document.open();
   document.write('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><title>Access denied</title><style>body{background:#020810;color:#cbd5e1;font:16px system-ui;padding:40px}</style><p>Access denied</p>');
   document.close();

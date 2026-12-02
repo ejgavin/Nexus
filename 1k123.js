@@ -230,11 +230,12 @@ function postWorkspaceEvent(message, preferredClientId) {
 }
 
 // Import config before the engine so self.__scramjet$config is ready on construction
-importScripts('/config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v158'));
+var _nexusBase = new URL('./', self.location.href).pathname;
+importScripts(_nexusBase + 'config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v158'));
 
-var _p = ['/q', '9vx/'].join('');
+var _p = ['q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');
-importScripts(_p + _f);
+importScripts(_nexusBase + _p + _f);
 L.log('scramjet bundle imported');
 
 var _lw = ['$', 'scr', 'amjet', 'Load', 'Worker'].join('');
@@ -385,33 +386,36 @@ function _isBlockedAdRequest(url) {
 
 function isAppShellRequest(request, url) {
   if (url.origin !== self.location.origin) return false;
-  var path = url.pathname;
-  if (path.indexOf(_pref) === 0) return false;
-  if (path === '/' || path === '/index.html' || path === '/embed' || path === '/embed.html' ||
-      path === '/1k123.js' || path === '/config.js' || path === '/worker.js' ||
-      path === '/cache-mgr.js' || path === '/logo.png' || path === '/favicon.ico' ||
-      path === '/nexus-enhancements.js' || path === '/nexus-enhancements.css' ||
-      path === '/nexus-font-obfuscation.js' || path === '/nexus-worker-handoff.js' ||
-      path === '/nexus-access-gate.js' || path === '/access-denied.html' ||
-      path === '/cinecat-preferences.js' || path === '/proxy-user-agent.mjs' ||
-      path === '/plusjakartasans-obf-mappings.json' ||
-      path === '/plusjakartasans-obf-reverse-mappings.json' ||
-      path === '/fonts/plusjakartasans-obf.woff' ||
-      path === '/fonts/plusjakartasans-obf.woff2') return true;
-  if (path.indexOf('/assets/') === 0) return true;
+  var appBase = typeof _nexusBase === 'string' ? _nexusBase : '/';
+  if (url.pathname.indexOf(appBase) !== 0) return false;
+  var path = url.pathname.slice(appBase.length);
+  var localProxyPrefix = _pref.indexOf(appBase) === 0 ? _pref.slice(appBase.length) : _pref;
+  if (path.indexOf(localProxyPrefix) === 0) return false;
+  if (path === '' || path === 'index.html' || path === 'embed' || path === 'embed.html' ||
+      path === '1k123.js' || path === 'config.js' || path === 'worker.js' ||
+      path === 'cache-mgr.js' || path === 'logo.png' || path === 'favicon.ico' ||
+      path === 'nexus-enhancements.js' || path === 'nexus-enhancements.css' ||
+      path === 'nexus-font-obfuscation.js' || path === 'nexus-worker-handoff.js' ||
+      path === 'nexus-access-gate.js' || path === 'access-denied.html' ||
+      path === 'cinecat-preferences.js' || path === 'proxy-user-agent.mjs' ||
+      path === 'plusjakartasans-obf-mappings.json' ||
+      path === 'plusjakartasans-obf-reverse-mappings.json' ||
+      path === 'fonts/plusjakartasans-obf.woff' ||
+      path === 'fonts/plusjakartasans-obf.woff2') return true;
+  if (path.indexOf('assets/') === 0) return true;
   // Local diagnostic pages belong to Nexus, not the destination website.
   // Sending their navigation into leaked-URL recovery can request BareMux
   // before an embed exists and strand the test page at startup.
-  if (path.indexOf('/testing/') === 0) return true;
-  if (path.indexOf('/q9vx/') === 0) return true;
-  if (path.indexOf('/m4thx/') === 0) return true;
-  if (path.indexOf('/baremod/') === 0) return true;
-  if (path.indexOf('/transport-security/') === 0) return true;
-  if (path.indexOf('/e7px/') === 0) return true;
-  if (path.indexOf('/l9cx/') === 0) return true;
-  if (path.indexOf('/httpbridge/') === 0) return true;
-  if (path.indexOf('/hybrid/') === 0) return true;
-  if (path.indexOf('/nexus-svg-cdn-experimental/') === 0) return true;
+  if (path.indexOf('testing/') === 0) return true;
+  if (path.indexOf('q9vx/') === 0) return true;
+  if (path.indexOf('m4thx/') === 0) return true;
+  if (path.indexOf('baremod/') === 0) return true;
+  if (path.indexOf('transport-security/') === 0) return true;
+  if (path.indexOf('e7px/') === 0) return true;
+  if (path.indexOf('l9cx/') === 0) return true;
+  if (path.indexOf('httpbridge/') === 0) return true;
+  if (path.indexOf('hybrid/') === 0) return true;
+  if (path.indexOf('nexus-svg-cdn-experimental/') === 0) return true;
   return false;
 }
 
@@ -460,9 +464,7 @@ function patchScramjetUrlReader(source) {
   var replacement = 'let r=a(e);if(!r)return e;'
     + 'if(r.origin!==location.origin)return e;'
     + 'if(!r.href.startsWith(t)){'
-    + 'if(!n.$W.prefix.startsWith("/math/"))return e;'
-    + 'let p=/^\\/math\\/(?:_nexus-v[0-9]+\\/)?/.exec(r.pathname);'
-    + 'if(!p)return e;t=r.origin+p[0];}'
+    + 'let p=n.$W.prefix;if(!p)return e;let i=p.indexOf("math/");if(i<0)return e;let b=p.slice(0,i+5);if(!r.pathname.startsWith(b))return e;let v=/^_nexus-v[0-9]+\\//.exec(r.pathname.slice(b.length));t=r.origin+b+(v?v[0]:"");}'
     + 'let i=(0,n.P_)(r.hash.slice(1));return r.hash="",(0,n.P_)(r.href.slice(t.length)+(i?"#"+i:""))';
   // Fail closed on a future engine bundle: never replace unrelated code.
   var at = source.indexOf(needle);
@@ -525,10 +527,11 @@ function patchScramjetMuxPortResponder(source) {
   // worker. This also repairs handoffs initiated by older active workers that
   // only know the original `getPort` message and cannot request recovery.
   var needle = 'function d(e,t){let r=new i(e,"bare-mux-worker");return t&&s.addEventListener("message",t=>{if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=new i(e,"bare-mux-worker");o.call(t.data.port,r.port,[r.port])}}),r.port}';
+  var fallbackMuxWorkerPath = (typeof _nexusBase === 'string' ? _nexusBase : '/') + 'm4thx/worker.js';
   var replacement = [
     'const nexusMuxWorkers=[];let nexusMuxRecoverySequence=0;',
     'function nexusCurrentMuxPath(e){let t;try{t=a["bare-mux-path"]||e}catch{return e}try{let r=new URL(e,globalThis.location?.href||"http://localhost/"),n=new URL(t,globalThis.location?.href||"http://localhost/"),b=r.searchParams.get("build");if(b)n.searchParams.set("build",b);return n.origin===globalThis.location?.origin?n.pathname+n.search:n.href}catch{return t}}',
-    'function nexusNextMuxPath(e,t){let r=e||"/m4thx/worker.js",n=t?String(t).slice(0,120):Date.now()+"-"+ ++nexusMuxRecoverySequence;try{let e=new URL(r,globalThis.location?.href||"http://localhost/");if(globalThis.__nexusSwBuild)e.searchParams.set("build",globalThis.__nexusSwBuild);e.searchParams.set("muxRecovery",n);return e.origin===globalThis.location?.origin?e.pathname+e.search:e.href}catch{return r+(r.includes("?")?"&":"?")+"muxRecovery="+encodeURIComponent(n)}}',
+    'function nexusNextMuxPath(e,t){let r=e||' + JSON.stringify(fallbackMuxWorkerPath) + ',n=t?String(t).slice(0,120):Date.now()+"-"+ ++nexusMuxRecoverySequence;try{let e=new URL(r,globalThis.location?.href||"http://localhost/");if(globalThis.__nexusSwBuild)e.searchParams.set("build",globalThis.__nexusSwBuild);e.searchParams.set("muxRecovery",n);return e.origin===globalThis.location?.origin?e.pathname+e.search:e.href}catch{return r+(r.includes("?")?"&":"?")+"muxRecovery="+encodeURIComponent(n)}}',
     'function nexusCreateMuxWorker(e){const t=new i(e,"nexus-bare-mux-v9");return nexusMuxWorkers.push(t),t}',
     'function d(e,t){let r=nexusCreateMuxWorker(e);return t&&s.addEventListener("message",async t=>{if("nexus-mux-recover"===t.data.type&&t.data.port){let p=nexusNextMuxPath(nexusCurrentMuxPath(e),t.data.recoveryId||t.data.requestId);try{a["bare-mux-path"]=p}catch{}let r=nexusCreateMuxWorker(p);try{r.port.start()}catch{}o.call(t.data.port,r.port,[r.port]);return}if("getPort"===t.data.type&&t.data.port){console.debug("bare-mux: recieved request for port from sw");let r=nexusCreateMuxWorker(nexusCurrentMuxPath(e));try{r.port.start()}catch{}try{await u(r.port)}catch{let p=nexusNextMuxPath(nexusCurrentMuxPath(e),t.data.requestId);try{a["bare-mux-path"]=p}catch{}r=nexusCreateMuxWorker(p);try{r.port.start()}catch{}try{await u(r.port)}catch{return}}o.call(t.data.port,r.port,[r.port])}}),r.port}'
   ].join('');
@@ -571,7 +574,8 @@ function patchScramjetModulePreloads(source) {
 }
 
 async function quietScramjetRetryWarnings(response, url) {
-  if (!response || !response.ok || url.pathname !== '/q9vx/sj.all.js') return response;
+  var appBase = typeof _nexusBase === 'string' ? _nexusBase : '/';
+  if (!response || !response.ok || url.pathname !== appBase + 'q9vx/sj.all.js') return response;
   try {
     var source = await response.clone().text();
     // The bundle executes in the proxied page realm, outside the embed's
@@ -664,6 +668,7 @@ async function quietScramjetRetryWarnings(response, url) {
       quiet = quiet.replace('t.$scramerr=function(e){r("CAUGHT ERROR",e)}', 't.$scramerr=function(e){}');
       quiet = quiet.replace('I.$scramerr=function(A){g("CAUGHT ERROR",A)}', 'I.$scramerr=function(A){}');
     }
+    var fallbackMuxWorkerPath = appBase + 'm4thx/worker.js';
     quiet = quiet
       // Scramjet bundles its own BareMux implementation inside sj.all.js.
       // Keep each SharedWorker owner alive after its MessagePort is handed to
@@ -671,7 +676,7 @@ async function quietScramjetRetryWarnings(response, url) {
       // service worker sees an invalid, permanently silent port. This is the
       // same lifetime guarantee used by Nexus's standalone BareMux copy.
       .replace('async sendMessage(e,t){', 'async sendMessage(e,t,nexusRetry=0){')
-      .replace('}catch{return console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead."),this.createChannel(),await this.sendMessage(e,t)}', '}catch{if(nexusRetry>=4)throw Error("BareMux SharedWorker ping failed after 5 attempts");return console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead."),this.createChannel(nexusNextMuxPath(nexusCurrentMuxPath("/m4thx/worker.js")),!1),await this.sendMessage(e,t,nexusRetry+1)}')
+      .replace('}catch{return console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead."),this.createChannel(),await this.sendMessage(e,t)}', '}catch{if(nexusRetry>=4)throw Error("BareMux SharedWorker ping failed after 5 attempts");return console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead."),this.createChannel(nexusNextMuxPath(nexusCurrentMuxPath(' + JSON.stringify(fallbackMuxWorkerPath) + ')),!1),await this.sendMessage(e,t,nexusRetry+1)}')
       .replace('console.warn("bare-mux: failed to get a bare-mux SharedWorker MessagePort within 1s, retrying")', logGate + ' && console.debug("[Nexus:mux] SharedWorker port not ready after 1s; retrying")')
       .replace('console.warn("bare-mux: Failed to get a ping response from the worker within 1.5s. Assuming port is dead.")', logGate + ' && console.debug("[Nexus:mux] worker ping timed out; recreating the port")')
       .replace('f.warn("Creating SingletonBox")', logGate + ' && f.warn("Creating SingletonBox")')
@@ -1771,7 +1776,7 @@ self.addEventListener('fetch', function (event) {
   // A top-level navigation has destination "document"; iframe navigations
   // have destination "iframe" (or "frame"). Do not gate asset fetches.
   if (event.request.mode === 'navigate' && event.request.destination === 'document' &&
-      new URL(event.request.url).pathname !== '/access-denied.html' &&
+      new URL(event.request.url).pathname !== _nexusBase + 'access-denied.html' &&
       !/twitterbot/i.test(event.request.headers.get('user-agent') || '')) {
     event.respondWith(new Response('<!doctype html><meta charset="utf-8"><title>Access denied</title><p>Access denied</p>', {
       status: 403,
@@ -1783,7 +1788,7 @@ self.addEventListener('fetch', function (event) {
     var url = new URL(event.request.url);
     if (isNexusTransportRequest(url)) return;
     if (isAppShellRequest(event.request, url)) {
-      if (url.pathname === '/q9vx/sj.wasm.wasm') {
+      if (url.pathname === _nexusBase + 'q9vx/sj.wasm.wasm') {
         if (event.request.destination === 'script') {
           event.respondWith(loadScramjetWasmScript(event.request).catch(function (error) {
             L.err('worker WASM bootstrap failed', error);
@@ -1802,7 +1807,7 @@ self.addEventListener('fetch', function (event) {
       // owns every /math/ request below; only the static shell navigation is
       // intentionally left to the browser.
       if (event.request.mode === 'navigate') return;
-      if (url.pathname === '/q9vx/sj.all.js') {
+      if (url.pathname === _nexusBase + 'q9vx/sj.all.js') {
         event.respondWith(loadScramjetBundle(event.request, url).catch(function (error) {
           L.warn('engine bundle fetch failed; revalidating once', error);
           return loadScramjetBundle(new Request(event.request, { cache: 'reload' }), url);
@@ -1837,7 +1842,7 @@ self.addEventListener('fetch', function (event) {
               ? new Response(res.body, res)
               : res.clone();
           }
-          if (url.pathname === '/q9vx/sj.all.js') {
+          if (url.pathname === _nexusBase + 'q9vx/sj.all.js') {
             return quietScramjetRetryWarnings(res, url);
           }
           return res;

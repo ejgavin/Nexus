@@ -7,7 +7,7 @@ import vm from 'node:vm';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const configSource = readFileSync(join(root, 'config.js'), 'utf8');
-const scope = { location: { origin: 'https://nexus.example' } };
+const scope = { location: { origin: 'https://nexus.example', href: 'https://nexus.example/config.js' } };
 const context = vm.createContext({ self: scope, window: scope, URL });
 vm.runInContext(configSource, context);
 

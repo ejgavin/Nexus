@@ -7,6 +7,24 @@ const source = readFileSync(new URL('../1k123.js', import.meta.url), 'utf8');
 const helper = source.slice(source.indexOf('function routeApplicationRequest('), source.indexOf('\nasync function handleRequest('));
 const handler = source.slice(source.indexOf('async function handleRequest('), source.indexOf('\nfunction loadScramjetWasmScript('));
 
+test('CDN package assets are recognized under the package path while proxy routes stay distinct', () => {
+  const start = source.indexOf('function isAppShellRequest(');
+  const end = source.indexOf('\n// The page-side Scramjet bundle', start);
+  const packageBase = '/gh/ejgavin/Nexus@latest/';
+  const scope = vm.createContext({
+    URL,
+    _nexusBase: packageBase,
+    _pref: packageBase + 'math/_nexus-v158/',
+    self: { location: { origin: 'https://cdn.jsdelivr.net' } },
+  });
+  vm.runInContext(source.slice(start, end), scope);
+  const isAppShell = url => scope.isAppShellRequest({}, new URL(url));
+  assert.equal(isAppShell('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/embed.html'), true);
+  assert.equal(isAppShell('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/q9vx/sj.all.js'), true);
+  assert.equal(isAppShell('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/math/_nexus-v158/https%3A%2F%2Fexample.com'), false);
+  assert.equal(isAppShell('https://cdn.jsdelivr.net/m4thx/worker.js'), false);
+});
+
 function setup(prefix, status = 200) {
   const current = '/math/_current/';
   const config = { prefix, files: { wasm: '/wasm', all: '/all', sync: '/sync' } };

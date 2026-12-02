@@ -11,7 +11,7 @@ test('an indefinitely pending old parent does not prevent current embed registra
   let calls = 0;
   const handoff = { async recover(build) { calls++; assert.equal(build, 'nexus-v142'); return registration; } };
   const context = vm.createContext({
-    window: { __nexusSwBuild: 'nexus-v142', NexusWorkerHandoff: handoff }, NexusWorkerHandoff: handoff,
+    window: { __nexusSwBuild: 'nexus-v142', NexusWorkerHandoff: handoff }, NexusWorkerHandoff: handoff, NEXUS_BASE: '/',
     registerServiceWorkerAttempt: async () => { throw Object.assign(new Error('timeout'), { name: 'NexusTimeoutError' }); },
     parentServiceWorkerRegistrationPromise: () => { throw new Error('must not wait for stale parent'); },
     readParentServiceWorkerState: () => ({ status: 'starting', build: 'nexus-v81' }),

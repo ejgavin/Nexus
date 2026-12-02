@@ -259,13 +259,19 @@ test('stuck /math/ recovery cannot block a current embed or a healthy root worke
   assert.equal(s.timers.size, 0);
 });
 test('page engine, worker URL repair and registration agree on the deployment route', () => {
-  const context = { self: {}, URL };
+  const context = {
+    self: { location: new URL('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/config.js') },
+    URL,
+    navigator: { userAgent: 'Chrome' },
+  };
   vm.runInNewContext(readFileSync(new URL('../config.js', import.meta.url), 'utf8'), context);
   const s = setup();
-  assert.equal(context.self.__scramjet$config.prefix, s.window.NexusWorkerHandoff.proxyScope('nexus-v158'));
+  assert.equal(context.self.__scramjet$config.prefix, '/gh/ejgavin/Nexus@latest/math/_nexus-v158/');
   assert.match(workerSource, /var _pref = self\.__nexusProxyPrefix;/);
   const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
   assert.match(html, /var SJ_CONFIG = \{\s*prefix: self\.__nexusProxyPrefix,/);
+  assert.match(html, /var NEXUS_BASE = new URL\('\.\/', location\.href\)\.pathname;/);
+  assert.match(html, /registerServiceWorkerAttempt\(NEXUS_BASE \+ '1k123\.js\?build=nexus-v158'/);
 });
 test('native gateway passthrough is limited to configured transport paths; destination requests still get rewritten', () => {
   const start = workerSource.indexOf('function isNexusTransportRequest(url)');
