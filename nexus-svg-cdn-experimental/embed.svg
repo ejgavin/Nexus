@@ -52,9 +52,23 @@
             if (!hydrated && childDocument && /^\s*(?:<!doctype\s+html\b|<html[\s>])/i.test(htmlSource)) {
               hydrated = true;
               try {
+                // Keep every Nexus-owned dependency anchored to the repository
+                // root even if the CDN/plain-text iframe reports the SVG's
+                // subdirectory as its document base. Without this, shared
+                // scripts/config resolve under nexus-svg-cdn-experimental/;
+                // jsDelivr returns text/plain for missing paths and the browser
+                // blocks them under nosniff, leaving Scramjet without its codec.
+                const gateScript = new URL('nexus-access-gate.js', appBase).href;
+                let renderSource = htmlSource.replace(
+                  /<script\s+src=["']\/nexus-access-gate\.js["']\s*><\/script>/i,
+                  '<script src="' + gateScript + '"></script>'
+                );
+                const bootstrap = '<base href="' + appBase.href + '"><script>window.__NEXUS_SVG_BASE=' +
+                  JSON.stringify(appBase.pathname) + ';</script>';
+                renderSource = renderSource.replace(/<head(\s[^>]*)?>/i, (head) => head + bootstrap);
                 childDocument.open();
                 childDocument.addEventListener('DOMContentLoaded', finishLoading, { once: true });
-                childDocument.write(htmlSource);
+                childDocument.write(renderSource);
                 childDocument.close();
               } catch (error) {
                 console.error('[Nexus:svg] Could not render the fetched app document', error);
