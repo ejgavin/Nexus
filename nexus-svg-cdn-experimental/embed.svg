@@ -60,7 +60,7 @@
                 // blocks them under nosniff, leaving Scramjet without its codec.
                 const gateScript = new URL('nexus-access-gate.js', appBase).href;
                 let renderSource = htmlSource.replace(
-                  /<script\s+src=["']\/nexus-access-gate\.js["']\s*><\/script>/i,
+                  /<script\s+src=["'](?:\.\/|\/)nexus-access-gate\.js["']\s*><\/script>/i,
                   '<script src="' + gateScript + '"></script>'
                 );
                 const bootstrap = '<base href="' + appBase.href + '"><script>window.__NEXUS_SVG_BASE=' +
