@@ -187,7 +187,7 @@ self.__nexusInstallProxyUserAgent = nexusInstallProxyUserAgent;
 var nexusAssetBase = (typeof window !== 'undefined' && window.__NEXUS_SVG_BASE)
   ? String(window.__NEXUS_SVG_BASE)
   : new URL('./', self.location.href).pathname;
-self.__nexusProxyPrefix = nexusAssetBase + 'math/_nexus-v158/';
+self.__nexusProxyPrefix = nexusAssetBase + 'math/_nexus-v159/';
 self.__scramjet$config = {
   prefix: self.__nexusProxyPrefix,
   codec: {
@@ -195,8 +195,8 @@ self.__scramjet$config = {
     decode: nexusCodecDecode,
   },
   files: {
-    wasm: nexusAssetBase + 'q9vx/sj.wasm.wasm?build=nexus-v158',
-    all:  nexusAssetBase + 'q9vx/sj.all.js?build=nexus-v158',
+    wasm: nexusAssetBase + 'q9vx/sj.wasm.wasm?build=nexus-v159',
+    all:  nexusAssetBase + 'q9vx/sj.all.js?build=nexus-v159',
     sync: nexusAssetBase + 'q9vx/sj.sync.js',
   }
 };

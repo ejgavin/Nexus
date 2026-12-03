@@ -277,13 +277,13 @@ test('page engine, worker URL repair and registration agree on the deployment ro
   };
   vm.runInNewContext(readFileSync(new URL('../config.js', import.meta.url), 'utf8'), context);
   const s = setup();
-  assert.equal(context.self.__scramjet$config.prefix, '/gh/ejgavin/Nexus@latest/math/_nexus-v158/');
+  assert.equal(context.self.__scramjet$config.prefix, '/gh/ejgavin/Nexus@latest/math/_nexus-v159/');
   assert.match(workerSource, /var _pref = self\.__nexusProxyPrefix;/);
   const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
   assert.match(html, /var SJ_CONFIG = \{\s*prefix: self\.__nexusProxyPrefix,/);
   assert.match(html, /var NEXUS_BASE = window\.__NEXUS_SVG_BASE \|\| new URL\('\.\/', location\.href\)\.pathname;/);
   assert.match(html, /if \(window\.__NEXUS_SVG_HYDRATED\) loadFromHash\(\);/);
-  assert.match(html, /registerServiceWorkerAttempt\(NEXUS_BASE \+ '1k123\.js\?build=nexus-v158'/);
+  assert.match(html, /registerServiceWorkerAttempt\(NEXUS_BASE \+ '1k123\.js\?build=nexus-v159'/);
 });
 test('native gateway passthrough is limited to configured transport paths; destination requests still get rewritten', () => {
   const start = workerSource.indexOf('function isNexusTransportRequest(url)');
@@ -295,7 +295,7 @@ test('native gateway passthrough is limited to configured transport paths; desti
 test('workspace and direct embeds share the handoff, with old-worker-safe asset loading', () => {
   for (const file of ['index.html', 'embed.html']) {
     const html = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-    assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v158&nexusasset=1/);
+  assert.match(html, /nexus-worker-handoff\.js\?build=nexus-v159&nexusasset=1/);
     assert.match(html, /NexusWorkerHandoff\.(?:prepare|wait)\(/);
     assert.doesNotMatch(html, /Close all Nexus tabs/);
   }

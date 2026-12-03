@@ -137,7 +137,7 @@ test('the current embed page uses repository-relative assets and service-worker 
   assert.match(html, /window\.__NEXUS_SVG_INITIAL_HASH/);
   assert.match(html, /navigator\.serviceWorker\.register\(scriptUrl,\s*\{\s*updateViaCache:\s*'none',\s*scope:\s*NEXUS_BASE/);
   assert.match(config, /new URL\('\.\/', self\.location\.href\)\.pathname/);
-  assert.match(config, /self\.__nexusProxyPrefix = nexusAssetBase \+ 'math\/_nexus-v158\/'/);
+  assert.match(config, /self\.__nexusProxyPrefix = nexusAssetBase \+ 'math\/_nexus-v159\/'/);
   assert.match(worker, /importScripts\(_nexusBase \+ 'config\.js/);
   assert.match(worker, /importScripts\(_nexusBase \+ _p \+ _f\)/);
   assert.match(html, /location\.origin \+ NEXUS_BASE \+ 'e7px\/index\.mjs'/);

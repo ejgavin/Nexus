@@ -7,9 +7,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>IXL</title>
   <script>var NEXUS_BASE = window.__NEXUS_SVG_BASE || new URL('./', location.href).pathname;</script>
-  <script src="./cinecat-preferences.js?build=nexus-v158&nexusasset=1"></script>
-  <link rel="preload" as="script" href="./m4thx/index.js?build=nexus-v158"/>
-  <link rel="preload" as="script" href="./q9vx/sj.all.js?build=nexus-v158"/>
+  <script src="./cinecat-preferences.js?build=nexus-v159&nexusasset=1"></script>
+  <link rel="preload" as="script" href="./m4thx/index.js?build=nexus-v159"/>
+  <link rel="preload" as="script" href="./q9vx/sj.all.js?build=nexus-v159"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23006fba'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white'%3EIXL%3C/text%3E%3C/svg%3E"/>
   <!-- Structured transport diagnostics feed the built-in drawer. Detailed
        console output remains available through Settings > Advanced. -->
@@ -17,7 +17,7 @@
     // Direct /embed.html visits use the same versioned worker registration path.
     // Keep this hook non-destructive: unregistering a scoped worker while
     // another document is updating it can leave register() pending.
-    window.__nexusSwBuild = 'nexus-v158';
+    window.__nexusSwBuild = 'nexus-v159';
     window.__nexusWebSocketPayloadLogs = new URLSearchParams(location.search).get('websocketpayloadlogs') === '1' ||
       localStorage.getItem('nexus-websocket-payload-logs') === '1';
     window.__nexusSwMigration = Promise.resolve(true);
@@ -244,10 +244,10 @@
       }
     });
   </script>
-  <script src="./m4thx/index.js?build=nexus-v158"></script>
-  <script src="./q9vx/sj.all.js?build=nexus-v158"></script>
-  <script src="./config.js?build=nexus-v158&nexusasset=1"></script>
-  <script src="./nexus-worker-handoff.js?build=nexus-v158&nexusasset=1"></script>
+  <script src="./m4thx/index.js?build=nexus-v159"></script>
+  <script src="./q9vx/sj.all.js?build=nexus-v159"></script>
+  <script src="./config.js?build=nexus-v159&nexusasset=1"></script>
+  <script src="./nexus-worker-handoff.js?build=nexus-v159&nexusasset=1"></script>
 </head>
 <body>
 <button id="embed-blank-launch" type="button" title="Open in about:blank" aria-label="Open current page in about:blank" disabled>
@@ -364,9 +364,21 @@
   // Capture the application origin before Scramjet can expose a proxied
   // location to code running in the browsing realm. Internal Nexus assets
   // must never be resolved against the site's current target URL.
-  var nexusAssetOrigin = String(window.location && window.location.origin || location.origin);
+  // Internal Nexus files live at the application root. On CDN-hosted SVG
+  // entrypoints that is the repository path (for example /gh/user/Nexus@ref/),
+  // not the CDN origin root. Resolve them against the same base as config.js
+  // and the scoped service worker.
+  var nexusAssetBaseUrl = new URL(NEXUS_BASE || './', location.href);
+  if (nexusAssetBaseUrl.origin !== location.origin) {
+    nexusAssetBaseUrl = new URL('./', location.href);
+  }
+  if (!nexusAssetBaseUrl.pathname.endsWith('/')) nexusAssetBaseUrl.pathname += '/';
   function nexusAssetUrl(path) {
-    var asset = new URL(path, nexusAssetOrigin + '/');
+    var relativePath = String(path || '').replace(/^\/+/, '');
+    var asset = new URL(relativePath, nexusAssetBaseUrl);
+    if (asset.origin !== nexusAssetBaseUrl.origin || asset.pathname.indexOf(nexusAssetBaseUrl.pathname) !== 0) {
+      throw new TypeError('Nexus asset path escaped the application base');
+    }
     asset.searchParams.set('nexusasset', '1');
     return asset.href;
   }
@@ -2797,8 +2809,8 @@
     },
     nexusCodecMode: useNx1Codec ? 'nx1' : 'legacy',
     files: {
-      wasm: NEXUS_BASE + 'q9vx/sj.wasm.wasm?build=nexus-v158',
-      all:  NEXUS_BASE + 'q9vx/sj.all.js?build=nexus-v158&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
+      wasm: NEXUS_BASE + 'q9vx/sj.wasm.wasm?build=nexus-v159',
+      all:  NEXUS_BASE + 'q9vx/sj.all.js?build=nexus-v159&scramjetlogs=' + (scramjetLogs ? '1' : '0'),
       sync: NEXUS_BASE + 'q9vx/sj.sync.js',
     },
     // Modern sites inspect Map/Set/DataView using Symbol.toStringTag.
@@ -2832,7 +2844,7 @@
   // Keep the page-side and service-worker-side BareMux connections on a
   // versioned worker URL so a profile cannot reuse a stale SharedWorker from
   // an earlier deployment.
-  var nexusMuxWorkerUrl = NEXUS_BASE + 'm4thx/worker.js?build=nexus-v158';
+  var nexusMuxWorkerUrl = NEXUS_BASE + 'm4thx/worker.js?build=nexus-v159';
   var connection = new Mux[BMuxCon](nexusMuxWorkerUrl);
   log('bare-mux connection constructed', nexusMuxWorkerUrl);
 
@@ -2953,10 +2965,10 @@
       location.protocol + '//' + location.host + '/api/ssereplacement/',
   };
   if (socksEnabled) store.bareurl += (store.bareurl.indexOf('?') >= 0 ? '&' : '?') + 'socks=1';
-  var bridgeTransportModule = location.origin + NEXUS_BASE + 'httpbridge/index.mjs?build=nexus-v158';
+  var bridgeTransportModule = location.origin + NEXUS_BASE + 'httpbridge/index.mjs?build=nexus-v159';
   // Keep transport fallback fixes from being hidden by a stale browser/CDN
   // module cache after a static deployment.
-  var hybridTransportModule = location.origin + NEXUS_BASE + 'hybrid/index.mjs?build=nexus-v158';
+  var hybridTransportModule = location.origin + NEXUS_BASE + 'hybrid/index.mjs?build=nexus-v159';
   // Fetch/compile the selected transport while the worker is registering.
   // modulepreload does not execute it or select a transport early, so the
   // existing MessagePort/worker startup order remains unchanged.
@@ -4210,7 +4222,7 @@
   async function registerServiceWorkerWithRecovery() {
     var attemptTimeout = 12000;
     try {
-      return await registerServiceWorkerAttempt(NEXUS_BASE + '1k123.js?build=nexus-v158', attemptTimeout);
+      return await registerServiceWorkerAttempt(NEXUS_BASE + '1k123.js?build=nexus-v159', attemptTimeout);
     } catch (firstError) {
       // A cached workspace can run an older build and leave its registration
       // promise pending forever. Do not require that parent's cooperation to
@@ -4245,7 +4257,7 @@
         } catch (_) {}
       }
       transportPhase('service-worker-registration-recovery', {
-        script: NEXUS_BASE + '1k123.js?build=nexus-v158',
+        script: NEXUS_BASE + '1k123.js?build=nexus-v159',
         timeoutMs: attemptTimeout,
         owner: parentRegistration ? 'top-level workspace' : 'direct embed',
         reloadRequested: recoveryRequested,
@@ -4279,7 +4291,7 @@
   }
 
   async function probeServiceWorkerScript() {
-    var probeUrl = NEXUS_BASE + '1k123.js?build=nexus-v158&probe=' + Date.now();
+    var probeUrl = NEXUS_BASE + '1k123.js?build=nexus-v159&probe=' + Date.now();
     var response = await withTimeout(fetch(probeUrl, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -4399,7 +4411,7 @@
       }
       transportPhase('service-worker-registration-start', {
         build: window.__nexusSwBuild,
-        script: NEXUS_BASE + '1k123.js?build=nexus-v158',
+        script: NEXUS_BASE + '1k123.js?build=nexus-v159',
         timeoutMs: registrationAttemptTimeout,
       });
       try {
@@ -4421,7 +4433,7 @@
         transportPhase('service-worker-registration-failed', {
           elapsedMs: Date.now() - registrationStartedAt,
           timeoutMs: error && error.timeoutMs ? error.timeoutMs : registrationAttemptTimeout,
-          script: error && error.retryScript ? error.retryScript : NEXUS_BASE + '1k123.js?build=nexus-v158',
+          script: error && error.retryScript ? error.retryScript : NEXUS_BASE + '1k123.js?build=nexus-v159',
           firstAttempt: error && error.firstAttempt ? error.firstAttempt : null,
           recoveryRequested: !!(error && error.recoveryRequested),
           message: transportErrorDetails(error),

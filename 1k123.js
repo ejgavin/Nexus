@@ -231,7 +231,7 @@ function postWorkspaceEvent(message, preferredClientId) {
 
 // Import config before the engine so self.__scramjet$config is ready on construction
 var _nexusBase = new URL('./', self.location.href).pathname;
-importScripts(_nexusBase + 'config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v158'));
+importScripts(_nexusBase + 'config.js?build=' + encodeURIComponent(new URL(self.location.href).searchParams.get('build') || 'nexus-v159'));
 
 var _p = ['q', '9vx/'].join('');
 var _f = ['sj', '.all', '.js'].join('');

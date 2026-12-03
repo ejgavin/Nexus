@@ -14,14 +14,14 @@ test('CDN package assets are recognized under the package path while proxy route
   const scope = vm.createContext({
     URL,
     _nexusBase: packageBase,
-    _pref: packageBase + 'math/_nexus-v158/',
+    _pref: packageBase + 'math/_nexus-v159/',
     self: { location: { origin: 'https://cdn.jsdelivr.net' } },
   });
   vm.runInContext(source.slice(start, end), scope);
   const isAppShell = url => scope.isAppShellRequest({}, new URL(url));
   assert.equal(isAppShell('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/embed.html'), true);
   assert.equal(isAppShell('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/q9vx/sj.all.js'), true);
-  assert.equal(isAppShell('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/math/_nexus-v158/https%3A%2F%2Fexample.com'), false);
+  assert.equal(isAppShell('https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/math/_nexus-v159/https%3A%2F%2Fexample.com'), false);
   assert.equal(isAppShell('https://cdn.jsdelivr.net/m4thx/worker.js'), false);
 });
 
@@ -29,6 +29,7 @@ function setup(prefix, status = 200) {
   const current = '/math/_current/';
   const config = { prefix, files: { wasm: '/wasm', all: '/all', sync: '/sync' } };
   let nativeRequests = 0, proxyRequests = 0;
+  const nativeUrls = [];
   const events = [];
   const engine = {
     config,
@@ -55,13 +56,23 @@ function setup(prefix, status = 200) {
     ensureConfig: async () => true,
     proxiedIframeReferrer: () => '',
     repairReconstructedResponse: response => response,
-    fetch: async () => { nativeRequests++; return new Response('hosting 404', { status: 404 }); },
+    fetch: async request => { nativeRequests++; nativeUrls.push(request.url); return new Response('hosting 404', { status: 404 }); },
     L: { warn() {}, err() {}, log() {} },
   });
   vm.runInContext(helper + handler, context);
   const event = { clientId: 'frame', request: new Request('https://nexus.test' + current + encodeURIComponent('https://example.com/')) };
-  return { context, config, events, event, counts: () => ({ nativeRequests, proxyRequests }) };
+  return { context, config, events, event, nativeUrls, counts: () => ({ nativeRequests, proxyRequests }) };
 }
+
+test('marked Nexus CDN assets pass through at the supplied repository path', async () => {
+  const s = setup('/gh/ejgavin/Nexus@latest/math/_nexus-v159/');
+  const assetUrl = 'https://nexus.test/gh/ejgavin/Nexus@latest/plusjakartasans-obf-mappings.json?nexusasset=1';
+  s.event = { clientId: 'embed', request: new Request(assetUrl) };
+  const response = await s.context.handleRequest(s.event);
+  assert.equal(response.status, 404);
+  assert.deepEqual(s.counts(), { nativeRequests: 1, proxyRequests: 0 });
+  assert.deepEqual(s.nativeUrls, [assetUrl]);
+});
 
 test('stale persisted prefix recovers before routing instead of returning hosting 404', async () => {
   const s = setup('/math/_old/');
