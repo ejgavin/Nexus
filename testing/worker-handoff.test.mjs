@@ -270,7 +270,7 @@ test('page engine, worker URL repair and registration agree on the deployment ro
   assert.match(workerSource, /var _pref = self\.__nexusProxyPrefix;/);
   const html = readFileSync(new URL('../embed.html', import.meta.url), 'utf8');
   assert.match(html, /var SJ_CONFIG = \{\s*prefix: self\.__nexusProxyPrefix,/);
-  assert.match(html, /var NEXUS_BASE = new URL\('\.\/', location\.href\)\.pathname;/);
+  assert.match(html, /var NEXUS_BASE = window\.__NEXUS_SVG_BASE \|\| new URL\('\.\/', location\.href\)\.pathname;/);
   assert.match(html, /registerServiceWorkerAttempt\(NEXUS_BASE \+ '1k123\.js\?build=nexus-v158'/);
 });
 test('native gateway passthrough is limited to configured transport paths; destination requests still get rewritten', () => {

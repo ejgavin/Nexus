@@ -11,17 +11,65 @@ const readSvg = name => readFileSync(fileURLToPath(new URL(name, root)), 'utf8')
 function launch(svg, href) {
   const source = svg.match(/<script\b[^>]*><!\[CDATA\[([\s\S]*?)\]\]><\/script>/i)?.[1];
   assert.ok(source, 'SVG contains an executable launcher script');
-  const frame = { src: '', addEventListener() {} };
+  const frame = { src: '', style: {}, setAttribute() {}, addEventListener() {} };
+  const mount = { appendChild(node) { this.child = node; } };
+  const body = { parentElement: { namespaceURI: 'http://www.w3.org/2000/svg' }, prepend() {} };
+  const document = {
+    documentElement: { getAttribute() { return ''; }, setAttribute() {} },
+    querySelector: selector => selector === 'body' ? body : null,
+    getElementById: id => id === 'nexus-app-mount' ? mount : { textContent: '', style: {} },
+    createElementNS: (_namespace, tagName) => tagName === 'iframe' ? frame : {},
+    createElement: () => ({}),
+  };
   const loading = { textContent: '', style: {} };
   const url = new URL(href);
   vm.runInNewContext(source, {
     URL,
     URLSearchParams,
     location: { href: url.href, search: url.search, hash: url.hash },
-    document: { getElementById: id => id === 'nexus-app' ? frame : loading },
+    document,
+    window: {},
   });
-  return { frame, loading };
+  return { frame: mount.child, loading };
 }
+
+test('SVG bootstrap repairs jsDelivr HTML source and injects the repository base', () => {
+  let loadHandler;
+  // Re-run in a harness that captures the dynamic iframe's load callback.
+  const source = readSvg('embed.svg').match(/<script\b[^>]*><!\[CDATA\[([\s\S]*?)\]\]><\/script>/i)[1];
+  const fakeFrame = { src: '', style: {}, setAttribute() {}, addEventListener(type, handler) { if (type === 'load') loadHandler = handler; } };
+  const mount = { appendChild(node) { this.child = node; } };
+  const body = { parentElement: { namespaceURI: 'http://www.w3.org/2000/svg' }, prepend() {} };
+  const document = {
+    documentElement: { getAttribute() { return ''; }, setAttribute() {} },
+    querySelector: selector => selector === 'body' ? body : null,
+    getElementById: id => id === 'nexus-app-mount' ? mount : { textContent: '', style: {} },
+    createElementNS: (_namespace, tagName) => tagName === 'iframe' ? fakeFrame : {},
+    createElement: () => ({}),
+  };
+  vm.runInNewContext(source, {
+    URL,
+    URLSearchParams,
+    location: { href: 'https://cdn.jsdelivr.net/gh/ejgavin/Nexus@a90ef207/nexus-svg-cdn-experimental/embed.svg?longpollws=1#https://example.com/', search: '?longpollws=1', hash: '#https://example.com/' },
+    document,
+    window: {},
+    console,
+  });
+  const childListeners = {};
+  let written = '';
+  const childDocument = {
+    body: { textContent: '<!doctype html><html><head></head><body><div id="container"></div></body></html>' },
+    open() {},
+    addEventListener(type, handler) { childListeners[type] = handler; },
+    write(markup) { written = markup; },
+    close() { childListeners.DOMContentLoaded?.(); },
+  };
+  fakeFrame.contentDocument = childDocument;
+  loadHandler();
+  assert.match(written, /<base href="https:\/\/cdn\.jsdelivr\.net\/gh\/ejgavin\/Nexus@a90ef207\/"/);
+  assert.match(written, /window\.__NEXUS_SVG_BASE="\/gh\/ejgavin\/Nexus@a90ef207\/"/);
+  assert.equal(fakeFrame.style.visibility, 'visible');
+});
 
 test('embed SVG is a full-viewport launcher that does not reference Netlify', () => {
   const source = readSvg('embed.svg');
@@ -29,11 +77,12 @@ test('embed SVG is a full-viewport launcher that does not reference Netlify', ()
   assert.match(source, /<svg\b/);
   assert.doesNotMatch(source, /viewBox="0 0 100 100"|preserveAspectRatio="none"/);
   assert.match(source, /<foreignObject\b/);
-  assert.match(source, /<iframe\b[^>]*id="nexus-app"/);
-  assert.match(source, /allow="[^"]*fullscreen/);
-  assert.doesNotMatch(source, /<iframe\b[^>]*\bsandbox=/i);
+  assert.match(source, /document\.createElementNS\(xhtmlNamespace, tagName, options\)/);
+  assert.match(source, /frame\.setAttribute\('allow', 'autoplay \*; fullscreen/);
+  assert.doesNotMatch(source, /<iframe\b/);
   assert.doesNotMatch(source, /netlify\.app/i);
   assert.match(source, /new URL\('\.\.\/', location\.href\)/);
+  assert.match(source, /window\.__NEXUS_SVG_BASE = appBase\.pathname/);
 });
 
 test('embed SVG loads the current repository HTML from the same jsDelivr ref', () => {
@@ -80,7 +129,7 @@ test('the current embed page uses repository-relative assets and service-worker 
   const worker = readFileSync(fileURLToPath(new URL('1k123.js', nexusRoot)), 'utf8');
   const mux = readFileSync(fileURLToPath(new URL('m4thx/index.js', nexusRoot)), 'utf8');
   assert.doesNotMatch(html, /(?:src|href)="\//);
-  assert.match(html, /var NEXUS_BASE = new URL\('\.\/', location\.href\)\.pathname;/);
+  assert.match(html, /var NEXUS_BASE = window\.__NEXUS_SVG_BASE \|\| new URL\('\.\/', location\.href\)\.pathname;/);
   assert.match(html, /navigator\.serviceWorker\.register\(scriptUrl,\s*\{\s*updateViaCache:\s*'none',\s*scope:\s*NEXUS_BASE/);
   assert.match(config, /new URL\('\.\/', self\.location\.href\)\.pathname/);
   assert.match(config, /self\.__nexusProxyPrefix = nexusAssetBase \+ 'math\/_nexus-v158\/'/);

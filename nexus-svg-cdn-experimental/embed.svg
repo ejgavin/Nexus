@@ -5,19 +5,46 @@
     <body xmlns="http://www.w3.org/1999/xhtml" style="margin:0;width:100%;height:100%;overflow:hidden;background:#060c1a;font-family:system-ui,sans-serif">
       <main style="position:fixed;inset:0;background:#060c1a">
         <div id="nexus-svg-loading" role="status" style="position:absolute;inset:0;z-index:2;display:grid;place-items:center;color:#9aacca;font:14px system-ui,sans-serif">Opening Nexus…</div>
-        <iframe id="nexus-app" title="Nexus embedded browser" src="about:blank" allow="autoplay *; fullscreen *; clipboard-read *; clipboard-write *; gamepad *; picture-in-picture *" referrerpolicy="no-referrer" style="position:absolute;inset:0;z-index:1;width:100%;height:100%;border:0;background:#060c1a;visibility:hidden;opacity:0;transition:opacity .15s ease"></iframe>
+        <div id="nexus-app-mount" style="position:absolute;inset:0;z-index:1"></div>
       </main>
       <script type="application/ecmascript"><![CDATA[
         (() => {
           'use strict';
+          const xhtmlNamespace = 'http://www.w3.org/1999/xhtml';
+          const body = document.querySelector('body');
+          if (!body) return;
+          // Standalone SVG documents are XML documents, not HTML documents.
+          // PeteZah's SVG build uses this shim so dynamically created HTML
+          // elements (notably iframes) get real XHTML browsing contexts.
+          const svgRoot = document.documentElement;
+          const head = document.createElementNS(xhtmlNamespace, 'head');
+          body.prepend(head);
+          const htmlRoot = body.parentElement && body.parentElement.namespaceURI === xhtmlNamespace
+            ? body.parentElement : body;
+          try { Object.defineProperty(document, 'head', { configurable: true, get: () => head }); } catch (_) {}
+          try { Object.defineProperty(document, 'body', { configurable: true, get: () => body }); } catch (_) {}
+          try { Object.defineProperty(document, 'documentElement', { configurable: true, get: () => htmlRoot }); } catch (_) {}
+          try {
+            Object.defineProperty(svgRoot, 'className', {
+              configurable: true,
+              get: () => svgRoot.getAttribute('class') || '',
+              set: value => svgRoot.setAttribute('class', value || ''),
+            });
+          } catch (_) {}
+          const nativeCreateElement = document.createElement.bind(document);
+          document.createElement = (tagName, options) => typeof tagName === 'string'
+            ? document.createElementNS(xhtmlNamespace, tagName, options)
+            : nativeCreateElement(tagName, options);
+
           const params = new URLSearchParams(location.search);
-          const frame = document.getElementById('nexus-app');
           const loading = document.getElementById('nexus-svg-loading');
-          if (!frame) return;
+          const mount = document.getElementById('nexus-app-mount');
+          if (!mount) return;
           // The SVG is nested one level below the current Nexus app. Keep the
           // app on this same jsDelivr repository ref; never fall back to Netlify
           // or honor an external `app=` override.
           const appBase = new URL('../', location.href);
+          window.__NEXUS_SVG_BASE = appBase.pathname;
           const destination = new URL('embed.html', appBase);
           const forwarded = new URLSearchParams(params);
           forwarded.delete('app');
@@ -36,6 +63,12 @@
             loading.textContent = message;
             loading.style.color = '#ffb4ab';
           };
+          const frame = document.createElement('iframe');
+          frame.id = 'nexus-app';
+          frame.title = 'Nexus embedded browser';
+          frame.setAttribute('allow', 'autoplay *; fullscreen *; clipboard-read *; clipboard-write *; gamepad *; picture-in-picture *');
+          frame.setAttribute('referrerpolicy', 'no-referrer');
+          frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:#060c1a;visibility:hidden;opacity:0;transition:opacity .15s ease';
           frame.addEventListener('load', () => {
             let childDocument;
             let source = '';
@@ -85,6 +118,7 @@
             // was already rendered as HTML by the CDN.
             if (hydrated || !/^\s*(?:<!doctype\s+html\b|<html[\s>])/i.test(htmlSource)) finishLoading();
           });
+          mount.appendChild(frame);
           frame.src = destination.href;
         })();
       ]]></script>
