@@ -78,7 +78,8 @@ test('embed SVG is a full-viewport launcher that does not reference Netlify', ()
   assert.doesNotMatch(source, /viewBox="0 0 100 100"|preserveAspectRatio="none"/);
   assert.match(source, /<foreignObject\b/);
   assert.match(source, /document\.createElementNS\(xhtmlNamespace, tagName, options\)/);
-  assert.match(source, /frame\.setAttribute\('allow', 'autoplay \*; fullscreen/);
+  assert.match(source, /frame\.setAttribute\('allow', 'fullscreen \*; gamepad \*; picture-in-picture \*'\)/);
+  assert.doesNotMatch(source, /autoplay \*|clipboard-read \*|clipboard-write \*/);
   assert.doesNotMatch(source, /<iframe\b/);
   assert.doesNotMatch(source, /netlify\.app/i);
   assert.match(source, /new URL\('\.\.\/', location\.href\)/);

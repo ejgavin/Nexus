@@ -3,6 +3,18 @@
   'use strict';
   function basePath() {
     try {
+      // An SVG entry can hydrate embed.html into an iframe with document.open/write.
+      // That keeps the original embed.svg location even though assets and the
+      // service worker live at the repository root. Prefer the explicit base
+      // injected by embed.html in that case, or worker identity/scope checks
+      // will incorrectly look beneath nexus-svg-cdn-experimental/.
+      var configuredBase = root.NEXUS_BASE || root.__NEXUS_SVG_BASE;
+      if (typeof configuredBase === 'string' && configuredBase.trim()) {
+        var configuredUrl = new URL(configuredBase, root.location.href);
+        if (configuredUrl.origin === root.location.origin) {
+          return configuredUrl.pathname.replace(/\/?$/, '/');
+        }
+      }
       // Clean Netlify routes `/embed` and `/embed/` still resolve assets from
       // the site root; only real repository paths such as `/gh/.../embed.html`
       // should become a CDN package base.

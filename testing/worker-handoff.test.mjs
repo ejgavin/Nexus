@@ -87,6 +87,17 @@ test('a worker from another origin/scope/build cannot be treated as current', ()
     assert.equal(check({ scriptURL }, 'new'), false);
   }
 });
+test('CDN SVG hydration uses its injected repository root instead of the SVG directory', () => {
+  const s = setup('new', null);
+  const repo = '/gh/ejgavin/Nexus@abc123/';
+  s.window.NEXUS_BASE = repo;
+  s.window.location = new URL('https://nexus.test' + repo + 'nexus-svg-cdn-experimental/embed.svg');
+  s.active.scriptURL = 'https://nexus.test' + repo + '1k123.js?build=new';
+  const handoff = s.window.NexusWorkerHandoff;
+  assert.equal(handoff.isCurrent(s.active, 'new'), true);
+  assert.equal(handoff.proxyScope('new'), repo + 'math/_new/');
+  assert.equal(handoff.embedScope(), repo + 'embed.html');
+});
 function workerContext() {
   const self = new EventTarget(); self.location = new URL('https://nexus.test/1k123.js?build=new'); self.registration = { waiting: null };
   let skipped = 0, claimed = 0;
