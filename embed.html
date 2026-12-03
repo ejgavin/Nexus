@@ -3595,6 +3595,12 @@
 
   function parseHashUrl() {
     var raw = location.hash.slice(1).trim();
+    // Reopening the jsDelivr text response with document.open/write can clear
+    // the iframe's fragment. The SVG bootstrap preserves it for this first read.
+    if (!raw && window.__NEXUS_SVG_INITIAL_HASH) {
+      raw = String(window.__NEXUS_SVG_INITIAL_HASH).trim();
+      window.__NEXUS_SVG_INITIAL_HASH = '';
+    }
     if (!raw) return '';
     raw = decodeUrlToken(raw);
     try { raw = decodeURIComponent(raw); } catch (e) {}

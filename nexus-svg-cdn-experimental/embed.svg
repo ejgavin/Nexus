@@ -101,7 +101,8 @@
                   '<script src="' + gateScript + '"></script>'
                 );
                 const bootstrap = '<base href="' + appBase.href + '"><script>window.__NEXUS_SVG_BASE=' +
-                  JSON.stringify(appBase.pathname) + ';window.__NEXUS_SVG_HYDRATED=true;</script>';
+                  JSON.stringify(appBase.pathname) + ';window.__NEXUS_SVG_HYDRATED=true;window.__NEXUS_SVG_INITIAL_HASH=' +
+                  JSON.stringify(destination.hash.slice(1)) + ';</script>';
                 renderSource = renderSource.replace(/<head(\s[^>]*)?>/i, (head) => head + bootstrap);
                 childDocument.open();
                 childDocument.addEventListener('DOMContentLoaded', finishLoading, { once: true });
