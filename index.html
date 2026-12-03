@@ -20,6 +20,15 @@
     window.__nexusSwMigration = Promise.resolve(true);
   </script>
   <script>
+    // Ask before leaving the Nexus workspace (closing, reloading, or navigating
+    // away). Browsers choose the generic prompt text and may require prior user
+    // interaction before displaying it.
+    window.addEventListener('beforeunload', function (event) {
+      event.preventDefault();
+      event.returnValue = '';
+    });
+  </script>
+  <script>
     // Register from the top-level workspace as early as possible. Some
     // browsers restrict service-worker registration from embedded frames or
     // third-party storage contexts even when the same origin works normally.
