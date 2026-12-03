@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>BlobeBM — Nexus launcher</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0a0e14;--panel:#121a24;--line:#253346;--text:#e7edf5;--muted:#a0aec0;--blue:#76aaff;--green:#80ddb0}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#17273a 0,var(--bg) 58%);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center;padding:24px}
+    main{width:min(720px,100%)}.brand{display:flex;align-items:center;gap:13px;margin-bottom:28px}.mark{display:grid;place-items:center;width:44px;height:44px;border:1px solid #45617e;border-radius:14px;background:#16263a;color:#b8d8ff;font-size:15px;font-weight:800;letter-spacing:-.06em}.brand-title{margin:0;font-size:18px;letter-spacing:.01em}.brand-sub{margin:1px 0 0;color:var(--muted);font-size:13px}
+    .card{padding:clamp(22px,5vw,38px);border:1px solid var(--line);border-radius:22px;background:linear-gradient(145deg,#141e2bfa,#101722fa);box-shadow:0 24px 70px #0005}.eyebrow{margin:0 0 10px;color:var(--green);font-size:12px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}h1{margin:0;font-size:clamp(27px,6vw,39px);line-height:1.15;letter-spacing:-.035em}.intro{margin:15px 0 25px;color:#bac7d8;max-width:58ch}
+    .actions{display:flex;flex-wrap:wrap;gap:11px;align-items:center}.button,.bookmarklet{min-height:46px;border:1px solid #39577b;border-radius:12px;padding:11px 16px;color:#eaf3ff;background:#1d3859;font:650 14px/1.3 inherit;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .15s,border-color .15s,transform .15s}.button:hover,.bookmarklet:hover{background:#274a73;border-color:#6e9ed2;transform:translateY(-1px)}.button.primary{background:#245c48;border-color:#3d9a70}.button.primary:hover{background:#2d7659;border-color:#74d1a4}.button:focus-visible,.bookmarklet:focus-visible{outline:3px solid #8bb9ff;outline-offset:3px}.secondary{color:#c4d1e1;background:#121d2a;border-color:#344357}.hint{margin:16px 0 0;color:var(--muted);font-size:13px}.notice{margin-top:24px;padding:14px 16px;border:1px solid #2c4059;border-radius:12px;background:#0b121c;color:#b8c7d9;font-size:13px}.notice strong{color:#e3edf8}.status{min-height:22px;margin:15px 0 0;color:#a9d5bd;font-size:13px}.divider{height:1px;background:#263547;margin:24px 0 18px}.destination{overflow-wrap:anywhere;color:#9db3ca;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+    @media(max-width:520px){body{padding:14px}.actions>*{width:100%}.card{border-radius:17px}}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand"><div class="mark" aria-hidden="true">BM</div><div><p class="brand-title">BlobeBM · Nexus</p><p class="brand-sub">Same-origin about:blank launcher</p></div></div>
+    <section class="card" aria-labelledby="title">
+      <p class="eyebrow">Blank-tab session</p>
+      <h1 id="title">Open Nexus in a clean tab</h1>
+      <p class="intro">This opens an <code>about:blank</code> tab, keeps the Nexus page in a full-window iframe, and forwards accessible frame console output into a small monitor.</p>
+      <div class="actions">
+        <button class="button primary" id="openButton" type="button">Open Nexus tab</button>
+        <a class="bookmarklet" id="bookmarklet" href="#">Drag to bookmarks</a>
+        <button class="button secondary" id="copyButton" type="button">Copy bookmarklet</button>
+      </div>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+      <div class="notice"><strong>Use it from the Nexus host.</strong> The about:blank tab inherits the origin of the page that opens it. For same-origin access, open this launcher at <code>somestuffnexus.ejgavin11.workers.dev</code> and run the bookmarklet there. The browser controls the leave-warning wording and may only show it after interaction.</div>
+      <div class="divider"></div>
+      <div class="destination" id="destination"></div>
+    </section>
+  </main>
+  <script>
+    'use strict';
+    function launchAboutBlank() {
+      var targetUrl = 'https://somestuffnexus.ejgavin11.workers.dev/embed.html?httpbridge=1&httpbridgews=1&longpollws=1&restrict=krillionfree.com&sse=1#krillionfree.com';
+      var target;
+      try { target = new URL(targetUrl); } catch (_) { window.alert('The Nexus link is invalid.'); return; }
+      if (window.location.origin !== target.origin) {
+        window.alert('Open this launcher on somestuffnexus.ejgavin11.workers.dev first so the blank tab has the correct origin.');
+        return;
+      }
+      var blank = window.open('about:blank', '_blank');
+      if (!blank) { window.alert('The new tab was blocked. Allow the popup for this site and try again.'); return; }
+
+      var doc = blank.document;
+      doc.open();
+      doc.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>somestuff</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05080d;color:#e5edf7;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}#nexus{position:fixed;inset:0;width:100%;height:100%;border:0;background:#05080d}#monitor{position:fixed;right:14px;bottom:14px;z-index:2147483647;width:min(470px,calc(100vw - 28px));height:min(290px,40vh);min-height:150px;display:flex;flex-direction:column;border:1px solid #34465d;border-radius:13px;background:#0a111deF;box-shadow:0 12px 42px #0008;backdrop-filter:blur(12px);overflow:hidden}#monitor.min{height:42px;min-height:42px}#head{height:42px;flex:0 0 42px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid #26374b}#label{font-weight:700;flex:1}#state{font-size:11px;color:#91a7c0}button{border:1px solid #40536b;border-radius:7px;padding:4px 8px;background:#142033;color:#d9e6f7;font:inherit;cursor:pointer}button:hover{background:#203451}#entries{flex:1;overflow:auto;padding:5px 9px 10px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere} .entry{padding:4px 2px;border-bottom:1px solid #ffffff0c}.time{color:#8095ae;margin-right:7px}.log{color:#cbd7e5}.info{color:#9ac6ff}.warn{color:#f1c77a}.error{color:#ff9797}@media(max-width:600px){#monitor{right:8px;bottom:8px;width:calc(100vw - 16px);height:min(240px,36vh)}}</style></head><body><iframe id="nexus" title="somestuff" referrerpolicy="no-referrer" allow="autoplay; fullscreen; picture-in-picture; gamepad"></iframe><section id="monitor" aria-label="Nexus console monitor"><div id="head"><span id="label">Console monitor</span><span id="state">Starting…</span><button id="copy" type="button">Copy</button><button id="clear" type="button">Clear</button><button id="minimize" type="button" aria-label="Minimize console">−</button></div><div id="entries" role="log" aria-live="off"></div></section></body></html>');
+      doc.close();
+      blank.document.title = 'somestuff';
+
+      var token = String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+      var entries = doc.getElementById('entries');
+      var monitor = doc.getElementById('monitor');
+      var state = doc.getElementById('state');
+      var frame = doc.getElementById('nexus');
+      var maxEntries = 500;
+      function append(level, message) {
+        var row = doc.createElement('div'); row.className = 'entry ' + (level === 'warning' ? 'warn' : level);
+        var time = doc.createElement('span'); time.className = 'time'; time.textContent = new Date().toLocaleTimeString();
+        var text = doc.createElement('span'); text.className = 'log'; text.textContent = String(message);
+        row.append(time, text); entries.appendChild(row);
+        while (entries.childElementCount > maxEntries) entries.firstElementChild.remove();
+        entries.scrollTop = entries.scrollHeight;
+      }
+      function format(value) {
+        if (typeof value === 'string') return value;
+        if (value && (value instanceof Error || Object.prototype.toString.call(value) === '[object Error]')) return value.stack || (value.name + ': ' + value.message);
+        try {
+          var seen = new WeakSet();
+          var json = JSON.stringify(value, function (_key, item) {
+            if (typeof item === 'bigint') return String(item) + 'n';
+            if (item && typeof item === 'object') { if (seen.has(item)) return '[Circular]'; seen.add(item); }
+            return item;
+          });
+          return json === undefined ? String(value) : json;
+        } catch (_) { try { return String(value); } catch (__) { return '[Unprintable value]'; } }
+      }
+      function sendFromFrame(level, args) {
+        var message = Array.prototype.map.call(args, format).join(' ');
+        try { blank.postMessage({ type: 'blobebm-frame-console', token: token, level: level, message: message }, target.origin); } catch (_) {}
+      }
+      function wireWindow(child) {
+        try {
+          if (!child || child.location.origin !== target.origin) return;
+          if (child.__blobebmConsoleToken === token) return;
+          Object.defineProperty(child, '__blobebmConsoleToken', { value: token, configurable: true });
+          var con = child.console;
+          ['log','info','debug','warn','error'].forEach(function (level) {
+            try {
+              var original = con[level];
+              con[level] = function () {
+                try { if (typeof original === 'function') original.apply(con, arguments); } catch (_) {}
+                sendFromFrame(level === 'debug' ? 'info' : level, arguments);
+              };
+            } catch (_) {}
+          });
+          child.addEventListener('error', function (event) {
+            sendFromFrame('error', [event.message || 'Script error', event.filename || '', event.lineno ? ':' + event.lineno : '']);
+          }, true);
+          child.addEventListener('unhandledrejection', function (event) { sendFromFrame('error', ['Unhandled rejection:', event.reason]); });
+          var childDoc = child.document;
+          function scan() {
+            try { Array.prototype.forEach.call(childDoc.querySelectorAll('iframe,frame'), function (nested) {
+              if (!nested.__blobebmLoadHook) {
+                try { Object.defineProperty(nested, '__blobebmLoadHook', { value: true, configurable: true }); } catch (_) { nested.__blobebmLoadHook = true; }
+                nested.addEventListener('load', function () { try { wireWindow(nested.contentWindow); } catch (_) {} });
+              }
+              try { wireWindow(nested.contentWindow); } catch (_) {}
+            }); } catch (_) {}
+          }
+          childDoc.addEventListener('load', function (event) { if (event.target && /^(IFRAME|FRAME)$/.test(event.target.tagName || '')) scan(); }, true);
+          scan();
+          if (child.MutationObserver && childDoc.documentElement && !child.__blobebmObserver) {
+            var observer = new child.MutationObserver(scan);
+            observer.observe(childDoc.documentElement, { childList: true, subtree: true });
+            child.__blobebmObserver = observer;
+          }
+        } catch (_) { /* cross-origin frames are intentionally not inspected */ }
+      }
+      blank.addEventListener('message', function (event) {
+        if (event.origin !== target.origin || !event.data || event.data.type !== 'blobebm-frame-console' || event.data.token !== token) return;
+        append(event.data.level || 'log', event.data.message || '');
+      });
+      blank.addEventListener('beforeunload', function (event) { event.preventDefault(); event.returnValue = ''; });
+      doc.getElementById('minimize').addEventListener('click', function () { monitor.classList.toggle('min'); });
+      doc.getElementById('clear').addEventListener('click', function () { entries.replaceChildren(); });
+      doc.getElementById('copy').addEventListener('click', function () {
+        var value = Array.prototype.map.call(entries.children, function (row) { return row.textContent; }).join('\n');
+        var clipboard = blank.navigator.clipboard;
+        if (clipboard && clipboard.writeText) clipboard.writeText(value).then(function () { state.textContent = 'Copied'; }, function () { state.textContent = 'Copy blocked'; });
+        else state.textContent = 'Clipboard unavailable';
+      });
+      frame.addEventListener('load', function () {
+        state.textContent = 'Monitoring same-origin logs';
+        append('info', 'Nexus frame loaded; console forwarding is active for accessible same-origin frames.');
+        try { wireWindow(frame.contentWindow); } catch (_) {}
+      });
+      frame.addEventListener('error', function () { state.textContent = 'Frame load error'; append('error', 'The Nexus iframe could not be loaded.'); });
+      append('info', 'Opening Nexus…');
+      frame.src = target.href;
+    }
+
+    var targetUrl = 'https://somestuffnexus.ejgavin11.workers.dev/embed.html?httpbridge=1&httpbridgews=1&longpollws=1&restrict=krillionfree.com&sse=1#krillionfree.com';
+    document.getElementById('destination').textContent = targetUrl;
+    var bookmarklet = document.getElementById('bookmarklet');
+    bookmarklet.href = 'javascript:(' + launchAboutBlank.toString() + ')()';
+    document.getElementById('openButton').addEventListener('click', launchAboutBlank);
+    document.getElementById('copyButton').addEventListener('click', function () {
+      var status = document.getElementById('status');
+      var code = bookmarklet.href;
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { status.textContent = 'Bookmarklet copied.'; }, function () { status.textContent = 'Copy was blocked; drag the bookmarklet link to your bookmarks bar.'; });
+      else status.textContent = 'Drag the bookmarklet link to your bookmarks bar to save it.';
+    });
+  </script>
+</body>
+</html>
