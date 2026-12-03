@@ -25,7 +25,48 @@
           forwarded.delete('target');
           if (forwarded.toString()) destination.search = forwarded.toString();
           destination.hash = target || location.hash.slice(1);
-          frame.addEventListener('load', () => { if (loading) loading.style.display = 'none'; }, { once: true });
+          let hydrated = false;
+          const finishLoading = () => { if (loading) loading.style.display = 'none'; };
+          const showLoadError = (message) => {
+            if (!loading) return;
+            loading.textContent = message;
+            loading.style.color = '#ffb4ab';
+          };
+          frame.addEventListener('load', () => {
+            let childDocument;
+            let source = '';
+            try {
+              childDocument = frame.contentDocument;
+              source = childDocument && childDocument.body ? childDocument.body.textContent || '' : '';
+            } catch (error) {
+              console.error('[Nexus:svg] Could not read the fetched app document', error);
+              showLoadError('Unable to open Nexus. Please reload.');
+              return;
+            }
+
+            // jsDelivr serves HTML files with a text content type. The iframe
+            // therefore displays the HTML source instead of parsing it. Reparse
+            // that same-origin response in-place so the child keeps its real URL,
+            // origin, query, and hash (needed by relative assets and the SW scope).
+            const htmlSource = String(source).replace(/^\uFEFF/, '');
+            if (!hydrated && childDocument && /^\s*(?:<!doctype\s+html\b|<html[\s>])/i.test(htmlSource)) {
+              hydrated = true;
+              try {
+                childDocument.open();
+                childDocument.addEventListener('DOMContentLoaded', finishLoading, { once: true });
+                childDocument.write(htmlSource);
+                childDocument.close();
+              } catch (error) {
+                console.error('[Nexus:svg] Could not render the fetched app document', error);
+                showLoadError('Unable to render Nexus. Please reload.');
+              }
+              return;
+            }
+
+            // This is the load event after document.write(), or a response that
+            // was already rendered as HTML by the CDN.
+            if (hydrated || !/^\s*(?:<!doctype\s+html\b|<html[\s>])/i.test(htmlSource)) finishLoading();
+          });
           frame.src = destination.href;
         })();
       ]]></script>
