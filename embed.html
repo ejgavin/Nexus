@@ -2276,7 +2276,7 @@
       doc.head.appendChild(icon);
       var gameFrame = doc.createElement('iframe');
       gameFrame.title = 'Game';
-      gameFrame.src = 'https://sparkly-bunny-a6142a.netlify.app/embed?adblock=1&codec=nx1&httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=1&restrict=aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8%3D&sseproxy=1#aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8=';
+      gameFrame.src = 'https://sparkly-bunny-a6142a.netlify.app/embed?adblock=1&codec=nx1&httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=1&restrict=aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8%3D&sse=1#aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8=';
       gameFrame.allow = 'pointer-lock; fullscreen *; autoplay *; gamepad *';
       gameFrame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;margin:0';
       doc.body.appendChild(gameFrame);
@@ -2877,9 +2877,10 @@
   var noTransportSelection = !transportQuery.has('httpbridge') &&
     !transportQuery.has('httpbridgews') &&
     !transportQuery.has('longpollws') &&
-    !transportQuery.has('transport') &&
+    !transportQuery.has('transport') && !transportQuery.has('sse') && !transportQuery.has('sseproxy') &&
     (!referrerQuery || (!referrerQuery.has('httpbridge') &&
-      !referrerQuery.has('httpbridgews') && !referrerQuery.has('longpollws') && !referrerQuery.has('transport')));
+      !referrerQuery.has('httpbridgews') && !referrerQuery.has('longpollws') && !referrerQuery.has('transport') &&
+      !referrerQuery.has('sse') && !referrerQuery.has('sseproxy')));
   var explicitLongPoll = transportQuery.has('longpollws')
     ? transportQuery.get('longpollws')
     : (referrerQuery && referrerQuery.has('longpollws') ? referrerQuery.get('longpollws') : null);
@@ -2888,9 +2889,13 @@
   var explicitSse = transportQuery.has('ssews')
     ? transportQuery.get('ssews')
     : (referrerQuery && referrerQuery.has('ssews') ? referrerQuery.get('ssews') : null);
-  var explicitSseReplacement = transportQuery.has('sseproxy')
-    ? transportQuery.get('sseproxy')
-    : (referrerQuery && referrerQuery.has('sseproxy') ? referrerQuery.get('sseproxy') : null);
+  var explicitSseReplacement = transportQuery.has('sse')
+    ? transportQuery.get('sse')
+    : (transportQuery.has('sseproxy')
+      ? transportQuery.get('sseproxy')
+      : (referrerQuery && referrerQuery.has('sse')
+        ? referrerQuery.get('sse')
+        : (referrerQuery && referrerQuery.has('sseproxy') ? referrerQuery.get('sseproxy') : null)));
   var wsMode = localStorage.getItem('nexus-ws-mode');
   var ssePreference = explicitSse === '1' ||
     (explicitSse === null && explicitLongPoll !== '1' && wsMode === 'sse');
@@ -2933,7 +2938,7 @@
       localStorage.getItem('nexus-wisp-first-setting') === '1')
   );
   if (useHttpBridge) {
-    if (!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('ssews') && !transportQuery.has('longpollws') && !transportQuery.has('sseproxy') && !transportQuery.has('transport')) {
+    if (!transportQuery.has('httpbridge') && !transportQuery.has('httpbridgews') && !transportQuery.has('ssews') && !transportQuery.has('longpollws') && !transportQuery.has('sse') && !transportQuery.has('sseproxy') && !transportQuery.has('transport')) {
       try {
         // Update only the transport flags. Rebuilding the query string from
         // scratch used to strip unrelated options such as restrict, clean,
@@ -2943,7 +2948,7 @@
         if (useHttpBridgeWsOnly) rewrittenEmbedUrl.searchParams.set('httpbridgews', '1');
         if (useSseWs) rewrittenEmbedUrl.searchParams.set('ssews', '1');
         if (useLongPollWs) rewrittenEmbedUrl.searchParams.set('longpollws', '1');
-        if (useSseReplacement) rewrittenEmbedUrl.searchParams.set('sseproxy', '1');
+        if (useSseReplacement) rewrittenEmbedUrl.searchParams.set('sse', '1');
         if (useWispFirst) rewrittenEmbedUrl.searchParams.set('wispfirst', '1');
         history.replaceState(null, '', rewrittenEmbedUrl.pathname + rewrittenEmbedUrl.search + rewrittenEmbedUrl.hash);
         transportQuery = new URLSearchParams(rewrittenEmbedUrl.search);

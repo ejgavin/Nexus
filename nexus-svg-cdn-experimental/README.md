@@ -5,7 +5,7 @@
 Example:
 
 ```text
-https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/nexus-svg-cdn-experimental/embed.svg?httpbridge=1&httpbridgews=1&longpollws=1&restrict=skribbl.io&sseproxy=1#skribbl.io
+https://cdn.jsdelivr.net/gh/ejgavin/Nexus@latest/nexus-svg-cdn-experimental/embed.svg?httpbridge=1&httpbridgews=1&longpollws=1&restrict=skribbl.io&sse=1#skribbl.io
 ```
 
 Query options and the hash target are forwarded to `embed.html`. An `app=` override is deliberately ignored so the SVG cannot send its app frame to another host.

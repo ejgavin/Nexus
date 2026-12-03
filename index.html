@@ -702,10 +702,10 @@
   var useHeartbeatWs = query.has('heartbeatws') ? query.get('heartbeatws') === '1' : localStorage.getItem('nexus-heartbeat-ws') === '1';
   useHeartbeatWsInput.checked = useHeartbeatWs;
   var useNx1Codec = query.get('codec') === 'nx1';
-  var noTransportSelection = !query.has('httpbridge') && !query.has('httpbridgews') && !query.has('transport');
+  var noTransportSelection = !query.has('httpbridge') && !query.has('httpbridgews') && !query.has('transport') && !query.has('sse') && !query.has('sseproxy');
   var explicitLongPoll = query.has('longpollws') ? query.get('longpollws') : null;
   var explicitSse = query.has('ssews') ? query.get('ssews') : null;
-  var explicitSseReplacement = query.has('sseproxy') ? query.get('sseproxy') : null;
+  var explicitSseReplacement = query.has('sse') ? query.get('sse') : (query.has('sseproxy') ? query.get('sseproxy') : null);
   var wsMode = localStorage.getItem('nexus-ws-mode');
   var ssePreference = explicitSse === '1' ||
     (explicitSse === null && explicitLongPoll !== '1' && wsMode === 'sse');
@@ -1257,7 +1257,7 @@
       if (useHttpBridge && useSseWs) params.push('ssews=1');
       if (useHttpBridge && useLongPollWs) params.push('longpollws=1');
       params.push('heartbeatws=' + (useHeartbeatWs ? '1' : '0'));
-      if (useHttpBridge && useSseReplacement) params.push('sseproxy=1');
+      if (useHttpBridge && useSseReplacement) params.push('sse=1');
       if (useHttpBridgeWsOnly && useWispFirst) params.push('wispfirst=1');
       params.push('adblock=' + (adblockEnabled ? '1' : '0'));
       if (socksEnabled) params.push('socks=1');

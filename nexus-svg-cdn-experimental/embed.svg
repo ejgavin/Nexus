@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="position:fixed;inset:0;background:#060c1a">
-  <title>Nexus embedded browser</title>
+  <title>somestuff</title>
   <foreignObject x="0" y="0" width="100%" height="100%">
     <body xmlns="http://www.w3.org/1999/xhtml" style="margin:0;width:100%;height:100%;overflow:hidden;background:#060c1a;font-family:system-ui,sans-serif">
       <main style="position:fixed;inset:0;background:#060c1a">
@@ -65,7 +65,7 @@
           };
           const frame = document.createElement('iframe');
           frame.id = 'nexus-app';
-          frame.title = 'Nexus embedded browser';
+          frame.title = 'somestuff';
           // Firefox does not implement autoplay/clipboard-read/clipboard-write
           // as Permissions Policy tokens. Autoplay is same-origin by default;
           // omit unsupported tokens to avoid noisy warnings in the SVG document.
