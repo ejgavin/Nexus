@@ -67,7 +67,7 @@ test('SVG bootstrap repairs jsDelivr HTML source and injects the repository base
   fakeFrame.contentDocument = childDocument;
   loadHandler();
   assert.match(written, /<base href="https:\/\/cdn\.jsdelivr\.net\/gh\/ejgavin\/Nexus@a90ef207\/"/);
-  assert.match(written, /window\.__NEXUS_SVG_BASE="\/gh\/ejgavin\/Nexus@a90ef207\/"/);
+  assert.match(written, /window\.__NEXUS_SVG_BASE="\/gh\/ejgavin\/Nexus@a90ef207\/";window\.__NEXUS_SVG_HYDRATED=true/);
   assert.equal(fakeFrame.style.visibility, 'visible');
 });
 
@@ -83,6 +83,7 @@ test('embed SVG is a full-viewport launcher that does not reference Netlify', ()
   assert.doesNotMatch(source, /netlify\.app/i);
   assert.match(source, /new URL\('\.\.\/', location\.href\)/);
   assert.match(source, /window\.__NEXUS_SVG_BASE = appBase\.pathname/);
+  assert.match(source, /window\.__NEXUS_SVG_HYDRATED=true/);
 });
 
 test('embed SVG loads the current repository HTML from the same jsDelivr ref', () => {
@@ -130,6 +131,7 @@ test('the current embed page uses repository-relative assets and service-worker 
   const mux = readFileSync(fileURLToPath(new URL('m4thx/index.js', nexusRoot)), 'utf8');
   assert.doesNotMatch(html, /(?:src|href)="\//);
   assert.match(html, /var NEXUS_BASE = window\.__NEXUS_SVG_BASE \|\| new URL\('\.\/', location\.href\)\.pathname;/);
+  assert.match(html, /if \(window\.__NEXUS_SVG_HYDRATED\) loadFromHash\(\);/);
   assert.match(html, /navigator\.serviceWorker\.register\(scriptUrl,\s*\{\s*updateViaCache:\s*'none',\s*scope:\s*NEXUS_BASE/);
   assert.match(config, /new URL\('\.\/', self\.location\.href\)\.pathname/);
   assert.match(config, /self\.__nexusProxyPrefix = nexusAssetBase \+ 'math\/_nexus-v158\/'/);

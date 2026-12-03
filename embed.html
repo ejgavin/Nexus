@@ -5067,7 +5067,11 @@
   cloakButton.hidden = isAlreadyBlankCloaked(window);
   cloakButton.addEventListener('click', launchCurrentEmbedInBlank);
   window.addEventListener('hashchange', loadFromHash);
-  window.addEventListener('load', loadFromHash);
+  // document.write() hydration from the CDN SVG can happen after the iframe's
+  // native load event has already fired. In that path, start immediately once
+  // the embed script has installed its listeners instead of waiting forever.
+  if (window.__NEXUS_SVG_HYDRATED) loadFromHash();
+  else window.addEventListener('load', loadFromHash);
 })();
 </script>
 </body>

@@ -101,7 +101,7 @@
                   '<script src="' + gateScript + '"></script>'
                 );
                 const bootstrap = '<base href="' + appBase.href + '"><script>window.__NEXUS_SVG_BASE=' +
-                  JSON.stringify(appBase.pathname) + ';</script>';
+                  JSON.stringify(appBase.pathname) + ';window.__NEXUS_SVG_HYDRATED=true;</script>';
                 renderSource = renderSource.replace(/<head(\s[^>]*)?>/i, (head) => head + bootstrap);
                 childDocument.open();
                 childDocument.addEventListener('DOMContentLoaded', finishLoading, { once: true });
