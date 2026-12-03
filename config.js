@@ -178,7 +178,15 @@ function nexusInstallProxyUserAgent(target) {
 self.__nexusInstallProxyUserAgent = nexusInstallProxyUserAgent;
 // Give each deployment an independent proxy-route registration. A streaming
 // worker left on /math/ cannot hold the next deployment's activation hostage.
-var nexusAssetBase = new URL('./', self.location.href).pathname;
+// In the CDN SVG entrypoint, embed.html is reparsed into an iframe while its
+// browsing-context URL can still report the SVG subdirectory. The SVG wrapper
+// injects the canonical repository-root base before this script runs; prefer it
+// in the window realm so page-side Scramjet config matches the root-scoped SW.
+// In the service-worker realm, window is absent and the worker script's own
+// location remains the correct source of its asset base.
+var nexusAssetBase = (typeof window !== 'undefined' && window.__NEXUS_SVG_BASE)
+  ? String(window.__NEXUS_SVG_BASE)
+  : new URL('./', self.location.href).pathname;
 self.__nexusProxyPrefix = nexusAssetBase + 'math/_nexus-v158/';
 self.__scramjet$config = {
   prefix: self.__nexusProxyPrefix,
