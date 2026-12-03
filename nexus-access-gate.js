@@ -1,5 +1,19 @@
 (function () {
   'use strict';
+  // The about:blank launcher must be reachable directly from its own origin,
+  // regardless of user agent. Keep the exception limited to this exact route.
+  var pagePath = '';
+  var appBase = '/';
+  try {
+    pagePath = window.location.pathname || '';
+    if (document.currentScript && document.currentScript.src) {
+      appBase = new URL('.', document.currentScript.src).pathname;
+    }
+  } catch (_) {}
+  if (pagePath === appBase + 'aboutblanktesting' ||
+      pagePath === appBase + 'aboutblanktesting/' ||
+      pagePath === appBase + 'aboutblanktesting/index.html') return;
+
   var framed = false;
   try { framed = window.self !== window.top; } catch (_) { framed = true; }
   if (framed || /twitterbot/i.test(navigator.userAgent || '')) return;

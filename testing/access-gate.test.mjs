@@ -7,10 +7,15 @@ const source = fs.readFileSync(new URL('../nexus-access-gate.js', import.meta.ur
 function run(framed, ua, crossOrigin = false, href = 'https://nexus.test/') {
   const calls = [];
   const window = { stop() { calls.push('stop'); }, location: { href, replace(url) { calls.push(url); } } };
+  const pageUrl = new URL(href);
+  window.location.pathname = pageUrl.pathname;
   window.self = window;
   if (crossOrigin) Object.defineProperty(window, 'top', { get() { throw new Error('denied'); } });
   else window.top = framed ? {} : window;
-  const document = { open() {}, write(value) { calls.push(value); }, close() {} };
+  const gateScriptUrl = /^\/aboutblanktesting(?:\/|$)/.test(pageUrl.pathname)
+    ? new URL('/nexus-access-gate.js', href).href
+    : new URL('nexus-access-gate.js', href).href;
+  const document = { currentScript: { src: gateScriptUrl }, open() {}, write(value) { calls.push(value); }, close() {} };
   vm.runInNewContext(source, { window, document, navigator: { userAgent: ua }, URL });
   return calls;
 }
@@ -28,6 +33,12 @@ test('same-origin and cross-origin frames are allowed', () => {
 test('Twitterbot user agents are allowed at top level', () => {
   assert.deepEqual(run(false, 'Twitterbot/1.0'), []);
   assert.deepEqual(run(false, 'twitterbot/1.0'), []);
+});
+test('aboutblanktesting paths allow any user agent only at the exact page route', () => {
+  for (const path of ['/aboutblanktesting', '/aboutblanktesting/', '/aboutblanktesting/index.html']) {
+    assert.deepEqual(run(false, 'Mozilla/5.0', false, 'https://nexus.test' + path), []);
+  }
+  assert.equal(run(false, 'Mozilla/5.0', false, 'https://nexus.test/aboutblanktesting/other.html')[0], 'stop');
 });
 test('every static HTML entry point gates before application scripts', () => {
   const root = new URL('../', import.meta.url);
@@ -63,4 +74,9 @@ test('service worker rejects top-level navigation, not iframe navigation or asse
   assert.equal(check('document', 'Twitterbot/1.0'), undefined);
   assert.equal(check('document', 'Chrome', '/access-denied.html'), undefined);
   assert.equal(check('document', 'Chrome', '/gh/user/repo@latest/access-denied.html', '/gh/user/repo@latest/'), undefined);
+  assert.equal(check('document', 'Chrome', '/aboutblanktesting', '/'), undefined);
+  assert.equal(check('document', 'Chrome', '/aboutblanktesting/', '/'), undefined);
+  assert.equal(check('document', 'Chrome', '/aboutblanktesting/index.html', '/'), undefined);
+  assert.equal(check('document', 'Chrome', '/aboutblanktesting/other.html', '/').status, 403);
+  assert.equal(check('document', 'Chrome', '/gh/user/repo@latest/aboutblanktesting/', '/gh/user/repo@latest/'), undefined);
 });

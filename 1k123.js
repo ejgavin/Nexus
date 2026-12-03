@@ -1775,8 +1775,12 @@ function sendLoadingProgress(event, requestId, phase, startedAt) {
 self.addEventListener('fetch', function (event) {
   // A top-level navigation has destination "document"; iframe navigations
   // have destination "iframe" (or "frame"). Do not gate asset fetches.
+  var navigationPath = new URL(event.request.url).pathname;
+  var isAboutBlankTestingPath = navigationPath === _nexusBase + 'aboutblanktesting' ||
+    navigationPath === _nexusBase + 'aboutblanktesting/' ||
+    navigationPath === _nexusBase + 'aboutblanktesting/index.html';
   if (event.request.mode === 'navigate' && event.request.destination === 'document' &&
-      new URL(event.request.url).pathname !== _nexusBase + 'access-denied.html' &&
+      navigationPath !== _nexusBase + 'access-denied.html' && !isAboutBlankTestingPath &&
       !/twitterbot/i.test(event.request.headers.get('user-agent') || '')) {
     event.respondWith(new Response('<!doctype html><meta charset="utf-8"><title>Access denied</title><p>Access denied</p>', {
       status: 403,
